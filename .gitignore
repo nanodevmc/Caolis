@@ -1,0 +1,46 @@
+# Build outputs
+/build/
+/dist/
+/bin/
+*.exe
+*.dll
+*.so
+*.dylib
+*.app/
+*.msi
+*.zip
+*.tar.gz
+
+# Go build and test artifacts
+/coverage/
+coverage.out
+*.test
+*.prof
+*.out
+
+# Frontend dependencies and generated output
+/node_modules/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/wailsjs/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local
+*.log
+
+# IDE and operating system noise
+.idea/
+.vscode/
+.fleet/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.swp
+*.bak
+*.orig
