@@ -7,6 +7,6 @@
     </linearGradient>
   </defs>
   <rect x="3" y="3" width="90" height="90" rx="28" fill="#15180F"/>
-  <path d="M65.8 29.4A25.2 25.2 0 1 0 65.8 66.6" fill="none" stroke="url(#lime)" stroke-linecap="round" stroke-width="9"/>
-  <path d="M43 37v22M53 29v38M63 40v16" fill="none" stroke="#E7FFAD" stroke-linecap="round" stroke-width="5"/>
+  <path d="M65.8 29.4A25.2 25.2 0 1 0 65.8 66.6" fill="none" stroke="url(#lime)" stroke-linecap="round" stroke-width="14"/>
+  <path d="M43 37v22M53 29v38M63 40v16" fill="none" stroke="#E7FFAD" stroke-linecap="round" stroke-width="8"/>
 </svg>

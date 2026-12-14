@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-labelledby="title desc">
+  <title id="title">Caolis concept artwork for ДИНАСТИЯ</title>
+  <desc id="desc">Original dark lime-toned concept art made for the Caolis player mockup; not the official release cover.</desc>
+  <defs>
+    <linearGradient id="ground" x1="20" y1="16" x2="300" y2="312" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#283119"/>
+      <stop offset=".54" stop-color="#11150E"/>
+      <stop offset="1" stop-color="#080A08"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="66" y1="47" x2="271" y2="280" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DFFF9A"/>
+      <stop offset=".45" stop-color="#A5E63B"/>
+      <stop offset="1" stop-color="#638F22" stop-opacity=".12"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0" cy="0" r="1" gradientTransform="matrix(151 0 0 144 162 150)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A7E542" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#A7E542" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="320" height="320" rx="25" fill="url(#ground)"/>
+  <rect width="320" height="320" rx="25" fill="url(#halo)"/>
+  <path d="M37 226c24-35 45-51 68-45 21 5 31 30 55 31 26 1 36-32 58-43 22-12 44-1 67 22" fill="none" stroke="url(#beam)" stroke-linecap="round" stroke-width="2" opacity=".55"/>
+  <path d="M32 237c25-25 46-37 67-30 20 7 30 25 51 24 24-2 37-29 59-36 22-7 46 3 82 25" fill="none" stroke="url(#beam)" stroke-linecap="round" stroke-width="6" opacity=".75"/>
+  <path d="M30 248c24-15 44-22 63-14 17 7 29 18 48 16 24-2 40-22 62-27 21-4 44 3 91 19" fill="none" stroke="url(#beam)" stroke-linecap="round" stroke-width="12"/>
+  <g fill="none" stroke="#DBFF9A" stroke-linecap="round" opacity=".88">
+    <path d="M102 143V96M128 159V70M154 177V50M180 169V77M206 150V104" stroke-width="5"/>
+  </g>
+  <circle cx="154" cy="160" r="103" fill="none" stroke="#C8F877" stroke-opacity=".13"/>
+  <circle cx="154" cy="160" r="119" fill="none" stroke="#C8F877" stroke-opacity=".08"/>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="24" y="38" fill="#D9FF91" font-size="10" font-weight="700" letter-spacing="2.3">CAOLIS · CONCEPT ART</text>
+    <text x="24" y="286" fill="#F2F4EC" font-size="19" font-weight="700" letter-spacing="2">ДИНАСТИЯ</text>
+    <text x="25" y="304" fill="#B8C0A8" font-size="10" letter-spacing="1.7">VILLIAN × madk1d</text>
+  </g>
+</svg>

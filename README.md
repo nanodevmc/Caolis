@@ -15,11 +15,15 @@ A fast desktop player for your library, your preferences, and the music you choo
   <img src="docs/media/caolis-hero.svg" width="100%" alt="Original Caolis artwork: a dark listening space with a lime sound ribbon and compact player card">
 </p>
 
+**Music example:** [ДИНАСТИЯ by VILLIAN and madk1d](https://www.youtube.com/watch?v=p-LBiCtzXu0) reached No. 1 on the Yandex Music Russia chart on 13 December 2026, according to this [chart archive](https://notabit.top/yandex/ru/chart/2026-12/). The artwork in the mock player is an original Caolis concept, not the song's official release cover.
+
 ## The idea
 
 Caolis brings a personal music library and online discovery into one desktop player, without making an account the price of entry. Playback stays responsive while search, library work, and recommendations run asynchronously in the background.
 
 The app is being built in Go with a native WebView shell. The visual direction uses a dark, lime-toned Material 3 palette, clear typography, and Google Material Symbols instead of emoji.
+
+The original Caolis mark is available as [SVG](docs/media/caolis-mark.svg), [PNG](docs/media/caolis-mark.png), [JPG](docs/media/caolis-mark.jpg), and [ICO](docs/media/caolis-mark.ico).
 
 ## What Caolis is being built to do
 

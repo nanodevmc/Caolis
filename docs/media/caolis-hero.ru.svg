@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" role="img" aria-labelledby="title desc">
+  <title id="title">Caolis — твоя музыка в собственной орбите</title>
+  <desc id="desc">Авторская концепт-графика Caolis в тёмных лаймовых тонах с карточкой плеера: «ДИНАСТИЯ», VILLIAN и madk1d.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="440" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#171A12"/><stop offset="1" stop-color="#0D100C"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="125" y1="70" x2="780" y2="380" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E1FF9A"/><stop offset=".42" stop-color="#A7E843"/><stop offset="1" stop-color="#7AB800" stop-opacity=".1"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(610 0 0 360 260 218)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A8E641" stop-opacity=".17"/><stop offset="1" stop-color="#A8E641" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="440" rx="28" fill="url(#bg)"/>
+  <rect width="1200" height="440" rx="28" fill="url(#glow)"/>
+  <g opacity=".82" fill="none" stroke="url(#ribbon)" stroke-linecap="round">
+    <path d="M67 264c112-1 117-144 230-145s104 222 218 222 112-181 223-181" stroke-width="5" opacity=".36"/>
+    <path d="M78 287c101 0 117-116 218-116s109 179 216 179 115-144 224-144" stroke-width="9" opacity=".62"/>
+    <path d="M96 311c88 0 108-87 199-87s115 134 216 134 119-103 210-103" stroke-width="14"/>
+    <path d="M115 335c76 0 94-59 179-59s114 89 216 89 111-65 191-65" stroke-width="4" opacity=".48"/>
+  </g>
+  <g font-family="Inter,Segoe UI,Arial,sans-serif">
+    <text x="87" y="105" fill="#D9FF91" font-size="14" font-weight="700" letter-spacing="2.5">МУЗЫКА — В ТВОЕЙ СОБСТВЕННОЙ ОРБИТЕ</text>
+    <text x="85" y="157" fill="#F2F4EC" font-size="40" font-weight="700" letter-spacing="-1">Музыка — рядом.</text>
+    <text x="85" y="205" fill="#F2F4EC" font-size="40" font-weight="700" letter-spacing="-1">Твои правила.</text>
+    <text x="88" y="238" fill="#A9AE9F" font-size="15">Найди трек. Оставь управление под рукой. Открой следующий.</text>
+    <text x="89" y="365" fill="#8E9780" font-size="12" letter-spacing="1">ТЁМНЫЙ ЛАЙМ · MATERIAL 3 · GO</text>
+  </g>
+  <g transform="translate(785 68)">
+    <rect width="335" height="304" rx="24" fill="#20241A" stroke="#414A32"/>
+    <rect x="18" y="18" width="299" height="186" rx="17" fill="#171A12"/>
+    <rect x="25" y="25" width="128" height="128" rx="14" fill="#242C19" stroke="#718B3C" stroke-opacity=".35"/>
+    <g transform="translate(25 25) scale(.4)">
+      <rect width="320" height="320" rx="25" fill="#10140D"/>
+      <circle cx="160" cy="160" r="125" fill="none" stroke="#C8F877" stroke-opacity=".14" stroke-width="2"/>
+      <circle cx="160" cy="160" r="105" fill="none" stroke="#C8F877" stroke-opacity=".2" stroke-width="2"/>
+      <path d="M54 213c31-28 54-41 77-29 20 10 30 35 56 31 32-5 40-44 71-52" fill="none" stroke="#B6ED5C" stroke-linecap="round" stroke-width="10"/>
+      <path d="M108 143V97M134 160V70M160 180V50M186 167V75M212 146V102" fill="none" stroke="#DFFF9A" stroke-linecap="round" stroke-width="12"/>
+      <text x="24" y="285" fill="#F2F4EC" font-family="Arial,sans-serif" font-size="20" font-weight="700" letter-spacing="2">ДИНАСТИЯ</text>
+    </g>
+    <g>
+      <rect x="166" y="25" width="142" height="128" rx="14" fill="#303824"/>
+      <text x="178" y="46" fill="#B8E967" font-size="9" font-weight="700" letter-spacing="1.2">В ТРЕНДАХ · ДЕКАБРЬ 2026</text>
+      <text x="178" y="91" fill="#F4F7EC" font-size="23" font-weight="700" letter-spacing="1">ДИНАСТИЯ</text>
+      <text x="179" y="112" fill="#C0C7B4" font-size="12">VILLIAN × madk1d</text>
+      <text x="179" y="135" fill="#909982" font-size="10">Концепт-обложка Caolis</text>
+    </g>
+    <rect x="28" y="174" width="274" height="2" rx="1" fill="#444B39"/>
+    <rect x="28" y="174" width="177" height="2" rx="1" fill="#B8EE63"/>
+    <circle cx="161" cy="243" r="28" fill="#C9F178"/>
+    <path d="M156 231v24l19-12-19-12Z" fill="#1A2111"/>
+    <path d="M75 243h19M229 243h19" stroke="#CDD2C4" stroke-linecap="round" stroke-width="3"/>
+    <text x="27" y="289" fill="#879078" font-size="9" letter-spacing=".7">КОНЦЕПТ · НЕ ОФИЦИАЛЬНАЯ ОБЛОЖКА РЕЛИЗА</text>
+  </g>
+</svg>
