@@ -13,6 +13,7 @@ import (
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/library"
 	"github.com/nanodevmc/caolis/internal/listening"
+	"github.com/nanodevmc/caolis/internal/online"
 	"github.com/nanodevmc/caolis/internal/player"
 	"github.com/nanodevmc/caolis/internal/preferences"
 	"github.com/nanodevmc/caolis/internal/recommend"
@@ -25,6 +26,7 @@ type AppService struct {
 	catalog  *library.Catalog
 	player   *player.Queue
 	history  *listening.Store
+	online   *online.Provider
 	artCache string
 
 	mu           sync.RWMutex
@@ -34,12 +36,15 @@ type AppService struct {
 	scanCancels  map[string]context.CancelFunc
 	scanTokens   map[string]uint64
 	scanSequence uint64
+	onlineTracks map[string]domain.Track
+	onlineOrder  []string
+	onlineCancel context.CancelFunc
 }
 
 func NewAppService(settings *preferences.Store, catalog *library.Catalog, queue *player.Queue, history *listening.Store, artworkCache string) *AppService {
 	return &AppService{
-		settings: settings, catalog: catalog, player: queue, history: history, artCache: artworkCache,
-		scanCancels: make(map[string]context.CancelFunc), scanTokens: make(map[string]uint64),
+		settings: settings, catalog: catalog, player: queue, history: history, online: online.NewProvider(), artCache: artworkCache,
+		scanCancels: make(map[string]context.CancelFunc), scanTokens: make(map[string]uint64), onlineTracks: make(map[string]domain.Track),
 	}
 }
 
@@ -61,7 +66,88 @@ func (s *AppService) GetSettings() preferences.Settings { return s.settings.Snap
 
 func (s *AppService) GetLibrary() []domain.Track { return s.catalog.All() }
 
+func (s *AppService) SearchOnline(query string) ([]domain.Track, error) {
+	s.mu.Lock()
+	if s.onlineCancel != nil {
+		s.onlineCancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	s.onlineCancel = cancel
+	s.mu.Unlock()
+	defer cancel()
+
+	results, err := s.online.Search(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	liked := make(map[string]bool)
+	for _, id := range s.settings.Snapshot().LikedTrackIDs {
+		liked[id] = true
+	}
+	for i := range results {
+		results[i].Liked = liked[results[i].ID]
+		stats := s.history.Stats(results[i].ID)
+		results[i].PlayCount, results[i].SkipCount = stats.PlayCount, stats.SkipCount
+	}
+	s.mu.Lock()
+	order := make([]string, 0, len(results))
+	for _, track := range results {
+		s.onlineTracks[track.ID] = track
+		order = append(order, track.ID)
+	}
+	s.onlineOrder = order
+	s.mu.Unlock()
+	return results, nil
+}
+
 func (s *AppService) GetPlayerState() player.State { return s.player.Snapshot() }
+
+func (s *AppService) allTracks() []domain.Track {
+	tracks := s.catalog.All()
+	s.mu.RLock()
+	for _, track := range s.onlineTracks {
+		tracks = append(tracks, track)
+	}
+	s.mu.RUnlock()
+	return tracks
+}
+
+func (s *AppService) getOnlineTrack(id string) (domain.Track, bool) {
+	s.mu.RLock()
+	track, ok := s.onlineTracks[id]
+	s.mu.RUnlock()
+	return track, ok
+}
+
+func (s *AppService) getTrack(id string) (domain.Track, bool) {
+	if track, ok := s.catalog.Get(id); ok {
+		return track, true
+	}
+	return s.getOnlineTrack(id)
+}
+
+func (s *AppService) updateOnlineTrack(track domain.Track) {
+	s.mu.Lock()
+	s.onlineTracks[track.ID] = track
+	s.mu.Unlock()
+}
+
+func (s *AppService) onlineQueue(selected domain.Track) []domain.Track {
+	s.mu.RLock()
+	tracks := make([]domain.Track, 0, len(s.onlineOrder))
+	found := false
+	for _, id := range s.onlineOrder {
+		if track, ok := s.onlineTracks[id]; ok {
+			tracks = append(tracks, track)
+			found = found || id == selected.ID
+		}
+	}
+	s.mu.RUnlock()
+	if !found {
+		tracks = append(tracks, selected)
+	}
+	return tracks
+}
 
 func (s *AppService) GetRecommendations() []recommend.RankedTrack {
 	settings := s.settings.Snapshot()
@@ -71,14 +157,14 @@ func (s *AppService) GetRecommendations() []recommend.RankedTrack {
 	likedArtists := make(map[string]bool)
 	likedGenres := make(map[string]bool)
 	for _, id := range settings.LikedTrackIDs {
-		if track, ok := s.catalog.Get(id); ok {
+		if track, ok := s.getTrack(id); ok {
 			likedArtists[strings.ToLower(track.Artist)] = true
 			likedGenres[strings.ToLower(track.Genre)] = true
 		}
 	}
 	current := s.player.Snapshot().CurrentID
 	history := s.history.Signals(time.Now())
-	return recommend.Rank(s.catalog.All(), recommend.Signals{
+	return recommend.Rank(s.allTracks(), recommend.Signals{
 		PreferredArtists:   likedArtists,
 		PreferredGenres:    likedGenres,
 		ArtistPlayCounts:   history.ArtistPlays,
@@ -175,19 +261,28 @@ func (s *AppService) RemoveMusicFolder(path string) error {
 
 func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
 	tracks := s.catalog.All()
+	selected, ok := s.catalog.Get(id)
+	if !ok {
+		selected, ok = s.getOnlineTrack(id)
+		if ok {
+			tracks = s.onlineQueue(selected)
+		}
+	}
+	if !ok {
+		return domain.Track{}, errors.New("track was not found in the library")
+	}
 	if len(tracks) == 0 {
 		return domain.Track{}, player.ErrEmptyQueue
-	}
-	if _, ok := s.catalog.Get(id); !ok {
-		return domain.Track{}, errors.New("track was not found in the library")
 	}
 	if err := s.player.Replace(tracks, id); err != nil {
 		return domain.Track{}, err
 	}
-	track, _ := s.catalog.Get(id)
+	track := selected
 	_ = s.history.RecordPlay(track, time.Now())
 	track.PlayCount = s.history.Stats(track.ID).PlayCount
-	_, _ = s.catalog.Update(id, func(current *domain.Track) { current.PlayCount = track.PlayCount })
+	if _, ok := s.catalog.Update(id, func(current *domain.Track) { current.PlayCount = track.PlayCount }); !ok {
+		s.updateOnlineTrack(track)
+	}
 	s.publish("player:track", track)
 	s.publish("player:state", s.player.Snapshot())
 	return track, nil
@@ -201,7 +296,7 @@ func (s *AppService) TogglePlayback() bool {
 
 func (s *AppService) NextTrack() (domain.Track, error) {
 	previous := s.player.Snapshot().CurrentID
-	if current, ok := s.catalog.Get(previous); ok && previous != "" {
+	if current, ok := s.getTrack(previous); ok && previous != "" {
 		_ = s.history.RecordSkip(current)
 	}
 	track, err := s.player.Next()
@@ -242,7 +337,7 @@ func (s *AppService) PreviousTrack() (domain.Track, error) {
 }
 
 func (s *AppService) AddToQueue(id string) error {
-	track, ok := s.catalog.Get(id)
+	track, ok := s.getTrack(id)
 	if !ok {
 		return errors.New("track was not found in the library")
 	}
@@ -252,13 +347,14 @@ func (s *AppService) AddToQueue(id string) error {
 }
 
 func (s *AppService) ToggleLike(id string) (bool, error) {
-	track, ok := s.catalog.Get(id)
+	track, ok := s.getTrack(id)
 	if !ok {
 		return false, errors.New("track was not found in the library")
 	}
 	liked := !track.Liked
 	if _, ok := s.catalog.Update(id, func(track *domain.Track) { track.Liked = liked }); !ok {
-		return false, errors.New("track was not found in the library")
+		track.Liked = liked
+		s.updateOnlineTrack(track)
 	}
 	if err := s.settings.Update(func(settings *preferences.Settings) {
 		if liked {

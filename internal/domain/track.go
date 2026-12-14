@@ -15,6 +15,9 @@ type Track struct {
 	DurationSeconds int       `json:"durationSeconds"`
 	Source          string    `json:"source"`
 	ArtworkURL      string    `json:"artworkUrl"`
+	StreamURL       string    `json:"streamUrl,omitempty"`
+	PageURL         string    `json:"pageUrl,omitempty"`
+	LicenseURL      string    `json:"licenseUrl,omitempty"`
 	AddedAt         time.Time `json:"addedAt"`
 	Path            string    `json:"-"`
 	Artwork         []byte    `json:"-"`
