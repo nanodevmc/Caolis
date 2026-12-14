@@ -1,26 +1,82 @@
-# Caolis
+<p align="center">
+  <img src="docs/media/caolis-mark.svg" width="84" alt="Caolis sound mark">
+</p>
 
-Caolis is a fast, account-free music player built with Go. It is designed to combine a personal local library with online music sources behind a clean, asynchronous desktop interface.
+<h1 align="center">Caolis</h1>
 
-## Product direction
+<p align="center"><strong>Your music, in its own orbit.</strong><br>
+A fast desktop player for your library, your preferences, and the music you choose to discover.</p>
 
-- Start instantly and keep playback responsive while library scans and online requests run in the background.
-- Keep preferences and playlists on the device; do not require an account.
-- Support local audio files and legal online sources through separate provider adapters.
-- Make the current track, queue, search, library, and playback controls easy to reach.
-- Treat provider availability and playback errors as recoverable states.
+<p align="center">
+  <a href="README.ru.md">Русская версия</a> · <strong>English</strong> · In development
+</p>
 
-## Initial milestones
+<p align="center">
+  <img src="docs/media/caolis-hero.svg" width="100%" alt="Original Caolis artwork: a dark listening space with a lime sound ribbon and compact player card">
+</p>
 
-1. Establish the desktop shell, player service, settings persistence, and automated tests.
-2. Add local library import, metadata, playlists, queue, and playback controls.
-3. Add online provider search and streaming through documented, permitted APIs.
-4. Polish preferences, keyboard controls, artwork, packaging, and release builds.
+## The idea
 
-## Development
+Caolis brings a personal music library and online discovery into one desktop player, without making an account the price of entry. Playback stays responsive while search, library work, and recommendations run asynchronously in the background.
 
-The desktop application uses Go for the player and application services, with a web UI hosted in the operating system's WebView. See `go.mod` and the generated frontend package scripts for the exact commands after scaffolding.
+The app is being built in Go with a native WebView shell. The visual direction uses a dark, lime-toned Material 3 palette, clear typography, and Google Material Symbols instead of emoji.
 
-## Privacy
+## What Caolis is being built to do
 
-The account-free design keeps preferences and library state local by default. Online providers may have their own terms and privacy policies; provider support will be documented individually.
+| Area | Direction |
+| :--- | :--- |
+| **Listen** | Local tracks and online sources through separate provider adapters |
+| **Discover** | Search, recommendations, and a queue that stays under your control |
+| **Personalise** | Local preferences, playlists, and listening context without a required account |
+| **Stay close** | Hide the main window to the system tray and open a compact mini-player with configurable quick actions |
+| **Keep focused** | When the main window is hidden, keep playback and the recommendation work needed for the current session active |
+
+Provider integrations will use documented interfaces and respect each service's playback and content rules. Availability depends on the provider and region.
+
+## Product map
+
+Caolis is in active development. This map describes the intended product, not a claim that every feature is already shipped.
+
+- [ ] Desktop shell, dark lime theme, and Material Symbols
+- [ ] Account-free preferences and local data storage
+- [ ] Local library, metadata, playlists, and asynchronous scanning
+- [ ] Playback queue, transport controls, and media-key support
+- [ ] System tray mode and configurable mini-player
+- [ ] Search and recommendations
+- [ ] Online provider adapters
+- [ ] Automated tests and release builds
+
+## Technical direction
+
+- **Go** for application services, playback orchestration, persistence, search, and recommendations.
+- **Wails 3** for the native desktop shell, window lifecycle, and system tray integration.
+- **Material 3** principles for the interface, with a custom dark lime palette and locally bundled Google Material Symbols.
+- **Asynchronous work** for network requests, library indexing, metadata lookup, and recommendation updates.
+- **Local-first data** for preferences and personal collections, with no mandatory account.
+
+## Build from source
+
+The development environment requires Go 1.26 or newer, Node.js, and the Wails 3 CLI. Windows 10/11 also needs the WebView2 Runtime, which is usually already installed.
+
+```powershell
+go test ./...
+wails3 build
+```
+
+The project is still being scaffolded; exact development scripts will be added with the first runnable application milestone.
+
+## Tests
+
+Tests are part of the development workflow. Run the Go test suite from the repository root:
+
+```powershell
+go test ./...
+```
+
+## Privacy by default
+
+Preferences and library state are intended to stay on the device. Online sources may process requests according to their own terms and privacy policies; each integration will be documented as it is added.
+
+## Project status
+
+Caolis is a new project and does not have release downloads yet. Feature availability, supported platforms, and setup instructions will be updated as working milestones land.
