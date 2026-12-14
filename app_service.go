@@ -1,0 +1,521 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/internal/library"
+	"github.com/nanodevmc/caolis/internal/listening"
+	"github.com/nanodevmc/caolis/internal/player"
+	"github.com/nanodevmc/caolis/internal/preferences"
+	"github.com/nanodevmc/caolis/internal/recommend"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+type AppService struct {
+	app      *application.App
+	settings *preferences.Store
+	catalog  *library.Catalog
+	player   *player.Queue
+	history  *listening.Store
+	artCache string
+
+	mu           sync.RWMutex
+	mainWindow   application.Window
+	miniWindow   application.Window
+	tray         *application.SystemTray
+	scanCancels  map[string]context.CancelFunc
+	scanTokens   map[string]uint64
+	scanSequence uint64
+}
+
+func NewAppService(settings *preferences.Store, catalog *library.Catalog, queue *player.Queue, history *listening.Store, artworkCache string) *AppService {
+	return &AppService{
+		settings: settings, catalog: catalog, player: queue, history: history, artCache: artworkCache,
+		scanCancels: make(map[string]context.CancelFunc), scanTokens: make(map[string]uint64),
+	}
+}
+
+func (s *AppService) attachApp(app *application.App) { s.app = app }
+
+func (s *AppService) attachWindows(mainWindow, miniWindow application.Window) {
+	s.mu.Lock()
+	s.mainWindow, s.miniWindow = mainWindow, miniWindow
+	s.mu.Unlock()
+}
+
+func (s *AppService) attachTray(tray *application.SystemTray) {
+	s.mu.Lock()
+	s.tray = tray
+	s.mu.Unlock()
+}
+
+func (s *AppService) GetSettings() preferences.Settings { return s.settings.Snapshot() }
+
+func (s *AppService) GetLibrary() []domain.Track { return s.catalog.All() }
+
+func (s *AppService) GetPlayerState() player.State { return s.player.Snapshot() }
+
+func (s *AppService) GetRecommendations() []recommend.RankedTrack {
+	settings := s.settings.Snapshot()
+	if !settings.KeepRecommendations {
+		return []recommend.RankedTrack{}
+	}
+	likedArtists := make(map[string]bool)
+	likedGenres := make(map[string]bool)
+	for _, id := range settings.LikedTrackIDs {
+		if track, ok := s.catalog.Get(id); ok {
+			likedArtists[strings.ToLower(track.Artist)] = true
+			likedGenres[strings.ToLower(track.Genre)] = true
+		}
+	}
+	current := s.player.Snapshot().CurrentID
+	history := s.history.Signals(time.Now())
+	return recommend.Rank(s.catalog.All(), recommend.Signals{
+		PreferredArtists:   likedArtists,
+		PreferredGenres:    likedGenres,
+		ArtistPlayCounts:   history.ArtistPlays,
+		GenrePlayCounts:    history.GenrePlays,
+		LanguagePlayCounts: history.LanguagePlays,
+		TrackPlayCounts:    history.TrackPlays,
+		TrackSkipCounts:    history.TrackSkips,
+		RecentlyPlayed:     history.RecentTracks,
+		CurrentTrack:       current,
+	})
+}
+
+func (s *AppService) RestoreLibraries() {
+	for _, root := range s.settings.Snapshot().MusicFolders {
+		s.startScan(root)
+	}
+}
+
+func (s *AppService) SelectMusicFolder(language string) (string, error) {
+	if s.app == nil {
+		return "", errors.New("application is not ready")
+	}
+	path, err := s.app.Dialog.OpenFile().
+		SetTitle(map[bool]string{true: "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043f\u0430\u043f\u043a\u0443 \u0441 \u043c\u0443\u0437\u044b\u043a\u043e\u0439", false: "Choose a music folder"}[strings.EqualFold(language, "ru")]).
+		CanChooseDirectories(true).
+		CanChooseFiles(false).
+		PromptForSingleSelection()
+	if err != nil || path == "" {
+		return "", err
+	}
+	path, err = filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	if err := s.settings.Update(func(settings *preferences.Settings) {
+		settings.MusicFolders = append(settings.MusicFolders, path)
+	}); err != nil {
+		return "", err
+	}
+	s.startScan(path)
+	return path, nil
+}
+
+func (s *AppService) AddMusicFolder(path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return errors.New("folder path is empty")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("music library path is not a directory")
+	}
+	path, err = filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		return err
+	}
+	if err := s.settings.Update(func(settings *preferences.Settings) {
+		settings.MusicFolders = append(settings.MusicFolders, path)
+	}); err != nil {
+		return err
+	}
+	s.startScan(path)
+	return nil
+}
+
+func (s *AppService) RemoveMusicFolder(path string) error {
+	path = filepath.Clean(strings.TrimSpace(path))
+	if path == "." || path == "" {
+		return errors.New("folder path is empty")
+	}
+	if err := s.settings.Update(func(settings *preferences.Settings) {
+		folders := settings.MusicFolders[:0]
+		for _, folder := range settings.MusicFolders {
+			if !strings.EqualFold(filepath.Clean(folder), path) {
+				folders = append(folders, folder)
+			}
+		}
+		settings.MusicFolders = folders
+	}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	if cancel := s.scanCancels[path]; cancel != nil {
+		cancel()
+		delete(s.scanCancels, path)
+	}
+	s.mu.Unlock()
+	s.publish("library:updated", s.catalog.RemoveRoot(path))
+	return nil
+}
+
+func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
+	tracks := s.catalog.All()
+	if len(tracks) == 0 {
+		return domain.Track{}, player.ErrEmptyQueue
+	}
+	if _, ok := s.catalog.Get(id); !ok {
+		return domain.Track{}, errors.New("track was not found in the library")
+	}
+	if err := s.player.Replace(tracks, id); err != nil {
+		return domain.Track{}, err
+	}
+	track, _ := s.catalog.Get(id)
+	_ = s.history.RecordPlay(track, time.Now())
+	track.PlayCount = s.history.Stats(track.ID).PlayCount
+	_, _ = s.catalog.Update(id, func(current *domain.Track) { current.PlayCount = track.PlayCount })
+	s.publish("player:track", track)
+	s.publish("player:state", s.player.Snapshot())
+	return track, nil
+}
+
+func (s *AppService) TogglePlayback() bool {
+	playing := s.player.TogglePlayback()
+	s.publish("player:state", s.player.Snapshot())
+	return playing
+}
+
+func (s *AppService) NextTrack() (domain.Track, error) {
+	previous := s.player.Snapshot().CurrentID
+	if current, ok := s.catalog.Get(previous); ok && previous != "" {
+		_ = s.history.RecordSkip(current)
+	}
+	track, err := s.player.Next()
+	if err == nil {
+		if track.ID != previous {
+			_ = s.history.RecordPlay(track, time.Now())
+		}
+		s.publish("player:track", track)
+	}
+	s.publish("player:state", s.player.Snapshot())
+	return track, err
+}
+
+func (s *AppService) AutoNextTrack() (domain.Track, error) {
+	previous := s.player.Snapshot().CurrentID
+	track, err := s.player.Next()
+	if err == nil {
+		if track.ID != previous {
+			_ = s.history.RecordPlay(track, time.Now())
+		}
+		s.publish("player:track", track)
+	}
+	s.publish("player:state", s.player.Snapshot())
+	return track, err
+}
+
+func (s *AppService) PreviousTrack() (domain.Track, error) {
+	previous := s.player.Snapshot().CurrentID
+	track, err := s.player.Previous()
+	if err == nil {
+		if track.ID != previous {
+			_ = s.history.RecordPlay(track, time.Now())
+		}
+		s.publish("player:track", track)
+	}
+	s.publish("player:state", s.player.Snapshot())
+	return track, err
+}
+
+func (s *AppService) AddToQueue(id string) error {
+	track, ok := s.catalog.Get(id)
+	if !ok {
+		return errors.New("track was not found in the library")
+	}
+	s.player.Add(track)
+	s.publish("player:state", s.player.Snapshot())
+	return nil
+}
+
+func (s *AppService) ToggleLike(id string) (bool, error) {
+	track, ok := s.catalog.Get(id)
+	if !ok {
+		return false, errors.New("track was not found in the library")
+	}
+	liked := !track.Liked
+	if _, ok := s.catalog.Update(id, func(track *domain.Track) { track.Liked = liked }); !ok {
+		return false, errors.New("track was not found in the library")
+	}
+	if err := s.settings.Update(func(settings *preferences.Settings) {
+		if liked {
+			settings.LikedTrackIDs = append(settings.LikedTrackIDs, id)
+		} else {
+			settings.LikedTrackIDs = slices.DeleteFunc(settings.LikedTrackIDs, func(current string) bool { return current == id })
+		}
+	}); err != nil {
+		return false, err
+	}
+	s.publish("library:updated", s.catalog.All())
+	return liked, nil
+}
+
+func (s *AppService) SetVolume(volume float64) error {
+	if err := s.player.SetVolume(volume); err != nil {
+		return err
+	}
+	if err := s.settings.Update(func(settings *preferences.Settings) { settings.Volume = volume }); err != nil {
+		return err
+	}
+	s.publish("player:state", s.player.Snapshot())
+	return nil
+}
+
+func (s *AppService) SetPlaybackOptions(repeat, shuffle bool) {
+	s.player.SetOptions(repeat, shuffle)
+	s.publish("player:state", s.player.Snapshot())
+}
+
+func (s *AppService) UpdateQuickActions(actions []string) error {
+	if err := s.settings.Update(func(settings *preferences.Settings) { settings.QuickActions = slices.Clone(actions) }); err != nil {
+		return err
+	}
+	s.publish("settings:updated", s.settings.Snapshot())
+	return nil
+}
+
+func (s *AppService) UpdateLanguage(language string) error {
+	if err := s.settings.Update(func(settings *preferences.Settings) { settings.Language = strings.ToLower(strings.TrimSpace(language)) }); err != nil {
+		return err
+	}
+	s.publish("settings:updated", s.settings.Snapshot())
+	s.updateTrayMenu()
+	return nil
+}
+
+func (s *AppService) updateTrayMenu() {
+	s.mu.RLock()
+	tray := s.tray
+	s.mu.RUnlock()
+	if tray == nil {
+		return
+	}
+	ru := s.settings.Snapshot().Language == "ru"
+	menu := application.NewMenu()
+	if ru {
+		menu.Add("\u041e\u0442\u043a\u0440\u044b\u0442\u044c Caolis").OnClick(func(*application.Context) { s.ShowMain() })
+		menu.Add("\u041c\u0438\u043d\u0438-\u043f\u043b\u0435\u0435\u0440").OnClick(func(*application.Context) { s.ToggleMiniPlayer() })
+		menu.Add("\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438").OnClick(func(*application.Context) { s.OpenSettings() })
+		menu.AddSeparator()
+		menu.Add("\u0412\u044b\u0445\u043e\u0434").OnClick(func(*application.Context) { s.Quit() })
+	} else {
+		menu.Add("Open Caolis").OnClick(func(*application.Context) { s.ShowMain() })
+		menu.Add("Mini-player").OnClick(func(*application.Context) { s.ToggleMiniPlayer() })
+		menu.Add("Settings").OnClick(func(*application.Context) { s.OpenSettings() })
+		menu.AddSeparator()
+		menu.Add("Quit").OnClick(func(*application.Context) { s.Quit() })
+	}
+	tray.SetTooltip(map[bool]string{true: "Caolis \u2014 \u043c\u0443\u0437\u044b\u043a\u0430\u043b\u044c\u043d\u044b\u0439 \u043f\u043b\u0435\u0435\u0440", false: "Caolis \u2014 Personal music player"}[ru])
+	tray.SetMenu(menu)
+}
+
+func (s *AppService) UpdateHideToTray(enabled bool) error {
+	if err := s.settings.Update(func(settings *preferences.Settings) { settings.HideToTrayOnClose = enabled }); err != nil {
+		return err
+	}
+	s.publish("settings:updated", s.settings.Snapshot())
+	return nil
+}
+
+func (s *AppService) UpdateTrayRecommendations(enabled bool) error {
+	if err := s.settings.Update(func(settings *preferences.Settings) { settings.KeepRecommendations = enabled }); err != nil {
+		return err
+	}
+	s.publish("settings:updated", s.settings.Snapshot())
+	return nil
+}
+
+func (s *AppService) UpdateAutoplay(enabled bool) error {
+	if err := s.settings.Update(func(settings *preferences.Settings) { settings.Autoplay = enabled }); err != nil {
+		return err
+	}
+	s.publish("settings:updated", s.settings.Snapshot())
+	return nil
+}
+
+func (s *AppService) MediaURL(id string) string { return "/media/" + id }
+
+func (s *AppService) HideToTray() {
+	s.mu.RLock()
+	window := s.mainWindow
+	s.mu.RUnlock()
+	if window != nil {
+		window.Hide()
+	}
+}
+
+func (s *AppService) ShowMain() {
+	s.mu.RLock()
+	mainWindow, miniWindow := s.mainWindow, s.miniWindow
+	s.mu.RUnlock()
+	if miniWindow != nil {
+		miniWindow.Hide()
+	}
+	if mainWindow != nil {
+		mainWindow.Show()
+		mainWindow.Focus()
+	}
+}
+
+func (s *AppService) ToggleMiniPlayer() {
+	s.mu.RLock()
+	window := s.miniWindow
+	s.mu.RUnlock()
+	if window == nil {
+		return
+	}
+	if window.IsVisible() {
+		window.Hide()
+	} else {
+		window.Show()
+		window.Focus()
+	}
+}
+
+func (s *AppService) OpenSettings() {
+	s.ShowMain()
+	s.publish("app:navigate", "settings")
+}
+
+func (s *AppService) OpenQueue() {
+	s.ShowMain()
+	s.publish("app:navigate", "queue")
+}
+
+func (s *AppService) HideMiniPlayer() {
+	s.mu.RLock()
+	window := s.miniWindow
+	s.mu.RUnlock()
+	if window != nil {
+		window.Hide()
+	}
+}
+
+func (s *AppService) Quit() {
+	if s.app != nil {
+		s.app.Quit()
+	}
+}
+
+func (s *AppService) startScan(root string) {
+	root, err := filepath.Abs(filepath.Clean(root))
+	if err != nil {
+		s.publish("library:error", err.Error())
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.mu.Lock()
+	if previous := s.scanCancels[root]; previous != nil {
+		previous()
+	}
+	s.scanSequence++
+	token := s.scanSequence
+	s.scanCancels[root] = cancel
+	s.scanTokens[root] = token
+	s.mu.Unlock()
+	s.publish("library:scan", root)
+	go func() {
+		tracks, err := library.Scan(ctx, root)
+		s.mu.Lock()
+		if s.scanTokens[root] == token {
+			delete(s.scanCancels, root)
+			delete(s.scanTokens, root)
+		}
+		s.mu.Unlock()
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				s.publish("library:error", err.Error())
+			}
+			return
+		}
+		liked := make(map[string]bool)
+		for _, id := range s.settings.Snapshot().LikedTrackIDs {
+			liked[id] = true
+		}
+		for i := range tracks {
+			tracks[i].Liked = liked[tracks[i].ID]
+			stats := s.history.Stats(tracks[i].ID)
+			tracks[i].PlayCount = stats.PlayCount
+			tracks[i].SkipCount = stats.SkipCount
+			s.cacheArtwork(&tracks[i])
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		s.publish("library:updated", s.catalog.Merge(tracks))
+	}()
+}
+
+func (s *AppService) cacheArtwork(track *domain.Track) {
+	if s.artCache == "" {
+		return
+	}
+	if len(track.Artwork) > 0 {
+		extension := map[string]string{
+			"image/jpeg": ".jpg",
+			"image/png":  ".png",
+			"image/webp": ".webp",
+			"image/gif":  ".gif",
+		}[strings.ToLower(track.ArtworkType)]
+		if extension != "" {
+			if err := os.MkdirAll(s.artCache, 0o700); err == nil {
+				path := filepath.Join(s.artCache, track.ID+extension)
+				temp := path + ".tmp"
+				if err := os.WriteFile(temp, track.Artwork, 0o600); err == nil {
+					if err := os.Rename(temp, path); err == nil {
+						track.ArtworkPath = path
+					}
+				}
+			}
+		}
+		track.Artwork = nil
+	}
+	if track.ArtworkPath == "" {
+		for _, extension := range []string{".jpg", ".png", ".webp", ".gif"} {
+			path := filepath.Join(s.artCache, track.ID+extension)
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				track.ArtworkPath = path
+				track.ArtworkType = map[string]string{".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}[extension]
+				break
+			}
+		}
+	}
+	if track.ArtworkPath != "" {
+		track.ArtworkURL = "/art/" + track.ID
+	}
+}
+
+func (s *AppService) publish(name string, data any) {
+	s.mu.RLock()
+	mainWindow, miniWindow := s.mainWindow, s.miniWindow
+	s.mu.RUnlock()
+	if mainWindow != nil {
+		mainWindow.EmitEvent(name, data)
+	}
+	if miniWindow != nil {
+		miniWindow.EmitEvent(name, data)
+	}
+}

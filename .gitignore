@@ -1,5 +1,4 @@
 # Build outputs
-/build/
 /dist/
 /bin/
 *.exe
@@ -44,3 +43,13 @@ Desktop.ini
 *.swp
 *.bak
 *.orig
+/frontend/bindings/
+/.task/
+/build/linux/appimage/build/
+/build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+/build/wails_*.syso
+/build/darwin/Assets.car
+/build/ios/xcode/overlay.json
+/build/ios/xcode/gen/
+/build/android/overlay.json
+/build/android/gen/

@@ -1,0 +1,148 @@
+package listening
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nanodevmc/caolis/internal/domain"
+)
+
+type TrackStats struct {
+	Artist     string    `json:"artist,omitempty"`
+	Genre      string    `json:"genre,omitempty"`
+	Language   string    `json:"language,omitempty"`
+	PlayCount  int       `json:"playCount"`
+	SkipCount  int       `json:"skipCount"`
+	LastPlayed time.Time `json:"lastPlayed,omitempty"`
+}
+
+type Signals struct {
+	ArtistPlays   map[string]int
+	GenrePlays    map[string]int
+	LanguagePlays map[string]int
+	TrackPlays    map[string]int
+	TrackSkips    map[string]int
+	RecentTracks  map[string]bool
+}
+
+type Store struct {
+	mu     sync.RWMutex
+	path   string
+	tracks map[string]TrackStats
+}
+
+func Open(path string) (*Store, error) {
+	s := &Store{path: path, tracks: make(map[string]TrackStats)}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return s, nil
+		}
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &s.tracks); err != nil {
+		return nil, err
+	}
+	if s.tracks == nil {
+		s.tracks = make(map[string]TrackStats)
+	}
+	return s, nil
+}
+
+func (s *Store) RecordPlay(track domain.Track, at time.Time) error {
+	return s.update(track, func(stats *TrackStats) {
+		stats.PlayCount++
+		stats.LastPlayed = at
+	})
+}
+
+func (s *Store) RecordSkip(track domain.Track) error {
+	return s.update(track, func(stats *TrackStats) { stats.SkipCount++ })
+}
+
+func (s *Store) Stats(trackID string) TrackStats {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tracks[trackID]
+}
+
+func (s *Store) Signals(now time.Time) Signals {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	result := Signals{
+		ArtistPlays:   make(map[string]int),
+		GenrePlays:    make(map[string]int),
+		LanguagePlays: make(map[string]int),
+		TrackPlays:    make(map[string]int),
+		TrackSkips:    make(map[string]int),
+		RecentTracks:  make(map[string]bool),
+	}
+	for id, stats := range s.tracks {
+		result.TrackPlays[id] = stats.PlayCount
+		result.TrackSkips[id] = stats.SkipCount
+		if stats.PlayCount > 0 {
+			result.ArtistPlays[key(stats.Artist)] += stats.PlayCount
+			result.GenrePlays[key(stats.Genre)] += stats.PlayCount
+			result.LanguagePlays[key(stats.Language)] += stats.PlayCount
+		}
+		if !stats.LastPlayed.IsZero() && now.Sub(stats.LastPlayed) >= 0 && now.Sub(stats.LastPlayed) < 14*24*time.Hour {
+			result.RecentTracks[id] = true
+		}
+	}
+	return result
+}
+
+func (s *Store) update(track domain.Track, change func(*TrackStats)) error {
+	if strings.TrimSpace(track.ID) == "" {
+		return errors.New("track ID is empty")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := make(map[string]TrackStats, len(s.tracks)+1)
+	for id, stats := range s.tracks {
+		next[id] = stats
+	}
+	stats := next[track.ID]
+	if track.Artist != "" {
+		stats.Artist = track.Artist
+	}
+	if track.Genre != "" {
+		stats.Genre = track.Genre
+	}
+	if track.Language != "" {
+		stats.Language = track.Language
+	}
+	change(&stats)
+	next[track.ID] = stats
+	if err := s.write(next); err != nil {
+		return err
+	}
+	s.tracks = next
+	return nil
+}
+
+func (s *Store) write(tracks map[string]TrackStats) error {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(tracks, "", "  ")
+	if err != nil {
+		return err
+	}
+	temp := s.path + ".tmp"
+	if err := os.WriteFile(temp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(temp, s.path); err != nil {
+		_ = os.Remove(temp)
+		return err
+	}
+	return nil
+}
+
+func key(value string) string { return strings.ToLower(strings.TrimSpace(value)) }

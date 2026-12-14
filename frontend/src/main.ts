@@ -1,0 +1,342 @@
+import "@fontsource-variable/material-symbols-rounded";
+import { Events } from "@wailsio/runtime";
+import { AppService } from "../bindings/github.com/nanodevmc/caolis";
+import type { Track } from "../bindings/github.com/nanodevmc/caolis/internal/domain/models";
+import type { State as BackendPlayerState } from "../bindings/github.com/nanodevmc/caolis/internal/player/models";
+import type { Settings as BackendSettings } from "../bindings/github.com/nanodevmc/caolis/internal/preferences/models";
+
+type Settings = Omit<BackendSettings, "musicFolders" | "likedTrackIds" | "quickActions" | "language"> & {
+    musicFolders: string[];
+    likedTrackIds: string[];
+    quickActions: string[];
+    language: "en" | "ru";
+};
+type PlayerState = Omit<BackendPlayerState, "queue"> & { queue: Track[] };
+
+const messages = {
+    en: {
+        home: "Home", library: "Library", liked: "Liked songs", recommendations: "For you", settings: "Settings", personalAudio: "PERSONAL AUDIO", collection: "Your collection", playlists: "All tracks", addFolder: "Add music folder", localFirst: "Your music, your space", localText: "No account needed. Your library and preferences stay on this device.", description: "Caolis — your personal music player.",
+        greeting: "YOUR LISTENING SPACE", homeTitle: "Music that feels like yours.", homeText: "Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.", addFirst: "Add your music", recent: "Recently added", recentHint: "Your local collection, ready to play", recs: "Picked for you", recsHint: "Suggestions shaped by your listening", allTracks: "All music", browse: "Choose a folder", noMatches: "No matches", noMatchesText: "Try another title or artist.", noLikes: "Nothing liked yet", noLikesText: "Tap the heart on any track to keep it close.", emptyLibrary: "Your library is empty", emptyLibraryText: "Add a music folder to scan local tracks. You can keep using the app while the scan runs.",
+        search: "Search your library", language: "Language", english: "English", russian: "Russian", appearance: "Appearance", theme: "Colour theme", darkLime: "Dark lime", playback: "Playback", hideTray: "Hide to tray when closing", keepRecs: "Keep recommendation signals active while hidden", quickActions: "Mini-player actions", folders: "Music folders", foldersText: "Only local folders you choose are scanned.", addAnother: "Add folder", remove: "Remove", settingsText: "Personal preferences are stored locally on this device.", like: "Like", queue: "Queue", nowPlaying: "NOW PLAYING", noTrack: "Choose a track", unknownArtist: "Unknown artist", hideMini: "Hide mini-player", openApp: "Open Caolis", openQuickAction: "Open app", searchEmpty: "Nothing here yet", folderAdded: "Folder added. Scanning in the background.", folderRemoved: "Folder removed from your library.", scanError: "Could not scan this folder.", clickToPlay: "Double-click or press play to listen.", close: "Close", noAccount: "No account required", shuffle: "Shuffle", previous: "Previous track", next: "Next track", playPause: "Play or pause", repeat: "Repeat", miniPlayer: "Mini-player", seek: "Seek", volume: "Volume", startupError: "Caolis could not start",
+    },
+    ru: {
+        home: "Главная", library: "Медиатека", liked: "Избранное", recommendations: "Для вас", settings: "Настройки", personalAudio: "ЛИЧНАЯ МУЗЫКА", collection: "Твоя коллекция", playlists: "Все треки", addFolder: "Добавить папку", localFirst: "Твоя музыка — твоё пространство", localText: "Без аккаунта. Медиатека и настройки остаются на этом устройстве.", description: "Caolis — персональный музыкальный плеер.",
+        greeting: "ТВОЁ МУЗЫКАЛЬНОЕ ПРОСТРАНСТВО", homeTitle: "Музыка, которая подходит тебе.", homeText: "Добавь свою коллекцию. Caolis наведёт в ней порядок и будет учитывать твои предпочтения.", addFirst: "Добавить музыку", recent: "Недавно добавлено", recentHint: "Твоя локальная коллекция уже готова к прослушиванию", recs: "Подобрано для тебя", recsHint: "Рекомендации на основе твоих прослушиваний", allTracks: "Вся музыка", browse: "Выбрать папку", noMatches: "Ничего не найдено", noMatchesText: "Попробуй другое название или исполнителя.", noLikes: "Пока нет избранного", noLikesText: "Нажми на сердечко у трека, чтобы сохранить его.", emptyLibrary: "Медиатека пока пуста", emptyLibraryText: "Добавь музыкальную папку для поиска локальных треков. Пока идёт сканирование, можно пользоваться приложением.",
+        search: "Поиск по медиатеке", language: "Язык", english: "English", russian: "Русский", appearance: "Оформление", theme: "Цветовая тема", darkLime: "Тёмный лайм", playback: "Воспроизведение", hideTray: "Скрывать в трей при закрытии", keepRecs: "Собирать сигналы для рекомендаций в фоне", quickActions: "Кнопки мини-плеера", folders: "Музыкальные папки", foldersText: "Сканируются только выбранные локальные папки.", addAnother: "Добавить папку", remove: "Убрать", settingsText: "Личные настройки хранятся на этом устройстве.", like: "Нравится", queue: "Очередь", nowPlaying: "СЕЙЧАС ИГРАЕТ", noTrack: "Выбери трек", unknownArtist: "Неизвестный исполнитель", hideMini: "Скрыть мини-плеер", openApp: "Открыть Caolis", openQuickAction: "Открыть приложение", searchEmpty: "Здесь пока пусто", folderAdded: "Папка добавлена. Сканирование идёт в фоне.", folderRemoved: "Папка удалена из медиатеки.", scanError: "Не удалось просканировать папку.", clickToPlay: "Дважды нажми на трек или кнопку воспроизведения.", close: "Закрыть", noAccount: "Аккаунт не нужен", shuffle: "Перемешать", previous: "Предыдущий трек", next: "Следующий трек", playPause: "Воспроизведение", repeat: "Повтор", miniPlayer: "Мини-плеер", seek: "Позиция трека", volume: "Громкость", startupError: "Не удалось запустить Caolis",
+    },
+} as const;
+const app = document.querySelector<HTMLDivElement>("#app")!;
+const isMini = new URLSearchParams(location.search).has("mini");
+let settings: Settings;
+let tracks: Track[] = [];
+let recommendations: Track[] = [];
+let currentTrack: Track | null = null;
+let playerState: PlayerState = { queue: [], currentId: "", isPlaying: false, repeat: false, shuffle: false, volume: 0.75 };
+let activeView = "home";
+let query = "";
+const audio = new Audio();
+audio.preload = "metadata";
+
+const t = (key: keyof typeof messages.en) => messages[settings?.language ?? "en"][key] ?? messages.en[key];
+const safe = (value: string | undefined) => (value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[char]!);
+const icon = (name: string, extra = "") => `<span class="icon ${extra}" aria-hidden="true">${name}</span>`;
+const duration = (seconds: number) => seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` : "—:—";
+const cover = (track?: Track | null, className = "cover") => `<div class="${className}">${track?.artworkUrl ? `<img src="${safe(track.artworkUrl)}" alt="">` : icon("graphic_eq")}</div>`;
+const visibleTracks = () => tracks.filter(track => `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(query.toLowerCase()));
+
+function renderShell() {
+    const navigation = [
+        ["home", "home", "home"], ["library", "library_music", "library"], ["liked", "favorite", "liked"], ["recommendations", "auto_awesome", "recommendations"],
+    ] as const;
+    app.innerHTML = `
+      <div class="app-shell">
+        <aside class="sidebar">
+          <div class="brand"><img src="/assets/caolis-mark.svg" alt=""><div><strong>Caolis</strong><small>${safe(t("personalAudio"))}</small></div></div>
+          <div class="nav-label">${safe(t("home"))}</div>
+          <nav class="nav-list" aria-label="${safe(t("home"))}">
+            ${navigation.map(([view, glyph, key]) => `<button class="nav-button ${activeView === view ? "active" : ""}" data-view="${view}">${icon(glyph)}<span>${safe(t(key as keyof typeof messages.en))}</span></button>`).join("")}
+          </nav>
+          <div class="nav-label">${safe(t("collection"))}</div>
+          <button class="sidebar-action" data-view="library">${icon("queue_music")}<span>${safe(t("playlists"))}</span></button>
+          <button class="sidebar-action" data-action="add-folder">${icon("create_new_folder")}<span>${safe(t("addFolder"))}</span></button>
+          <div class="sidebar-spacer"></div>
+          <button class="nav-button ${activeView === "settings" ? "active" : ""}" data-view="settings">${icon("settings")}<span>${safe(t("settings"))}</span></button>
+          <div class="sidebar-note"><strong>${safe(t("localFirst"))}</strong>${safe(t("localText"))}</div>
+        </aside>
+        <section class="workspace">
+          <header class="topbar">
+            <label class="search-wrap">${icon("search")}<input id="search" type="search" value="${safe(query)}" placeholder="${safe(t("search"))}" autocomplete="off"></label>
+            <span class="topbar-spacer"></span>
+            <button class="quiet-button" data-action="mini" title="${safe(t("hideMini"))}">${icon("picture_in_picture_alt")}</button>
+            <button class="quiet-button" data-view="settings" title="${safe(t("settings"))}">${icon("settings")}</button>
+            <div class="avatar" title="${safe(t("noAccount"))}">C</div>
+          </header>
+          <div class="scroll-area"><main class="content" id="content"></main></div>
+        </section>
+      </div>
+      ${renderPlayerBar()}
+      <audio id="audio" class="hidden-audio"></audio>
+      <div id="toast" class="toast" role="status" hidden></div>`;
+    renderView();
+}
+
+function renderPlayerBar() {
+    return `<footer class="playerbar">
+      <div class="now-playing">${cover(currentTrack, "now-cover")}<div class="now-copy"><div class="now-title">${safe(currentTrack?.title ?? t("noTrack"))}</div><div class="now-artist">${safe(currentTrack?.artist || t("clickToPlay"))}</div></div><button class="like-button ${currentTrack?.liked ? "liked" : ""}" data-action="like-current" aria-label="${safe(t("like"))}">${icon(currentTrack?.liked ? "favorite" : "favorite_border")}</button></div>
+      <div class="player-controls"><div class="control-row">
+        <button class="icon-button" data-action="shuffle" title="${safe(t("shuffle"))}">${icon("shuffle")}</button>
+        <button class="icon-button" data-action="previous" title="${safe(t("previous"))}">${icon("skip_previous")}</button>
+        <button class="icon-button primary-play" data-action="toggle-play" title="${safe(t("playPause"))}">${icon(playerState.isPlaying ? "pause" : "play_arrow")}</button>
+        <button class="icon-button" data-action="next" title="${safe(t("next"))}">${icon("skip_next")}</button>
+        <button class="icon-button" data-action="repeat" title="${safe(t("repeat"))}">${icon(playerState.repeat ? "repeat_one" : "repeat")}</button>
+      </div><div class="progress-row"><span id="current-time">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="${safe(t("seek"))}"><span id="total-time">${duration(currentTrack?.durationSeconds ?? 0)}</span></div></div>
+      <div class="player-extra"><button class="icon-button" data-action="mini" title="${safe(t("miniPlayer"))}">${icon("picture_in_picture_alt")}</button><div class="volume-wrap">${icon("volume_up")}<input id="volume" type="range" min="0" max="1" step="0.01" value="${playerState.volume}" aria-label="${safe(t("volume"))}"></div></div>
+    </footer>`;
+}
+
+function renderView() {
+    const content = document.querySelector<HTMLDivElement>("#content");
+    if (!content) return;
+    if (activeView === "settings") { content.innerHTML = renderSettings(); return; }
+    const matches = visibleTracks();
+    if (activeView === "home") {
+        content.innerHTML = `<p class="greeting">${safe(t("greeting"))}</p><h1 class="page-title">${safe(t("homeTitle"))}</h1>
+          <section class="hero"><div class="hero-copy"><span class="eyebrow">${icon("graphic_eq")}${safe(t("noAccount"))}</span><h2>${safe(t("homeTitle"))}</h2><p>${safe(t("homeText"))}</p><button class="button-primary" data-action="add-folder">${icon("add")} ${safe(t("addFirst"))}</button></div></section>
+          ${tracks.length ? `<div class="section-head"><div><h2>${safe(t("recent"))}</h2><p>${safe(t("recentHint"))}</p></div><button class="text-action" data-view="library">${safe(t("allTracks"))}</button></div>${renderGrid(matches.slice(0, 8))}<div class="section-head"><div><h2>${safe(t("recs"))}</h2><p>${safe(t("recsHint"))}</p></div></div>${renderGrid(recommendations.slice(0, 6))}` : renderEmpty(t("emptyLibrary"), t("emptyLibraryText"), "library_music", "add-folder")}`;
+        return;
+    }
+    if (activeView === "liked") {
+        const liked = matches.filter(track => track.liked);
+        content.innerHTML = `<p class="greeting">${safe(t("collection"))}</p><h1 class="page-title">${safe(t("liked"))}</h1>${liked.length ? renderList(liked) : renderEmpty(t("noLikes"), t("noLikesText"), "favorite", "add-folder")}`;
+        return;
+    }
+    if (activeView === "recommendations") {
+        content.innerHTML = `<p class="greeting">${safe(t("greeting"))}</p><h1 class="page-title">${safe(t("recommendations"))}</h1>${recommendations.length ? renderGrid(recommendations) : renderEmpty(t("recs"), t("recsHint"), "auto_awesome", "add-folder")}`;
+        return;
+    }
+    if (activeView === "queue") {
+        content.innerHTML = `<p class="greeting">${safe(t("nowPlaying"))}</p><h1 class="page-title">${safe(t("queue"))}</h1>${playerState.queue?.length ? renderList(playerState.queue) : renderEmpty(t("queue"), t("emptyLibraryText"), "queue_music")}`;
+        return;
+    }
+    content.innerHTML = `<p class="greeting">${safe(t("collection"))}</p><h1 class="page-title">${safe(t("library"))}</h1>${matches.length ? renderList(matches) : tracks.length ? renderEmpty(t("noMatches"), t("noMatchesText"), "search_off") : renderEmpty(t("emptyLibrary"), t("emptyLibraryText"), "library_music", "add-folder")}`;
+}
+
+function renderGrid(list: Track[]) {
+    return `<div class="track-grid">${list.map(track => `<article class="track-card" data-play="${safe(track.id)}" title="${safe(t("clickToPlay"))}">${cover(track)}<div class="track-title">${safe(track.title)}</div><p class="track-artist">${safe(track.artist || t("unknownArtist"))}</p><button class="cover-play" data-play="${safe(track.id)}" aria-label="${safe(t("playPause"))}: ${safe(track.title)}">${icon("play_arrow")}</button></article>`).join("")}</div>`;
+}
+
+function renderList(list: Track[]) {
+    return `<div class="track-list">${list.map(track => `<div class="track-row ${playerState.currentId === track.id ? "playing" : ""}" data-play="${safe(track.id)}"><div class="row-cover">${track.artworkUrl ? `<img src="${safe(track.artworkUrl)}" alt="">` : icon("music_note")}</div><div class="row-title">${safe(track.title)}</div><div class="row-album">${safe(track.artist || t("unknownArtist"))}</div><span class="row-duration">${duration(track.durationSeconds)}</span><button class="like-button ${track.liked ? "liked" : ""}" data-like="${safe(track.id)}" aria-label="${safe(t("like"))}">${icon(track.liked ? "favorite" : "favorite_border")}</button></div>`).join("")}</div>`;
+}
+
+function renderEmpty(title: string, description: string, glyph: string, action?: string) {
+    return `<section class="empty-state"><div class="empty-icon">${icon(glyph)}</div><h2>${safe(title)}</h2><p>${safe(description)}</p>${action ? `<button class="button-primary" data-action="${action}">${icon("add")} ${safe(t("browse"))}</button>` : ""}</section>`;
+}
+
+function renderSettings() {
+    return `<p class="greeting">${safe(t("localFirst"))}</p><h1 class="page-title">${safe(t("settings"))}</h1><div class="settings-grid">
+      <section class="settings-card"><h3>${safe(t("appearance"))}</h3><p>${safe(t("settingsText"))}</p><div class="setting-row"><label>${safe(t("language"))}</label><select id="language"><option value="en" ${settings.language === "en" ? "selected" : ""}>${safe(t("english"))}</option><option value="ru" ${settings.language === "ru" ? "selected" : ""}>${safe(t("russian"))}</option></select></div><div class="setting-row"><label>${safe(t("theme"))}</label><span>${safe(t("darkLime"))}</span></div></section>
+      <section class="settings-card"><h3>${safe(t("playback"))}</h3><p>${safe(t("settingsText"))}</p><div class="setting-row"><label>${safe(t("hideTray"))}</label><input class="switch" type="checkbox" data-pref="hideToTrayOnClose" ${settings.hideToTrayOnClose ? "checked" : ""}></div><div class="setting-row"><label>${safe(t("keepRecs"))}</label><input class="switch" type="checkbox" data-pref="keepRecommendationsInTray" ${settings.keepRecommendationsInTray ? "checked" : ""}></div></section>
+      <section class="settings-card"><h3>${safe(t("folders"))}</h3><p>${safe(t("foldersText"))}</p><div class="folder-list">${settings.musicFolders.length ? settings.musicFolders.map(folder => `<div class="folder-chip">${icon("folder_open")}<span title="${safe(folder)}">${safe(folder)}</span><button data-remove-folder="${safe(folder)}" aria-label="${safe(t("remove"))}">${icon("close")}</button></div>`).join("") : `<div class="folder-chip">${icon("folder_off")}<span>${safe(t("emptyLibrary"))}</span></div>`}</div><button class="button-secondary" data-action="add-folder">${icon("add")} ${safe(t("addAnother"))}</button></section>
+      <section class="settings-card"><h3>${safe(t("quickActions"))}</h3><p>${safe(t("settingsText"))}</p>${[["like", "favorite"],["queue", "queue_music"],["open-app", "open_in_new"],["settings", "settings"],["previous", "skip_previous"],["next", "skip_next"],["shuffle", "shuffle"]].map(([key, glyph]) => `<div class="setting-row"><label>${icon(glyph)} ${safe(t((key === "open-app" ? "openQuickAction" : key) as keyof typeof messages.en))}</label><input class="switch" type="checkbox" data-quick="${key}" ${settings.quickActions.includes(key) ? "checked" : ""}></div>`).join("")}</section>
+    </div>`;
+}
+
+function showToast(message: string) {
+    const toast = document.querySelector<HTMLDivElement>("#toast");
+    if (!toast) return;
+    toast.textContent = message;
+    toast.hidden = false;
+    window.setTimeout(() => { if (toast.textContent === message) toast.hidden = true; }, 2600);
+}
+
+async function setCurrent(track: Track, autoplay = true) {
+    const changed = currentTrack?.id !== track.id;
+    currentTrack = track;
+    if (!isMini && changed) {
+        audio.src = await AppService.MediaURL(track.id);
+        audio.load();
+    }
+    if (!isMini && autoplay && playerState.isPlaying) void audio.play().catch(() => showToast(t("clickToPlay")));
+    renderPlayer();
+    renderView();
+}
+
+function renderPlayer() {
+    const existing = document.querySelector(".playerbar");
+    if (existing) existing.outerHTML = renderPlayerBar();
+    if (isMini) renderMini();
+}
+
+function renderMini() {
+    if (!settings) return;
+    const miniActions: Record<string, [string, string, string]> = {
+        like: ["favorite", "like-current", t("like")],
+        queue: ["queue_music", "queue", t("queue")],
+        "open-app": ["open_in_full", "main", t("openApp")],
+        settings: ["settings", "settings", t("settings")],
+        previous: ["skip_previous", "previous", t("previous")],
+        next: ["skip_next", "next", t("next")],
+        shuffle: ["shuffle", "shuffle", t("recommendations")],
+    };
+    const actions = settings.quickActions.slice(0, 4).map(key => {
+        const [glyph, action, label] = miniActions[key] ?? miniActions.like;
+        return `<button class="icon-button" data-action="${action}" title="${safe(label)}">${icon(glyph)}</button>`;
+    }).join("");
+    app.innerHTML = `<main class="mini-shell"><section class="mini-card">${cover(currentTrack, "mini-cover")}<div class="mini-meta"><h1>${safe(currentTrack?.title ?? t("noTrack"))}</h1><p>${safe(currentTrack?.artist || t("clickToPlay"))}</p></div></section><div class="mini-actions">${actions}<button class="icon-button primary-play" data-action="toggle-play" title="${safe(t("playPause"))}">${icon(playerState.isPlaying ? "pause" : "play_arrow")}</button></div><div class="mini-bottom"><span>${safe(t("nowPlaying"))}</span><span><button data-action="hide-mini" aria-label="${safe(t("hideMini"))}">${icon("close")}</button></span></div></main>`;
+}
+
+async function playTrack(id: string) {
+    try { await setCurrent(await AppService.PlayFromLibrary(id)); }
+    catch (error) { showToast(String(error)); }
+}
+
+async function handleAction(action: string, target?: HTMLElement) {
+    if (action === "add-folder") {
+        try { const folder = await AppService.SelectMusicFolder(settings.language); if (folder) showToast(t("folderAdded")); }
+        catch (error) { showToast(`${t("scanError")} ${String(error)}`); }
+    } else if (action === "toggle-play") {
+        const isPlaying = await AppService.TogglePlayback();
+        playerState.isPlaying = isPlaying;
+        if (!isMini) {
+            if (isPlaying && !audio.src && currentTrack) audio.src = await AppService.MediaURL(currentTrack.id);
+            if (isPlaying) void audio.play().catch(() => showToast(t("clickToPlay")));
+            else audio.pause();
+        }
+        renderPlayer();
+    } else if (action === "next") {
+        try { await setCurrent(await AppService.NextTrack()); } catch (error) { showToast(String(error)); }
+    } else if (action === "previous") {
+        try { await setCurrent(await AppService.PreviousTrack()); } catch (error) { showToast(String(error)); }
+    } else if (action === "shuffle" || action === "repeat") {
+        if (action === "shuffle") playerState.shuffle = !playerState.shuffle;
+        else playerState.repeat = !playerState.repeat;
+        await AppService.SetPlaybackOptions(playerState.repeat, playerState.shuffle);
+        renderPlayer();
+    } else if (action === "like-current" && currentTrack) {
+        await toggleLike(currentTrack.id);
+    } else if (action === "queue") {
+        await AppService.OpenQueue();
+    } else if (action === "settings") {
+        await AppService.OpenSettings();
+    } else if (action === "mini") {
+        await AppService.ToggleMiniPlayer();
+    } else if (action === "hide-mini") {
+        await AppService.HideMiniPlayer();
+    } else if (action === "main") {
+        await AppService.ShowMain();
+    }
+    if (target?.dataset.view) { activeView = target.dataset.view; renderShell(); }
+}
+
+async function toggleLike(id: string) {
+    try {
+        const liked = await AppService.ToggleLike(id);
+        tracks = tracks.map(track => track.id === id ? { ...track, liked } : track);
+        if (currentTrack?.id === id) currentTrack = { ...currentTrack, liked };
+        renderShell();
+    } catch (error) { showToast(String(error)); }
+}
+
+function bindEvents() {
+    app.addEventListener("click", async event => {
+        const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action],[data-view],[data-play],[data-like],[data-remove-folder]");
+        if (!target) return;
+        if (target.dataset.play) { await playTrack(target.dataset.play); return; }
+        if (target.dataset.like) { await toggleLike(target.dataset.like); return; }
+        if (target.dataset.removeFolder) { await AppService.RemoveMusicFolder(target.dataset.removeFolder); showToast(t("folderRemoved")); return; }
+        if (target.dataset.view) { activeView = target.dataset.view; renderShell(); return; }
+        if (target.dataset.action) await handleAction(target.dataset.action, target);
+    });
+    app.addEventListener("change", async event => {
+        const target = event.target as HTMLInputElement | HTMLSelectElement;
+        if (target.id === "language") {
+            await AppService.UpdateLanguage(target.value);
+            settings.language = target.value as "en" | "ru";
+            document.documentElement.lang = settings.language;
+            document.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute("content", t("description"));
+            renderShell();
+        } else if (target.dataset.pref === "hideToTrayOnClose") {
+            settings.hideToTrayOnClose = (target as HTMLInputElement).checked;
+            await AppService.UpdateHideToTray(settings.hideToTrayOnClose);
+        } else if (target.dataset.pref === "keepRecommendationsInTray") {
+            settings.keepRecommendationsInTray = (target as HTMLInputElement).checked;
+            await AppService.UpdateTrayRecommendations(settings.keepRecommendationsInTray);
+        } else if (target.dataset.quick) {
+            const action = target.dataset.quick;
+            const checked = (target as HTMLInputElement).checked;
+            settings.quickActions = checked ? [...settings.quickActions, action] : settings.quickActions.filter(item => item !== action);
+            await AppService.UpdateQuickActions(settings.quickActions);
+        } else if (target.id === "volume") {
+            const value = Number(target.value);
+            audio.volume = value;
+            await AppService.SetVolume(value);
+        }
+    });
+    app.addEventListener("input", event => {
+        const target = event.target as HTMLInputElement;
+        if (target.id === "search") { query = target.value; renderView(); }
+        if (target.id === "volume") audio.volume = Number(target.value);
+        if (target.id === "seek" && audio.duration) audio.currentTime = (Number(target.value) / 1000) * audio.duration;
+    });
+    audio.addEventListener("timeupdate", () => {
+        const seek = document.querySelector<HTMLInputElement>("#seek");
+        if (seek && audio.duration) seek.value = String(Math.round(audio.currentTime / audio.duration * 1000));
+        const current = document.querySelector("#current-time");
+        if (current) current.textContent = duration(audio.currentTime);
+    });
+    audio.addEventListener("loadedmetadata", () => {
+        const total = document.querySelector("#total-time");
+        if (total) total.textContent = duration(audio.duration);
+    });
+    audio.addEventListener("ended", async () => {
+        if (playerState.repeat) { audio.currentTime = 0; void audio.play(); return; }
+        try { await setCurrent(await AppService.AutoNextTrack()); } catch { playerState.isPlaying = false; renderPlayer(); }
+    });
+
+    Events.On("library:updated", event => { tracks = event.data as Track[]; void refreshRecommendations(); renderView(); });
+    Events.On("library:error", event => showToast(`${t("scanError")} ${String(event.data)}`));
+    Events.On("player:track", event => { void setCurrent(event.data as Track); });
+    Events.On("player:state", event => {
+        playerState = event.data as PlayerState;
+        if (!isMini) {
+            audio.volume = playerState.volume;
+            if (playerState.isPlaying && currentTrack) void audio.play().catch(() => undefined);
+            else audio.pause();
+        }
+        renderPlayer();
+    });
+    Events.On("settings:updated", event => { settings = event.data as Settings; if (!isMini) renderShell(); else renderMini(); });
+    Events.On("app:navigate", event => { if (!isMini && (event.data === "settings" || event.data === "queue")) { activeView = event.data as string; renderShell(); } });
+}
+
+async function refreshRecommendations() {
+    try { recommendations = ((await AppService.GetRecommendations()) ?? []).map(item => item.track); renderView(); }
+    catch (error) { console.error("recommendations unavailable", error); }
+}
+
+async function start() {
+    try {
+        const saved = await AppService.GetSettings();
+        settings = { ...saved, musicFolders: saved.musicFolders ?? [], likedTrackIds: saved.likedTrackIds ?? [], quickActions: saved.quickActions ?? [], language: saved.language === "ru" ? "ru" : "en" };
+        document.documentElement.lang = settings.language;
+        document.title = "Caolis";
+        document.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute("content", t("description"));
+        tracks = (await AppService.GetLibrary()) ?? [];
+        const savedPlayerState = await AppService.GetPlayerState();
+        playerState = { ...savedPlayerState, queue: savedPlayerState.queue ?? [] };
+        audio.volume = playerState.volume;
+        currentTrack = tracks.find(track => track.id === playerState.currentId) ?? null;
+        bindEvents();
+        if (isMini) renderMini();
+        else renderShell();
+        await refreshRecommendations();
+    } catch (error) {
+        app.innerHTML = `<section class="empty-state"><div class="empty-icon">${icon("error")}</div><h2>${safe(t("startupError"))}</h2><p>${safe(String(error))}</p></section>`;
+        console.error(error);
+    }
+}
+
+void start();
+
+

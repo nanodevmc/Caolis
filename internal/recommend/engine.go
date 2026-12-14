@@ -1,0 +1,68 @@
+package recommend
+
+import (
+	"sort"
+	"strings"
+
+	"github.com/nanodevmc/caolis/internal/domain"
+)
+
+type Signals struct {
+	PreferredArtists   map[string]bool
+	PreferredGenres    map[string]bool
+	ArtistPlayCounts   map[string]int
+	GenrePlayCounts    map[string]int
+	LanguagePlayCounts map[string]int
+	TrackPlayCounts    map[string]int
+	TrackSkipCounts    map[string]int
+	RecentlyPlayed     map[string]bool
+	CurrentTrack       string
+}
+
+type RankedTrack struct {
+	Track domain.Track `json:"track"`
+	Score int          `json:"score"`
+}
+
+// Rank uses explainable local signals so recommendations can work without an
+// account or a remote profiling service.
+func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
+	ranked := make([]RankedTrack, 0, len(candidates))
+	for _, track := range candidates {
+		score := boundedCount(track.PlayCount+signals.TrackPlayCounts[track.ID], 2, 14)
+		score -= boundedCount(track.SkipCount+signals.TrackSkipCounts[track.ID], 4, 24)
+		if track.Liked {
+			score += 20
+		}
+		if signals.PreferredArtists[strings.ToLower(track.Artist)] {
+			score += 10
+		}
+		score += boundedCount(signals.ArtistPlayCounts[strings.ToLower(track.Artist)], 2, 18)
+		if signals.PreferredGenres[strings.ToLower(track.Genre)] {
+			score += 6
+		}
+		score += boundedCount(signals.GenrePlayCounts[strings.ToLower(track.Genre)], 2, 12)
+		score += boundedCount(signals.LanguagePlayCounts[strings.ToLower(track.Language)], 3, 21)
+		if signals.RecentlyPlayed[track.ID] || track.ID == signals.CurrentTrack {
+			score -= 15
+		}
+		ranked = append(ranked, RankedTrack{Track: track, Score: score})
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].Score == ranked[j].Score {
+			return strings.ToLower(ranked[i].Track.Title) < strings.ToLower(ranked[j].Track.Title)
+		}
+		return ranked[i].Score > ranked[j].Score
+	})
+	return ranked
+}
+
+func boundedCount(count, perPlay, limit int) int {
+	if count <= 0 {
+		return 0
+	}
+	if score := count * perPlay; score < limit {
+		return score
+	}
+	return limit
+}
