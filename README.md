@@ -12,10 +12,10 @@ A fast desktop player for your library, your preferences, and the music you choo
 </p>
 
 <p align="center">
-  <img src="docs/media/caolis-hero.svg" width="100%" alt="Original Caolis artwork: a dark listening space with a lime sound ribbon and compact player card">
+  <img src="docs/media/caolis-hero.svg" width="100%" alt="Caolis player with the full album artwork for All I Want for Christmas Is You by Mariah Carey">
 </p>
 
-**Music example:** [ДИНАСТИЯ by VILLIAN and madk1d](https://www.youtube.com/watch?v=p-LBiCtzXu0) reached No. 1 on the Yandex Music Russia chart on 13 December 2026, according to this [chart archive](https://notabit.top/yandex/ru/chart/2026-12/). The artwork in the mock player is an original Caolis concept, not the song's official release cover.
+**Music example:** [All I Want for Christmas Is You by Mariah Carey](https://music.apple.com/us/album/all-i-want-for-christmas-is-you/585972750?i=585972803) is No. 1 on the Billboard Hot 100 for 9–15 December 2026, according to [Official Charts](https://www.officialcharts.com/charts/billboard-hot-100-chart/). The hero uses the album artwork for *Merry Christmas*; image attribution is in [track-cover sources](docs/media/tracks/SOURCES.md).
 
 ## The idea
 
@@ -31,7 +31,7 @@ The original Caolis mark is available as [SVG](docs/media/caolis-mark.svg), [PNG
 | :--- | :--- |
 | **Listen** | Local tracks and online sources through separate provider adapters |
 | **Discover** | Search, recommendations, and a queue that stays under your control |
-| **Personalise** | Local preferences, playlists, and listening context without a required account |
+| **Personalise** | Local preferences, playlists, and listening profile statistics, including most-listened languages, without a required account |
 | **Stay close** | Hide the main window to the system tray and open a compact mini-player with configurable quick actions |
 | **Keep focused** | When the main window is hidden, keep playback and the recommendation work needed for the current session active |
 
@@ -47,6 +47,7 @@ Caolis is in active development. This map describes the intended product, not a 
 - [ ] Playback queue, transport controls, and media-key support
 - [ ] System tray mode and configurable mini-player
 - [ ] Search and recommendations
+- [ ] Local listening profile with statistics for most-listened languages
 - [ ] Online provider adapters
 - [ ] Automated tests and release builds
 
