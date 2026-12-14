@@ -12,16 +12,18 @@ A fast desktop player for your library, your preferences, and the music you choo
 </p>
 
 <p align="center">
-  <img src="docs/media/caolis-hero.svg" width="100%" alt="Caolis player with the full album artwork for All I Want for Christmas Is You by Mariah Carey">
+  <img src="docs/media/tracks/all-i-want-for-christmas-is-you-mariah-carey.jpg" width="100%" alt="Original Merry Christmas album cover by Mariah Carey">
 </p>
 
-**Music example:** [All I Want for Christmas Is You by Mariah Carey](https://music.apple.com/us/album/all-i-want-for-christmas-is-you/585972750?i=585972803) is No. 1 on the Billboard Hot 100 for 9–15 December 2026, according to [Official Charts](https://www.officialcharts.com/charts/billboard-hot-100-chart/). The hero uses the album artwork for *Merry Christmas*; image attribution is in [track-cover sources](docs/media/tracks/SOURCES.md).
+**Music example:** [All I Want for Christmas Is You by Mariah Carey](https://music.apple.com/us/album/all-i-want-for-christmas-is-you/585972750?i=585972803) is No. 1 on the Billboard Hot 100 for 9–15 December 2026, according to [Official Charts](https://www.officialcharts.com/charts/billboard-hot-100-chart/). This is the original artwork for *Merry Christmas*, the album containing the song. [Open the Caolis SVG player mockup](docs/media/caolis-hero.svg). Image attribution is in [track-cover sources](docs/media/tracks/SOURCES.md).
 
 ## The idea
 
 Caolis brings a personal music library and online discovery into one desktop player, without making an account the price of entry. Playback stays responsive while search, library work, and recommendations run asynchronously in the background.
 
 The app is being built in Go with a native WebView shell. The visual direction uses a dark, lime-toned Material 3 palette, clear typography, and Google Material Symbols instead of emoji.
+
+The interface defaults to English and includes a complete Russian translation; the language can be changed in settings.
 
 The original Caolis mark is available as [SVG](docs/media/caolis-mark.svg), [PNG](docs/media/caolis-mark.png), [JPG](docs/media/caolis-mark.jpg), and [ICO](docs/media/caolis-mark.ico).
 
@@ -31,7 +33,7 @@ The original Caolis mark is available as [SVG](docs/media/caolis-mark.svg), [PNG
 | :--- | :--- |
 | **Listen** | Local tracks and online sources through separate provider adapters |
 | **Discover** | Search, recommendations, and a queue that stays under your control |
-| **Personalise** | Local preferences, playlists, and listening profile statistics, including most-listened languages, without a required account |
+| **Personalise** | Local preferences, playlists, and listening history that helps recommendations learn your tastes, including music languages, without a required account |
 | **Stay close** | Hide the main window to the system tray and open a compact mini-player with configurable quick actions |
 | **Keep focused** | When the main window is hidden, keep playback and the recommendation work needed for the current session active |
 
@@ -47,7 +49,7 @@ Caolis is in active development. This map describes the intended product, not a 
 - [ ] Playback queue, transport controls, and media-key support
 - [ ] System tray mode and configurable mini-player
 - [ ] Search and recommendations
-- [ ] Local listening profile with statistics for most-listened languages
+- [ ] Local listening signals for recommendation tuning, including most-played languages
 - [ ] Online provider adapters
 - [ ] Automated tests and release builds
 
