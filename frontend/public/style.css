@@ -253,3 +253,12 @@ input[type="range"] { width: 100%; height: 4px; accent-color: var(--lime); curso
   .page-title { margin-bottom: 18px; }
   .hero { min-height: 205px; padding: 24px; }
 }
+.lyrics-card { width: min(720px, calc(100vw - 32px)); max-height: min(86vh, 900px); overflow: auto; animation: lyrics-card-in 220ms cubic-bezier(.2,.8,.2,1) both; }
+.lyrics-content { max-height: 56vh; overflow: auto; white-space: pre-wrap; line-height: 1.8; text-align: center; color: var(--text); scroll-behavior: smooth; }
+.lyrics-content pre { margin: 0; font: inherit; white-space: pre-wrap; }
+.lyrics-line { padding: .18rem 0; color: var(--muted); opacity: .68; transform: scale(.985); transition: color 180ms ease, opacity 180ms ease, transform 180ms ease; }
+.lyrics-line.active { color: var(--lime); opacity: 1; transform: scale(1.025); font-weight: 700; }
+.lyrics-trigger { justify-self: center; }
+.pairing-code { text-align: center; font-size: 1.1rem; letter-spacing: .12em; }
+@keyframes lyrics-card-in { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .lyrics-card, .lyrics-line { animation: none; transition: none; } }

@@ -19,14 +19,15 @@ class OpenAudioRepository {
             .buildUpon()
             .appendQueryParameter("q", query)
             .appendQueryParameter("fl[]", "identifier,title,creator,licenseurl,language,subject")
-            .appendQueryParameter("rows", "20")
+            .appendQueryParameter("rows", "80")
             .appendQueryParameter("page", "1")
+            .appendQueryParameter("sort[]", "downloads desc")
             .appendQueryParameter("output", "json")
             .build()
         val docs = JSONObject(get(searchURL.toString())).optJSONObject("response")?.optJSONArray("docs") ?: JSONArray()
-        val executor = Executors.newFixedThreadPool(4)
+        val executor = Executors.newFixedThreadPool(8)
         try {
-            val tasks = (0 until docs.length()).mapNotNull { index ->
+            val tasks = (0 until minOf(docs.length(), 50)).mapNotNull { index ->
                 val item = docs.optJSONObject(index) ?: return@mapNotNull null
                 val identifier = item.optString("identifier")
                 if (identifier.isBlank()) return@mapNotNull null
@@ -90,8 +91,8 @@ class OpenAudioRepository {
 
     private fun get(address: String): String {
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = 12_000
-        connection.readTimeout = 12_000
+        connection.connectTimeout = 7_000
+        connection.readTimeout = 7_000
         connection.setRequestProperty("User-Agent", "Caolis Android/0.1 (+https://github.com/nanodevmc/Caolis)")
         return connection.useConnection { input ->
             if (connection.responseCode !in 200..299) error("Internet Archive HTTP ${connection.responseCode}")

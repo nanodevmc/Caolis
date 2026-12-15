@@ -9,6 +9,7 @@ import (
 
 	"github.com/nanodevmc/caolis/internal/library"
 	"github.com/nanodevmc/caolis/internal/listening"
+	"github.com/nanodevmc/caolis/internal/logging"
 	"github.com/nanodevmc/caolis/internal/player"
 	"github.com/nanodevmc/caolis/internal/preferences"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -26,6 +27,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	fileLog, err := logging.Open(filepath.Join(configDir, "Caolis", "logs", "caolis.log"))
+	if err != nil {
+		log.Fatalf("open application log: %v", err)
+	}
+	defer fileLog.Close()
+	log.SetFlags(0)
+	log.SetOutput(fileLog.Writer(os.Stderr))
+	log.Print(logging.Line("INFO", "application startup"))
 	settings, err := preferences.Open(filepath.Join(configDir, "Caolis", "settings.json"))
 	if err != nil {
 		log.Fatal(err)

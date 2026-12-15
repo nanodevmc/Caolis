@@ -29,4 +29,13 @@ class ProfileTransferCodecTest {
         assertNull(ProfileTransferCodec.decode("caolis-profile:v1:bm90LWpzb24"))
         assertNull(ProfileTransferCodec.decode("caolis-profile:v2:bm90LWpzb24"))
     }
+
+    @Test
+    fun encryptedQrRequiresTheOneTimeCode() {
+        val profile = ProfileTransfer("Encrypted", setOf("Artist"), setOf("ambient"), emptyMap(), emptyMap(), emptyMap(), emptyList())
+        val qr = ProfileTransferCodec.encryptPayload(ProfileTransferCodec.encode(profile))
+
+        assertEquals(profile, ProfileTransferCodec.decode(qr.payload, qr.code))
+        assertNull(ProfileTransferCodec.decode(qr.payload, "000000".takeUnless { it == qr.code } ?: "111111"))
+    }
 }

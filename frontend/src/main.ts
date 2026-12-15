@@ -15,8 +15,8 @@ type Settings = Omit<BackendSettings, "musicFolders" | "likedTrackIds" | "quickA
 type PlayerState = Omit<BackendPlayerState, "queue"> & { queue: Track[] };
 
 const messages = {
-en: {home:"Home",library:"Library",liked:"Liked songs",recommendations:"For you",myWave:"My Wave",waveHint:"A continuous mix shaped by your listening",playWave:"Play My Wave",online:"Online",settings:"Settings",personalAudio:"PERSONAL AUDIO",collection:"Your collection",playlists:"All tracks",addFolder:"Add music folder",localFirst:"Your music, your space",localText:"No account needed. Your library and preferences stay on this device.",description:"Caolis — your personal music player.",greeting:"YOUR LISTENING SPACE",homeTitle:"Music that feels like yours.",homeText:"Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.",addFirst:"Add your music",recent:"Recently added",recentHint:"Your local collection, ready to play",recs:"Picked for you",recsHint:"Suggestions shaped by your listening",allTracks:"All music",browse:"Choose a folder",noMatches:"No matches",noMatchesText:"Try another title or artist.",noLikes:"Nothing liked yet",noLikesText:"Tap the heart on any track to keep it close.",emptyLibrary:"Your library is empty",emptyLibraryText:"Add a music folder to scan local tracks. You can keep using the app while the scan runs.",search:"Search your library",searchOnline:"Search open music",onlineTitle:"Open music",onlineHint:"Full tracks shared under Creative Commons licences. Search terms are sent to Internet Archive. No account or key needed.",onlineEmpty:"Search a track, artist, or style.",onlineLoading:"Searching Internet Archive…",onlineNoResults:"No open tracks found. Try another search.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"View licence",onlineError:"Online search is unavailable",language:"Language",english:"English",russian:"Russian",appearance:"Appearance",appearanceText:"Choose how Caolis looks and which language it uses.",playbackText:"Control what keeps running when the main window is hidden.",quickActionsText:"Choose which controls appear in the compact player.",theme:"Colour theme",darkLime:"Dark lime",darkOcean:"Ocean blue",darkViolet:"Soft violet",darkAmber:"Warm amber",autoplay:"Play next track automatically",playback:"Playback",hideTray:"Hide to tray when closing",keepRecs:"Keep recommendation signals active while hidden",quickActions:"Mini-player actions",folders:"Music folders",foldersText:"Only local folders you choose are scanned.",addAnother:"Add folder",remove:"Remove",settingsText:"Personal preferences are stored locally on this device.",like:"Like",queue:"Queue",nowPlaying:"NOW PLAYING",noTrack:"Choose a track",unknownArtist:"Unknown artist",hideMini:"Hide mini-player",openApp:"Open Caolis",openQuickAction:"Open app",searchEmpty:"Nothing here yet",folderAdded:"Folder added. Scanning in the background.",folderRemoved:"Folder removed from your library.",scanError:"Could not scan this folder.",clickToPlay:"Double-click or press play to listen.",close:"Close",noAccount:"No account required",shuffle:"Shuffle",previous:"Previous track",next:"Next track",playPause:"Play or pause",repeat:"Repeat",miniPlayer:"Mini-player",seek:"Seek",volume:"Volume",audioOutput:"Audio output",audioOutputHelp:"Choose a speaker or headset. Caolis follows the system default when that device disconnects.",systemDefault:"System default",unnamedOutput:"Audio device",outputUnsupported:"This Windows audio runtime does not expose device switching. The system default still works.",outputDisconnected:"Saved output is offline; using the system default until it reconnects.",outputChanged:"Audio output changed.",outputUnavailable:"Could not switch to that output.",introTitle:"Your music, on your terms",introLibrary:"Add a music folder and Caolis will scan it in the background. Your library stays on this device.",introDiscoveryTitle:"A soundtrack that fits you",introDiscovery:"Play and like tracks. Recommendations learn locally from artists, styles and languages in your listening history.",introControlTitle:"Everything within reach",introControl:"Use the player, queue, system tray and audio output settings. You can change speakers while Caolis stays open.",nextIntro:"Next",skipIntro:"Skip tour",profileTitle:"Personal profile",profileHelp:"Give your local profile a name. Scan its QR on Android to move your recommendation preferences.",profileName:"Profile name",saveProfile:"Save profile",showProfileQr:"Show pairing QR",profileSaved:"Profile saved on this device.",qrError:"Could not create the profile QR.",scanOnPhone:"Scan this code in Caolis on Android.",finishIntro:"Start listening",startupError:"Caolis could not start"},
-ru: {home:"Главная",library:"Медиатека",liked:"Избранное",recommendations:"Для вас",online:"Онлайн",settings:"Настройки",personalAudio:"ЛИЧНАЯ МУЗЫКА",collection:"Твоя коллекция",playlists:"Все треки",addFolder:"Добавить папку",localFirst:"Твоя музыка — твоё пространство",localText:"Без аккаунта. Медиатека и настройки остаются на этом устройстве.",description:"Caolis — персональный музыкальный плеер.",greeting:"ТВОЁ МУЗЫКАЛЬНОЕ ПРОСТРАНСТВО",homeTitle:"Музыка, которая подходит тебе.",homeText:"Добавь свою коллекцию. Caolis наведёт в ней порядок и будет учитывать твои предпочтения.",addFirst:"Добавить музыку",recent:"Недавно добавлено",recentHint:"Твоя локальная коллекция уже готова к прослушиванию",recs:"Подобрано для тебя",recsHint:"Рекомендации на основе твоих прослушиваний",allTracks:"Вся музыка",browse:"Выбрать папку",noMatches:"Ничего не найдено",noMatchesText:"Попробуй другое название или имя исполнителя.",noLikes:"Пока нет избранного",noLikesText:"Нажми на сердечко у трека, чтобы сохранить его.",emptyLibrary:"Медиатека пока пуста",emptyLibraryText:"Добавь музыкальную папку для поиска локальных треков. Пока идёт сканирование, приложением можно пользоваться.",search:"Поиск по медиатеке",searchOnline:"Поиск открытой музыки",onlineTitle:"Открытая музыка",onlineHint:"Полные треки с лицензией Creative Commons. Поисковый запрос отправляется в Internet Archive. Аккаунт и ключ не нужны.",onlineEmpty:"Ищи трек, исполнителя или жанр.",onlineLoading:"Поиск в Internet Archive…",onlineNoResults:"Открытые треки не найдены. Попробуй другой запрос.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"Лицензия",onlineError:"Онлайн-поиск недоступен",language:"Язык",english:"English",russian:"Русский",appearance:"Оформление",appearanceText:"Выберите язык и оформление Caolis.",playbackText:"Настройте работу приложения, когда главное окно скрыто.",quickActionsText:"Выберите кнопки для компактного плеера.",theme:"Цветовая тема",darkLime:"Тёмный лайм",darkOcean:"Синий океан",darkViolet:"Мягкий фиолетовый",darkAmber:"Тёплый янтарный",autoplay:"Автоматически включать следующий трек",playback:"Воспроизведение",hideTray:"Сворачивать в трей при закрытии",keepRecs:"Собирать сигналы для рекомендаций в фоне",quickActions:"Кнопки мини-плеера",folders:"Музыкальные папки",foldersText:"Сканируются только выбранные локальные папки.",addAnother:"Добавить папку",remove:"Убрать",settingsText:"Личные настройки хранятся на этом устройстве.",like:"Нравится",queue:"Очередь",nowPlaying:"СЕЙЧАС ИГРАЕТ",noTrack:"Выбери трек",unknownArtist:"Неизвестный исполнитель",hideMini:"Скрыть мини-плеер",openApp:"Открыть Caolis",openQuickAction:"Открыть приложение",searchEmpty:"Здесь пока пусто",folderAdded:"Папка добавлена. Сканирование идёт в фоне.",folderRemoved:"Папка удалена из медиатеки.",scanError:"Не удалось просканировать папку.",clickToPlay:"Дважды нажми на трек или кнопку воспроизведения.",close:"Закрыть",noAccount:"Аккаунт не нужен",shuffle:"Перемешать",previous:"Предыдущий трек",next:"Следующий трек",playPause:"Воспроизведение",repeat:"Повтор",miniPlayer:"Мини-плеер",seek:"Позиция трека",volume:"Громкость",audioOutput:"Аудиовыход",audioOutputHelp:"Выбери динамики или наушники. При отключении устройства Caolis вернётся к системному выводу.",systemDefault:"Системный вывод",unnamedOutput:"Аудиоустройство",outputUnsupported:"В этой версии Windows WebView нельзя выбрать устройство отдельно; работает системный вывод.",outputDisconnected:"Сохранённое устройство отключено. Пока используется системный вывод.",outputChanged:"Аудиовыход изменён.",outputUnavailable:"Не удалось переключить аудиовыход.",introTitle:"Музыка на твоих условиях",introLibrary:"Добавь музыкальную папку. Caolis просканирует её в фоне, а медиатека останется на этом устройстве.",introDiscoveryTitle:"Музыка под твой вкус",introDiscovery:"Слушай и отмечай любимые треки. Рекомендации учитывают исполнителей, стили и языки локально.",introControlTitle:"Всё нужное рядом",introControl:"Управляй плеером, очередью, треем и аудиовыходом. Динамики можно сменить, не закрывая Caolis.",nextIntro:"Далее",skipIntro:"Пропустить",profileTitle:"Локальный профиль",profileHelp:"Задай имя профилю на этом устройстве. Отсканируй QR в Android-версии, чтобы перенести музыкальные предпочтения.",profileName:"Имя профиля",saveProfile:"Сохранить профиль",showProfileQr:"Показать QR для переноса",profileSaved:"Профиль сохранён на устройстве.",qrError:"Не удалось создать QR-код профиля.",scanOnPhone:"Отсканируй этот код в Caolis на Android.",finishIntro:"К прослушиванию",startupError:"Не удалось запустить Caolis"}
+en: {home:"Home",library:"Library",liked:"Liked songs",recommendations:"For you",myWave:"My Wave",waveHint:"A continuous mix shaped by your listening",playWave:"Play My Wave",online:"Online",settings:"Settings",personalAudio:"PERSONAL AUDIO",collection:"Your collection",playlists:"All tracks",addFolder:"Add music folder",localFirst:"Your music, your space",localText:"No account needed. Your library and preferences stay on this device.",description:"Caolis — your personal music player.",greeting:"YOUR LISTENING SPACE",homeTitle:"Music that feels like yours.",homeText:"Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.",addFirst:"Add your music",recent:"Recently added",recentHint:"Your local collection, ready to play",recs:"Picked for you",recsHint:"Suggestions shaped by your listening",allTracks:"All music",browse:"Choose a folder",noMatches:"No matches",noMatchesText:"Try another title or artist.",noLikes:"Nothing liked yet",noLikesText:"Tap the heart on any track to keep it close.",emptyLibrary:"Your library is empty",emptyLibraryText:"Add a music folder to scan local tracks. You can keep using the app while the scan runs.",search:"Search your library",searchOnline:"Search open music",onlineTitle:"Open music",onlineHint:"Full tracks shared under Creative Commons licences. Search terms are sent to Internet Archive. No account or key needed.",onlineEmpty:"Search a track, artist, or style.",onlineLoading:"Searching Internet Archive…",onlineNoResults:"No open tracks found. Try another search.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"View licence",onlineError:"Online search is unavailable",language:"Language",english:"English",russian:"Russian",appearance:"Appearance",appearanceText:"Choose how Caolis looks and which language it uses.",playbackText:"Control what keeps running when the main window is hidden.",quickActionsText:"Choose which controls appear in the compact player.",theme:"Colour theme",darkLime:"Dark lime",darkOcean:"Ocean blue",darkViolet:"Soft violet",darkAmber:"Warm amber",autoplay:"Play next track automatically",playback:"Playback",hideTray:"Hide to tray when closing",keepRecs:"Keep recommendation signals active while hidden",quickActions:"Mini-player actions",folders:"Music folders",foldersText:"Only local folders you choose are scanned.",addAnother:"Add folder",remove:"Remove",settingsText:"Personal preferences are stored locally on this device.",like:"Like",queue:"Queue",nowPlaying:"NOW PLAYING",noTrack:"Choose a track",unknownArtist:"Unknown artist",hideMini:"Hide mini-player",openApp:"Open Caolis",openQuickAction:"Open app",searchEmpty:"Nothing here yet",folderAdded:"Folder added. Scanning in the background.",folderRemoved:"Folder removed from your library.",scanError:"Could not scan this folder.",clickToPlay:"Double-click or press play to listen.",close:"Close",noAccount:"No account required",shuffle:"Shuffle",previous:"Previous track",next:"Next track",playPause:"Play or pause",repeat:"Repeat",miniPlayer:"Mini-player",seek:"Seek",volume:"Volume",audioOutput:"Audio output",audioOutputHelp:"Choose a speaker or headset. Caolis follows the system default when that device disconnects.",systemDefault:"System default",unnamedOutput:"Audio device",outputUnsupported:"This Windows audio runtime does not expose device switching. The system default still works.",outputDisconnected:"Saved output is offline; using the system default until it reconnects.",outputChanged:"Audio output changed.",outputUnavailable:"Could not switch to that output.",introTitle:"Your music, on your terms",introLibrary:"Add a music folder and Caolis will scan it in the background. Your library stays on this device.",introDiscoveryTitle:"A soundtrack that fits you",introDiscovery:"Play and like tracks. Recommendations learn locally from artists, styles and languages in your listening history.",introControlTitle:"Everything within reach",introControl:"Use the player, queue, system tray and audio output settings. You can change speakers while Caolis stays open.",nextIntro:"Next",skipIntro:"Skip tour",profileTitle:"Personal profile",profileHelp:"Give your local profile a name. Scan its QR on Android to move your recommendation preferences.",profileName:"Profile name",saveProfile:"Save profile",showProfileQr:"Show pairing QR",profileSaved:"Profile saved on this device.",qrError:"Could not create the profile QR.",scanOnPhone:"Scan this code in Caolis on Android.",pairCode:"One-time access code",lyrics:"Lyrics",lyricsLoading:"Looking up lyrics…",lyricsUnavailable:"No lyrics were found for this track.",finishIntro:"Start listening",startupError:"Caolis could not start"},
+ru: {home:"Главная",library:"Медиатека",liked:"Избранное",recommendations:"Для вас",online:"Онлайн",settings:"Настройки",personalAudio:"ЛИЧНАЯ МУЗЫКА",collection:"Твоя коллекция",playlists:"Все треки",addFolder:"Добавить папку",localFirst:"Твоя музыка — твоё пространство",localText:"Без аккаунта. Медиатека и настройки остаются на этом устройстве.",description:"Caolis — персональный музыкальный плеер.",greeting:"ТВОЁ МУЗЫКАЛЬНОЕ ПРОСТРАНСТВО",homeTitle:"Музыка, которая подходит тебе.",homeText:"Добавь свою коллекцию. Caolis наведёт в ней порядок и будет учитывать твои предпочтения.",addFirst:"Добавить музыку",recent:"Недавно добавлено",recentHint:"Твоя локальная коллекция уже готова к прослушиванию",recs:"Подобрано для тебя",recsHint:"Рекомендации на основе твоих прослушиваний",allTracks:"Вся музыка",browse:"Выбрать папку",noMatches:"Ничего не найдено",noMatchesText:"Попробуй другое название или имя исполнителя.",noLikes:"Пока нет избранного",noLikesText:"Нажми на сердечко у трека, чтобы сохранить его.",emptyLibrary:"Медиатека пока пуста",emptyLibraryText:"Добавь музыкальную папку для поиска локальных треков. Пока идёт сканирование, приложением можно пользоваться.",search:"Поиск по медиатеке",searchOnline:"Поиск открытой музыки",onlineTitle:"Открытая музыка",onlineHint:"Полные треки с лицензией Creative Commons. Поисковый запрос отправляется в Internet Archive. Аккаунт и ключ не нужны.",onlineEmpty:"Ищи трек, исполнителя или жанр.",onlineLoading:"Поиск в Internet Archive…",onlineNoResults:"Открытые треки не найдены. Попробуй другой запрос.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"Лицензия",onlineError:"Онлайн-поиск недоступен",language:"Язык",english:"English",russian:"Русский",appearance:"Оформление",appearanceText:"Выберите язык и оформление Caolis.",playbackText:"Настройте работу приложения, когда главное окно скрыто.",quickActionsText:"Выберите кнопки для компактного плеера.",theme:"Цветовая тема",darkLime:"Тёмный лайм",darkOcean:"Синий океан",darkViolet:"Мягкий фиолетовый",darkAmber:"Тёплый янтарный",autoplay:"Автоматически включать следующий трек",playback:"Воспроизведение",hideTray:"Сворачивать в трей при закрытии",keepRecs:"Собирать сигналы для рекомендаций в фоне",quickActions:"Кнопки мини-плеера",folders:"Музыкальные папки",foldersText:"Сканируются только выбранные локальные папки.",addAnother:"Добавить папку",remove:"Убрать",settingsText:"Личные настройки хранятся на этом устройстве.",like:"Нравится",queue:"Очередь",nowPlaying:"СЕЙЧАС ИГРАЕТ",noTrack:"Выбери трек",unknownArtist:"Неизвестный исполнитель",hideMini:"Скрыть мини-плеер",openApp:"Открыть Caolis",openQuickAction:"Открыть приложение",searchEmpty:"Здесь пока пусто",folderAdded:"Папка добавлена. Сканирование идёт в фоне.",folderRemoved:"Папка удалена из медиатеки.",scanError:"Не удалось просканировать папку.",clickToPlay:"Дважды нажми на трек или кнопку воспроизведения.",close:"Закрыть",noAccount:"Аккаунт не нужен",shuffle:"Перемешать",previous:"Предыдущий трек",next:"Следующий трек",playPause:"Воспроизведение",repeat:"Повтор",miniPlayer:"Мини-плеер",seek:"Позиция трека",volume:"Громкость",audioOutput:"Аудиовыход",audioOutputHelp:"Выбери динамики или наушники. При отключении устройства Caolis вернётся к системному выводу.",systemDefault:"Системный вывод",unnamedOutput:"Аудиоустройство",outputUnsupported:"В этой версии Windows WebView нельзя выбрать устройство отдельно; работает системный вывод.",outputDisconnected:"Сохранённое устройство отключено. Пока используется системный вывод.",outputChanged:"Аудиовыход изменён.",outputUnavailable:"Не удалось переключить аудиовыход.",introTitle:"Музыка на твоих условиях",introLibrary:"Добавь музыкальную папку. Caolis просканирует её в фоне, а медиатека останется на этом устройстве.",introDiscoveryTitle:"Музыка под твой вкус",introDiscovery:"Слушай и отмечай любимые треки. Рекомендации учитывают исполнителей, стили и языки локально.",introControlTitle:"Всё нужное рядом",introControl:"Управляй плеером, очередью, треем и аудиовыходом. Динамики можно сменить, не закрывая Caolis.",nextIntro:"Далее",skipIntro:"Пропустить",profileTitle:"Локальный профиль",profileHelp:"Задай имя профилю на этом устройстве. Отсканируй QR в Android-версии, чтобы перенести музыкальные предпочтения.",profileName:"Имя профиля",saveProfile:"Сохранить профиль",showProfileQr:"Показать QR для переноса",profileSaved:"Профиль сохранён на устройстве.",qrError:"Не удалось создать QR-код профиля.",scanOnPhone:"Отсканируй этот QR на новом устройстве и введи код с этого экрана.",pairCode:"Одноразовый код",lyrics:"Текст песни",lyricsLoading:"Ищу текст песни…",lyricsUnavailable:"Для этого трека текст не найден.",finishIntro:"К прослушиванию",startupError:"Не удалось запустить Caolis"}
 } as const;
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const isMini = new URLSearchParams(location.search).has("mini");
@@ -151,7 +151,7 @@ function renderView() {
         return;
     }
     if (activeView === "full-player") {
-        content.innerHTML = `<section class="full-player"><button class="button-quiet" data-action="close-fullscreen">${icon("close")} ${safe(t("close"))}</button><div class="wave-visual large" aria-hidden="true">${Array.from({length: 72}, (_, i) => `<i style="--i:${i};--h:${14 + ((i * 29 + 7) % 78)}%"></i>`).join("")}</div>${cover(currentTrack, "full-cover")}<div class="full-track"><h1>${safe(currentTrack?.title ?? t("noTrack"))}</h1><p>${safe(currentTrack?.artist ?? "")}</p></div><div class="full-controls"><button data-action="previous" aria-label="${safe(t("previous"))}">${icon("skip_previous")}</button><button class="primary-play" data-action="toggle-play" aria-label="${safe(t("playPause"))}">${icon(playerState.isPlaying ? "pause" : "play_arrow")}</button><button data-action="next" aria-label="${safe(t("next"))}">${icon("skip_next")}</button></div></section>`;
+        content.innerHTML = `<section class="full-player"><button class="button-quiet" data-action="close-fullscreen">${icon("close")} ${safe(t("close"))}</button><div class="wave-visual large" aria-hidden="true">${Array.from({length: 72}, (_, i) => `<i style="--i:${i};--h:${14 + ((i * 29 + 7) % 78)}%"></i>`).join("")}</div>${cover(currentTrack, "full-cover")}<div class="full-track"><h1>${safe(currentTrack?.title ?? t("noTrack"))}</h1><p>${safe(currentTrack?.artist ?? "")}</p></div><button class="button-secondary lyrics-trigger" data-action="lyrics">${icon("lyrics")} ${safe(t("lyrics"))}</button><div class="full-controls"><button data-action="previous" aria-label="${safe(t("previous"))}">${icon("skip_previous")}</button><button class="primary-play" data-action="toggle-play" aria-label="${safe(t("playPause"))}">${icon(playerState.isPlaying ? "pause" : "play_arrow")}</button><button data-action="next" aria-label="${safe(t("next"))}">${icon("skip_next")}</button></div></section>`;
         return;
     }
     if (activeView === "online") {
@@ -193,13 +193,29 @@ function renderSettings() {
 async function showProfileQr() {
     try {
         const bundle = await AppService.ExportProfileBundle();
-        const bytes = new TextEncoder().encode(bundle);
-        const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join("");
-        const payload = `caolis-profile:v1:${btoa(binary)}`;
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000).padStart(8, "0");
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const wrapNonce = crypto.getRandomValues(new Uint8Array(12));
+        const dataNonce = crypto.getRandomValues(new Uint8Array(12));
+        const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+        const wrappingKey = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 600_000, hash: "SHA-256" }, material, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+        const dataKeyBytes = crypto.getRandomValues(new Uint8Array(32));
+        const dataKey = await crypto.subtle.importKey("raw", dataKeyBytes, { name: "AES-GCM" }, false, ["encrypt"]);
+        const compressed = new Uint8Array(await new Response(new Blob([bundle]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+        const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: dataNonce }, dataKey, compressed));
+        const wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: wrapNonce }, wrappingKey, dataKeyBytes));
+        dataKeyBytes.fill(0);
+        const packed = new Uint8Array(salt.length + wrapNonce.length + dataNonce.length + wrappedKey.length + encrypted.length);
+        packed.set(salt);
+        packed.set(wrapNonce, 16);
+        packed.set(dataNonce, 28);
+        packed.set(wrappedKey, 40);
+        packed.set(encrypted, 88);
+        const payload = `caolis-profile:v2:${toBase64Url(packed)}`;
         const dataUrl = await toDataURL(payload, { errorCorrectionLevel: "M", margin: 2, width: 360, color: { dark: "#10130d", light: "#f4f8ec" } });
         const modal = document.createElement("div");
         modal.className = "intro-backdrop profile-qr-backdrop";
-        modal.innerHTML = `<section class="intro-card profile-qr-card" role="dialog" aria-modal="true"><div class="intro-step">CAOLIS  ·  PROFILE</div><h2>${safe(t("showProfileQr"))}</h2><p>${safe(t("scanOnPhone"))}</p><img class="profile-qr" src="${dataUrl}" alt="${safe(t("showProfileQr"))}"><button class="button-primary" data-close-qr>${icon("close")} ${safe(t("close"))}</button></section>`;
+        modal.innerHTML = `<section class="intro-card profile-qr-card" role="dialog" aria-modal="true"><div class="intro-step">CAOLIS  ·  PROFILE</div><h2>${safe(t("showProfileQr"))}</h2><p>${safe(t("scanOnPhone"))}</p><img class="profile-qr" src="${dataUrl}" alt="${safe(t("showProfileQr"))}"><p class="pairing-code"><strong>${safe(t("pairCode"))}: ${code}</strong></p><button class="button-primary" data-close-qr>${icon("close")} ${safe(t("close"))}</button></section>`;
         modal.addEventListener("click", event => {
             if ((event.target as HTMLElement).closest("[data-close-qr]") || event.target === modal) modal.remove();
         });
@@ -208,6 +224,88 @@ async function showProfileQr() {
         console.error("Could not create profile QR", error);
         showToast(t("qrError"));
     }
+}
+
+type LyricsRecord = { plainLyrics?: string; syncedLyrics?: string; trackName?: string; artistName?: string };
+
+async function showLyrics() {
+    if (!currentTrack) return;
+    let lyricsTicker: number | undefined;
+    const modal = document.createElement("div");
+    const close = () => { if (lyricsTicker !== undefined) window.clearInterval(lyricsTicker); modal.remove(); };
+    modal.className = "intro-backdrop lyrics-backdrop";
+    modal.innerHTML = `<section class="intro-card lyrics-card" role="dialog" aria-modal="true"><div class="intro-step">LRCLIB</div><h2>${safe(t("lyrics"))}</h2><p>${safe(currentTrack.title)} · ${safe(currentTrack.artist)}</p><div class="lyrics-content">${safe(t("lyricsLoading"))}</div><button class="button-primary" data-close-lyrics>${icon("close")} ${safe(t("close"))}</button></section>`;
+    modal.addEventListener("click", event => {
+        if ((event.target as HTMLElement).closest("[data-close-lyrics]") || event.target === modal) close();
+    });
+    app.appendChild(modal);
+    try {
+        const parameters = new URLSearchParams({ track_name: currentTrack.title, artist_name: currentTrack.artist });
+        if (currentTrack.album) parameters.set("album_name", currentTrack.album);
+        if (currentTrack.durationSeconds > 0) parameters.set("duration", String(currentTrack.durationSeconds));
+        const response = await fetch(`https://lrclib.net/api/get?${parameters}`, { headers: { Accept: "application/json" } });
+        let record: LyricsRecord | null = response.ok ? await response.json() as LyricsRecord : null;
+        if (!response.ok && response.status !== 404) throw new Error(`LRCLIB HTTP ${response.status}`);
+        if (!record) {
+            const search = new URLSearchParams({ q: `${currentTrack.artist} ${currentTrack.title}` });
+            const fallback = await fetch(`https://lrclib.net/api/search?${search}`, { headers: { Accept: "application/json" } });
+            if (!fallback.ok) throw new Error(`LRCLIB search HTTP ${fallback.status}`);
+            const candidates = await fallback.json() as Array<LyricsRecord>;
+            const normalize = (value: string | undefined) => (value ?? "").toLocaleLowerCase().replace(/[^a-z0-9а-яё]/gi, "");
+            const title = normalize(currentTrack.title);
+            const artist = normalize(currentTrack.artist);
+            record = candidates.find(item => {
+                const candidateTitle = normalize(item.trackName);
+                const candidateArtist = normalize(item.artistName);
+                return (candidateTitle === title || candidateTitle.includes(title) || title.includes(candidateTitle)) &&
+                    (!artist || candidateArtist === artist || candidateArtist.includes(artist) || artist.includes(candidateArtist));
+            }) ?? null;
+        }
+        if (!modal.isConnected) return;
+        const lyrics = record?.syncedLyrics || record?.plainLyrics || "";
+        const body = modal.querySelector<HTMLElement>(".lyrics-content");
+        const timedLines = lyrics.split(/\r?\n/).flatMap(line => {
+            const stamps: RegExpExecArray[] = [];
+            const pattern = /\[(\d+):(\d{2})(?:\.(\d{2,3}))?\]/g;
+            let stamp: RegExpExecArray | null;
+            while ((stamp = pattern.exec(line)) !== null) stamps.push(stamp);
+            const content = line.replace(/\[\d+:\d{2}(?:\.\d{2,3})?\]/g, "").trim();
+            return stamps.map(stamp => ({ at: Number(stamp[1]) * 60_000 + Number(stamp[2]) * 1_000 + Number(`0.${stamp[3] ?? "0"}`) * 1_000, text: content }));
+        }).filter(line => line.text).sort((a, b) => a.at - b.at);
+        if (body) {
+            if (timedLines.length) {
+                body.innerHTML = timedLines.map((line, index) => `<div class="lyrics-line" data-lyric-index="${index}" data-lyric-ms="${line.at}">${safe(line.text)}</div>`).join("");
+                let activeIndex = -1;
+                const syncLyrics = () => {
+                    let nextIndex = -1;
+                    for (let index = 0; index < timedLines.length && timedLines[index].at <= audio.currentTime * 1_000; index++) nextIndex = index;
+                    if (nextIndex === activeIndex) return;
+                    activeIndex = nextIndex;
+                    body.querySelectorAll(".lyrics-line.active").forEach(line => line.classList.remove("active"));
+                    const active = body.querySelector<HTMLElement>(`[data-lyric-index="${nextIndex}"]`);
+                    active?.classList.add("active");
+                    active?.scrollIntoView({ block: "center", behavior: "smooth" });
+                };
+                syncLyrics();
+                lyricsTicker = window.setInterval(syncLyrics, 150);
+            } else body.innerHTML = lyrics ? `<pre>${safe(lyrics.replace(/\r/g, ""))}</pre>` : safe(t("lyricsUnavailable"));
+        }
+        void AppService.WriteLog("INFO", `LRCLIB lyrics ${lyrics ? "loaded" : "empty"} for track ${currentTrack.id}`);
+    } catch (error) {
+        if (!modal.isConnected) return;
+        const body = modal.querySelector<HTMLElement>(".lyrics-content");
+        if (body) body.textContent = t("lyricsUnavailable");
+        void AppService.WriteLog("WARN", `LRCLIB request failed: ${String(error)}`);
+    }
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        const chunk = bytes.subarray(offset, offset + 0x8000);
+        for (let index = 0; index < chunk.length; index++) binary += String.fromCharCode(chunk[index]);
+    }
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function renderOnboarding() {
@@ -356,6 +454,8 @@ async function handleAction(action: string, target?: HTMLElement) {
         activeView = "full-player"; renderShell();
     } else if (action === "close-fullscreen") {
         activeView = "my-wave"; renderShell();
+    } else if (action === "lyrics") {
+        void showLyrics();
     } else if (action === "add-folder") {
         try { const folder = await AppService.SelectMusicFolder(settings.language); if (folder) showToast(t("folderAdded")); }
         catch { showToast(genericError("folder")); }
@@ -551,6 +651,7 @@ async function searchOnline(term: string) {
 
 async function start() {
     try {
+        void AppService.WriteLog("INFO", "frontend startup");
         const saved = await AppService.GetSettings();
         settings = { ...saved, musicFolders: saved.musicFolders ?? [], likedTrackIds: saved.likedTrackIds ?? [], quickActions: saved.quickActions ?? [], language: saved.language === "ru" ? "ru" : "en" };
         applyTheme(settings.theme);
@@ -574,6 +675,18 @@ async function start() {
         console.error(error);
     }
 }
+
+const originalConsole = { error: console.error.bind(console), warn: console.warn.bind(console) };
+console.error = (...values: unknown[]) => {
+    originalConsole.error(...values);
+    void AppService.WriteLog("ERROR", values.map(value => value instanceof Error ? value.message : String(value)).join(" ").slice(0, 2_000));
+};
+console.warn = (...values: unknown[]) => {
+    originalConsole.warn(...values);
+    void AppService.WriteLog("WARN", values.map(value => value instanceof Error ? value.message : String(value)).join(" ").slice(0, 2_000));
+};
+window.addEventListener("error", event => void AppService.WriteLog("ERROR", `uncaught UI error: ${event.message}`));
+window.addEventListener("unhandledrejection", event => void AppService.WriteLog("ERROR", `unhandled UI rejection: ${String(event.reason)}`));
 
 void start();
 

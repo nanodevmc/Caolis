@@ -8,7 +8,7 @@
     !define INFO_PROJECTNAME "Caolis"
 !endif
 !ifndef INFO_COMPANYNAME
-    !define INFO_COMPANYNAME "nanodevmc"
+    !define INFO_COMPANYNAME "github.com/nanodevmc"
 !endif
 !ifndef INFO_PRODUCTNAME
     !define INFO_PRODUCTNAME "Caolis"
@@ -17,7 +17,7 @@
     !define INFO_PRODUCTVERSION "0.1.0"
 !endif
 !ifndef INFO_COPYRIGHT
-    !define INFO_COPYRIGHT "© 2026, My Company"
+    !define INFO_COPYRIGHT "© 2026, github.com/nanodevmc"
 !endif
 !ifndef PRODUCT_EXECUTABLE
     !define PRODUCT_EXECUTABLE "${INFO_PROJECTNAME}.exe"

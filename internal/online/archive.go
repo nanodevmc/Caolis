@@ -82,8 +82,9 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 	values := endpoint.Query()
 	values.Set("q", query)
 	values.Set("fl[]", "identifier,title,creator,licenseurl,language,subject")
-	values.Set("rows", "50")
+	values.Set("rows", "100")
 	values.Set("page", "1")
+	values.Set("sort[]", "downloads desc")
 	values.Set("output", "json")
 	endpoint.RawQuery = values.Encode()
 
@@ -92,11 +93,14 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 		return nil, err
 	}
 	items := found.Response.Docs
+	if len(items) > 60 {
+		items = items[:60]
+	}
 	resolved := make([]domain.Track, len(items))
 	valid := make([]bool, len(items))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	semaphore := make(chan struct{}, 4)
+	semaphore := make(chan struct{}, 8)
 	for i, item := range items {
 		item := item
 		if item.Identifier == "" {
@@ -147,13 +151,12 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 }
 
 func buildArchiveQuery(terms []string) string {
-	clauses := make([]string, 0, len(terms))
+	clauses := make([]string, 0, len(terms)*4)
 	for _, term := range terms {
 		quoted := strings.TrimPrefix(strings.TrimSuffix(term, `"`), `text:"`)
-		clause := `(title:"` + quoted + `" OR creator:"` + quoted + `" OR subject:"` + quoted + `" OR text:"` + quoted + `")`
-		clauses = append(clauses, clause)
+		clauses = append(clauses, `title:"`+quoted+`"`, `creator:"`+quoted+`"`, `subject:"`+quoted+`"`, `text:"`+quoted+`"`)
 	}
-	return "mediatype:audio AND format:MP3 AND licenseurl:*creativecommons.org* AND " + strings.Join(clauses, " AND ")
+	return "mediatype:audio AND format:MP3 AND licenseurl:*creativecommons.org* AND (" + strings.Join(clauses, " OR ") + ")"
 }
 
 func trackRelevance(track domain.Track, terms []string) int {

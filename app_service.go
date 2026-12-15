@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,7 +67,21 @@ func (s *AppService) attachTray(tray *application.SystemTray) {
 
 func (s *AppService) GetSettings() preferences.Settings { return s.settings.Snapshot() }
 
+func (s *AppService) WriteLog(level, message string) {
+	level = strings.ToUpper(strings.TrimSpace(level))
+	if level != "ERROR" && level != "WARN" && level != "INFO" && level != "DEBUG" {
+		level = "INFO"
+	}
+	message = strings.ReplaceAll(strings.TrimSpace(message), "\r", " ")
+	message = strings.ReplaceAll(message, "\n", " ")
+	if len(message) > 2_000 {
+		message = message[:2_000]
+	}
+	log.Printf("frontend [%s] %s", level, message)
+}
+
 func (s *AppService) ExportProfileBundle() (string, error) {
+	log.Print("profile transfer QR requested")
 	settings := s.settings.Snapshot()
 	liked := make(map[string]bool, len(settings.LikedTrackIDs))
 	for _, id := range settings.LikedTrackIDs {
@@ -92,6 +107,7 @@ func (s *AppService) ExportProfileBundle() (string, error) {
 }
 
 func (s *AppService) UpdateProfileName(name string) error {
+	log.Print("local profile name update requested")
 	name = strings.TrimSpace(name)
 	if len(name) > 48 {
 		return errors.New("profile name must be 48 characters or fewer")
@@ -106,6 +122,7 @@ func (s *AppService) UpdateProfileName(name string) error {
 func (s *AppService) GetLibrary() []domain.Track { return s.catalog.All() }
 
 func (s *AppService) SearchOnline(query string) ([]domain.Track, error) {
+	log.Printf("online search started: query_length=%d", len([]rune(query)))
 	s.mu.Lock()
 	if s.onlineCancel != nil {
 		s.onlineCancel()
@@ -117,8 +134,10 @@ func (s *AppService) SearchOnline(query string) ([]domain.Track, error) {
 
 	results, err := s.online.Search(ctx, query)
 	if err != nil {
+		log.Printf("online search failed: %v", err)
 		return nil, err
 	}
+	log.Printf("online search completed: results=%d", len(results))
 	liked := make(map[string]bool)
 	for _, id := range s.settings.Snapshot().LikedTrackIDs {
 		liked[id] = true
@@ -248,6 +267,7 @@ func (s *AppService) SelectMusicFolder(language string) (string, error) {
 }
 
 func (s *AppService) AddMusicFolder(path string) error {
+	log.Print("library folder scan requested")
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return errors.New("folder path is empty")
@@ -273,6 +293,7 @@ func (s *AppService) AddMusicFolder(path string) error {
 }
 
 func (s *AppService) RemoveMusicFolder(path string) error {
+	log.Print("library folder removal requested")
 	path = filepath.Clean(strings.TrimSpace(path))
 	if path == "." || path == "" {
 		return errors.New("folder path is empty")
@@ -299,6 +320,7 @@ func (s *AppService) RemoveMusicFolder(path string) error {
 }
 
 func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
+	log.Printf("playback requested: track_id=%s", id)
 	tracks := s.catalog.All()
 	selected, ok := s.catalog.Get(id)
 	if !ok {
@@ -336,6 +358,7 @@ func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
 
 // PlayWave starts a queue in recommendation order and keeps it cycling.
 func (s *AppService) PlayWave(trackIDs []string) (domain.Track, error) {
+	log.Printf("my-wave playback requested: candidate_tracks=%d", len(trackIDs))
 	tracks := make([]domain.Track, 0, len(trackIDs))
 	seen := make(map[string]struct{}, len(trackIDs))
 	for _, id := range trackIDs {
@@ -372,11 +395,13 @@ func (s *AppService) PlayWave(trackIDs []string) (domain.Track, error) {
 
 func (s *AppService) TogglePlayback() bool {
 	playing := s.player.TogglePlayback()
+	log.Printf("playback toggled: playing=%t", playing)
 	s.publish("player:state", s.player.Snapshot())
 	return playing
 }
 
 func (s *AppService) NextTrack() (domain.Track, error) {
+	log.Print("next track requested")
 	previous := s.player.Snapshot().CurrentID
 	if current, ok := s.getTrack(previous); ok && previous != "" {
 		_ = s.history.RecordSkip(current)
@@ -406,6 +431,7 @@ func (s *AppService) AutoNextTrack() (domain.Track, error) {
 }
 
 func (s *AppService) PreviousTrack() (domain.Track, error) {
+	log.Print("previous track requested")
 	previous := s.player.Snapshot().CurrentID
 	track, err := s.player.Previous()
 	if err == nil {
@@ -419,6 +445,7 @@ func (s *AppService) PreviousTrack() (domain.Track, error) {
 }
 
 func (s *AppService) AddToQueue(id string) error {
+	log.Printf("queue add requested: track_id=%s", id)
 	track, ok := s.getTrack(id)
 	if !ok {
 		return errors.New("track was not found in the library")
@@ -429,6 +456,7 @@ func (s *AppService) AddToQueue(id string) error {
 }
 
 func (s *AppService) ToggleLike(id string) (bool, error) {
+	log.Printf("like toggled: track_id=%s", id)
 	track, ok := s.getTrack(id)
 	if !ok {
 		return false, errors.New("track was not found in the library")
@@ -468,6 +496,7 @@ func (s *AppService) SetPlaybackOptions(repeat, shuffle bool) {
 }
 
 func (s *AppService) UpdateQuickActions(actions []string) error {
+	log.Printf("mini-player actions updated: count=%d", len(actions))
 	if err := s.settings.Update(func(settings *preferences.Settings) { settings.QuickActions = slices.Clone(actions) }); err != nil {
 		return err
 	}
@@ -476,6 +505,7 @@ func (s *AppService) UpdateQuickActions(actions []string) error {
 }
 
 func (s *AppService) UpdateLanguage(language string) error {
+	log.Printf("language preference updated: language=%s", language)
 	if err := s.settings.Update(func(settings *preferences.Settings) { settings.Language = strings.ToLower(strings.TrimSpace(language)) }); err != nil {
 		return err
 	}
@@ -485,6 +515,7 @@ func (s *AppService) UpdateLanguage(language string) error {
 }
 
 func (s *AppService) UpdateTheme(theme string) error {
+	log.Printf("theme preference updated: theme=%s", theme)
 	if err := s.settings.Update(func(settings *preferences.Settings) { settings.Theme = strings.ToLower(strings.TrimSpace(theme)) }); err != nil {
 		return err
 	}

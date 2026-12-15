@@ -47,6 +47,7 @@ Desktop.ini
 /wails_windows_*.syso
 /android-native/local.properties
 /android-native/.gradle/
+/android-native/.kotlin/
 /android-native/build/
 /android-native/**/build/
 /android-native/artifacts/*.apk

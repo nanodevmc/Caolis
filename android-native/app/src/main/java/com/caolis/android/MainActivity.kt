@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
+import android.widget.EditText
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -31,13 +34,17 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -119,7 +126,9 @@ import androidx.media3.session.SessionToken
 import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
 import com.caolis.android.data.AudioFeatureAnalyzer
+import com.caolis.android.data.AppLogger
 import com.caolis.android.data.LocalAudioRepository
+import com.caolis.android.data.LyricsRepository
 import com.caolis.android.data.OpenAudioRepository
 import com.caolis.android.data.RecommendationEngine
 import com.caolis.android.data.SettingsStore
@@ -165,11 +174,34 @@ class MainActivity : ComponentActivity() {
     private var selectedAudioOutput by mutableStateOf("")
     private var profileImportRevision by mutableIntStateOf(0)
     private val profileQrScanner = registerForActivityResult(ScanContract()) { result ->
-        val profile = result.contents?.let(ProfileTransferCodec::decode)
-        if (profile != null) {
-            SettingsStore(this).importProfile(profile)
-            profileImportRevision += 1
+        val contents = result.contents ?: return@registerForActivityResult
+        if (contents.startsWith("caolis-profile:v2:")) {
+            val codeInput = EditText(this).apply {
+                hint = if (SettingsStore(this@MainActivity).language == "ru") "8-значный код с исходного устройства" else "8-digit code from the source device"
+                inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                filters = arrayOf(android.text.InputFilter.LengthFilter(8))
+            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle(if (SettingsStore(this).language == "ru") "Зашифрованный профиль" else "Encrypted profile")
+                .setMessage(if (SettingsStore(this).language == "ru") "Введи 8-значный одноразовый код, показанный рядом с QR-кодом." else "Enter the 8-digit one-time code shown beside the QR code.")
+                .setView(codeInput)
+                .setNegativeButton(if (SettingsStore(this).language == "ru") "Отмена" else "Cancel", null)
+                .setPositiveButton(if (SettingsStore(this).language == "ru") "Перенести" else "Import") { _, _ -> importProfile(contents, codeInput.text.toString()) }
+                .show()
+        } else importProfile(contents)
+    }
+
+    private fun importProfile(payload: String, code: String = "") {
+        val profile = if (payload.startsWith("caolis-profile:v2:") && code.matches(Regex("\\d{8}"))) ProfileTransferCodec.decode(payload, code) else null
+        if (profile == null) {
+            AppLogger.write(this, "WARN", "profile transfer rejected: invalid code or payload")
+            Toast.makeText(this, if (SettingsStore(this).language == "ru") "QR-код или код доступа неверен" else "QR or access code is invalid", Toast.LENGTH_LONG).show()
+            return
         }
+        SettingsStore(this).importProfile(profile)
+        AppLogger.write(this, "INFO", "profile preferences imported")
+        profileImportRevision += 1
+        Toast.makeText(this, if (SettingsStore(this).language == "ru") "Предпочтения перенесены" else "Preferences imported", Toast.LENGTH_SHORT).show()
     }
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refreshAudioOutputs()
@@ -195,11 +227,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLogger.write(this, "INFO", "application startup")
         theme = SettingsStore(this).theme
         setContent { CaolisTheme(theme) { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::setVolume, ::seekTo, ::selectAudioOutput, ::scanProfileQr, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, nowPlaying, playing, playbackPositionMs, playbackDurationMs, waveformLevels, theme, ::selectTheme) } }
     }
 
     private fun selectTheme(value: String) {
+        AppLogger.write(this, "INFO", "theme preference updated: $value")
         theme = value
         SettingsStore(this).theme = value
     }
@@ -241,6 +275,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun play(track: Track, queue: List<Track>, wave: Boolean) {
+        AppLogger.write(this, "INFO", "playback requested: source=${track.source}, queue_size=${queue.size}, wave=$wave")
         nowPlaying = track
         SettingsStore(this).addPlay(track.id)
         if (track.audioFeatures.isNotEmpty()) SettingsStore(this).recordAudioFeatures(track.audioFeatures)
@@ -427,10 +462,13 @@ private fun CaolisApp(
         }
         searching = true
         searchError = false
+        AppLogger.write(context, "INFO", "online search started: query_length=${query.trim().length}")
         delay(300)
         val result = withContext(Dispatchers.IO) { runCatching { onlineRepository.search(query, store.likedIds()) } }
         online = result.getOrDefault(emptyList())
         searchError = result.isFailure
+        if (result.isSuccess) AppLogger.write(context, "INFO", "online search completed: results=${online.size}")
+        else AppLogger.write(context, "WARN", "online search failed", result.exceptionOrNull())
         searching = false
     }
 
@@ -617,6 +655,24 @@ private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy
 
 @Composable
 private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boolean, positionMs: Long, durationMs: Long, waveformLevels: List<Float>, volume: Float, text: Copy, onBack: () -> Unit, onSeek: (Long) -> Unit, onVolume: (Float) -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
+    val context = LocalContext.current
+    var showLyrics by remember(track?.id) { mutableStateOf(false) }
+    var lyrics by remember(track?.id) { mutableStateOf<String?>(null) }
+    var lyricsLoading by remember(track?.id) { mutableStateOf(false) }
+    val timedLyrics = remember(lyrics) { parseTimedLyrics(lyrics.orEmpty()) }
+    val activeLyric = timedLyrics.indexOfLast { it.first <= positionMs }
+    val lyricList = rememberLazyListState()
+    LaunchedEffect(activeLyric, timedLyrics.size) { if (activeLyric >= 0) lyricList.animateScrollToItem(activeLyric) }
+    LaunchedEffect(showLyrics, track?.id) {
+        val selected = track ?: return@LaunchedEffect
+        if (showLyrics && lyrics == null) {
+            lyricsLoading = true
+            val result = withContext(Dispatchers.IO) { runCatching { LyricsRepository.get(selected)?.text } }
+            lyrics = result.getOrNull()
+            AppLogger.write(context, if (result.isFailure) "WARN" else "INFO", if (result.isFailure) "LRCLIB lyrics lookup failed" else "LRCLIB lyrics lookup completed: found=${lyrics != null}", result.exceptionOrNull())
+            lyricsLoading = false
+        }
+    }
     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, text.back) }
@@ -631,6 +687,7 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
                 Text(track?.title ?: text.myWave, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track?.artist.orEmpty(), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            OutlinedButton(onClick = { showLyrics = true }, enabled = track != null) { Icon(Icons.Rounded.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.lyricsButton) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                 IconButton(onClick = onPrevious) { Icon(Icons.Rounded.SkipPrevious, text.back, tint = Muted, modifier = Modifier.size(32.dp)) }
                 Button(onClick = onToggle, modifier = Modifier.size(68.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, text.play, modifier = Modifier.size(34.dp)) }
@@ -644,7 +701,41 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
         }
         Text("CAOLIS  ·  ${text.myWave.uppercase()}", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
     }
+    if (showLyrics) AlertDialog(
+        onDismissRequest = { showLyrics = false }, containerColor = SurfaceTwo,
+        title = { Text(text.lyricsButton) },
+        text = {
+            Column(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    lyricsLoading -> Text(text.lyricsLoading, color = Muted)
+                    timedLyrics.isNotEmpty() -> {
+                        AnimatedContent(targetState = activeLyric, label = "active-lyric") { index ->
+                            Text(timedLyrics.getOrNull(index)?.second.orEmpty(), color = Lime, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
+                        }
+                        LazyColumn(state = lyricList, modifier = Modifier.heightIn(max = 380.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            items(timedLyrics.indices.toList(), key = { it }) { index ->
+                                Text(timedLyrics[index].second, color = if (index == activeLyric) Lime else Muted, fontWeight = if (index == activeLyric) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp))
+                            }
+                        }
+                    }
+                    else -> Text(lyrics ?: text.lyricsUnavailable, color = Muted)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showLyrics = false }) { Text(text.back) } },
+    )
 }
+
+private fun parseTimedLyrics(raw: String): List<Pair<Long, String>> = raw.lineSequence().flatMap { line ->
+    val timeTags = Regex("\\[(\\d+):(\\d{2})(?:\\.(\\d{2,3}))?]").findAll(line).toList()
+    val words = Regex("\\[\\d+:\\d{2}(?:\\.\\d{2,3})?]").replace(line, "").trim()
+    if (words.isBlank()) emptyList() else timeTags.map { tag ->
+        val minutes = tag.groupValues[1].toLongOrNull() ?: 0L
+        val seconds = tag.groupValues[2].toLongOrNull() ?: 0L
+        val millis = tag.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+        (minutes * 60_000L + seconds * 1_000L + millis) to words
+    }
+}.sortedBy { it.first }.toList()
 
 @Composable
 private fun Waveform(levels: List<Float> = List(PlaybackWaveform.BAR_COUNT) { 0f }, modifier: Modifier = Modifier) {
@@ -1047,8 +1138,8 @@ private fun ProfileScreen(
                 OutlinedTextField(value = name, onValueChange = { name = it.take(48); saved = false }, label = { Text(text.profileNameField) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { onSaveProfile(name); saved = true }, enabled = name.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Text(text.signIn) }
                 if (saved) Text(text.profileSaved, color = Lime, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onScanProfile, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Language, null); Spacer(Modifier.width(8.dp)); Text(text.scanQr) }
                 if (profileName.isNotBlank()) {
-                    OutlinedButton(onClick = onScanProfile, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Language, null); Spacer(Modifier.width(8.dp)); Text(text.scanQr) }
                     OutlinedButton(onClick = { showQr = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.showProfileQr) }
                 } else {
                     Text(text.profileQrHelp, color = Muted, style = MaterialTheme.typography.bodySmall)
@@ -1058,8 +1149,9 @@ private fun ProfileScreen(
         }
     }
     if (showQr) {
-        val bitmap = remember(profilePayload) {
-            val matrix = MultiFormatWriter().encode(profilePayload, BarcodeFormat.QR_CODE, 600, 600)
+        val encryptedQr = remember(profilePayload) { ProfileTransferCodec.encryptPayload(profilePayload) }
+        val bitmap = remember(encryptedQr.payload) {
+            val matrix = MultiFormatWriter().encode(encryptedQr.payload, BarcodeFormat.QR_CODE, 600, 600)
             Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888).apply {
                 for (y in 0 until 600) for (x in 0 until 600) setPixel(x, y, if (matrix[x, y]) android.graphics.Color.rgb(16, 19, 13) else android.graphics.Color.rgb(244, 248, 236))
             }
@@ -1068,7 +1160,7 @@ private fun ProfileScreen(
             onDismissRequest = { showQr = false },
             containerColor = SurfaceTwo,
             title = { Text(text.showProfileQr) },
-            text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Image(bitmap.asImageBitmap(), text.showProfileQr, Modifier.size(240.dp)); Text(text.profileQrHelp, color = Muted) } },
+            text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Image(bitmap.asImageBitmap(), text.showProfileQr, Modifier.size(240.dp)); Text(text.profileQrHelp, color = Muted); Text("${text.accessCode}: ${encryptedQr.code}", fontWeight = FontWeight.Bold, color = Lime) } },
             confirmButton = { Button(onClick = { showQr = false }) { Text(text.back) } },
         )
     }
@@ -1139,7 +1231,8 @@ private data class Copy(
     val localProfileBody: String, val signIn: String, val scanQr: String, val authNotConnected: String,
     val audioOutputTitle: String, val audioOutputHelp: String, val systemOutput: String,
     val introTitles: List<String>, val introBodies: List<String>, val skipIntro: String, val nextIntro: String, val finishIntro: String,
-    val profileNameField: String, val showProfileQr: String, val profileQrHelp: String, val profileSaved: String,
+    val profileNameField: String, val showProfileQr: String, val profileQrHelp: String, val profileSaved: String, val accessCode: String,
+    val lyricsButton: String, val lyricsLoading: String, val lyricsUnavailable: String,
 )
 
 private fun copy(language: String) = if (language == "ru") Copy(
@@ -1161,7 +1254,8 @@ private fun copy(language: String) = if (language == "ru") Copy(
     introTitles = listOf("Музыка на твоих условиях", "Музыка под твой вкус", "Всё нужное рядом"),
     introBodies = listOf("Добавь папку с музыкой. Caolis просканирует её в фоне.", "Ставь лайки и слушай треки: рекомендации учитывают твои предпочтения прямо на устройстве.", "Управляй очередью, аудиовыходом и фоновым воспроизведением в настройках."),
     skipIntro = "Пропустить", nextIntro = "Далее", finishIntro = "Начать слушать",
-    profileNameField = "Имя профиля", showProfileQr = "Показать QR профиля", profileQrHelp = "Сканируй этот код на другом устройстве Caolis, чтобы перенести музыкальные предпочтения.", profileSaved = "Профиль сохранён на устройстве.",
+    profileNameField = "Имя профиля", showProfileQr = "Показать QR профиля", profileQrHelp = "Сканируй этот QR на новом устройстве и введи одноразовый код с этого экрана.", profileSaved = "Профиль сохранён на устройстве.", accessCode = "Код доступа",
+    lyricsButton = "Текст песни", lyricsLoading = "Загружаю текст…", lyricsUnavailable = "Текст для этого трека не найден.",
 ) else Copy(
     tagline = "PERSONAL AUDIO", greeting = "YOUR LISTENING SPACE", home = "Home", library = "Library", online = "Online",
     forYou = "For you", myWave = "My Wave", waveHint = "A continuous mix shaped by your listening", playWave = "Play My Wave", nowPlaying = "Now playing", settings = "Settings", profile = "Profile", back = "Back", searchLibrary = "Search your library",
@@ -1181,5 +1275,6 @@ private fun copy(language: String) = if (language == "ru") Copy(
     introTitles = listOf("Music on your terms", "A soundtrack that fits you", "Everything within reach"),
     introBodies = listOf("Choose a music folder. Caolis scans it in the background.", "Like and play tracks. Recommendations learn locally from your choices.", "Control the queue, audio output and background playback in settings."),
     skipIntro = "Skip", nextIntro = "Next", finishIntro = "Start listening",
-    profileNameField = "Profile name", showProfileQr = "Show profile QR", profileQrHelp = "Scan this code in Caolis on another device to move your music preferences.", profileSaved = "Profile saved on this device.",
+    profileNameField = "Profile name", showProfileQr = "Show profile QR", profileQrHelp = "Scan this QR on the new device, then enter the one-time code shown here.", profileSaved = "Profile saved on this device.", accessCode = "Access code",
+    lyricsButton = "Lyrics", lyricsLoading = "Loading lyrics…", lyricsUnavailable = "No lyrics were found for this track.",
 )

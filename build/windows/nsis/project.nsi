@@ -1,4 +1,4 @@
-Unicode true
+﻿Unicode true
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 
@@ -28,7 +28,7 @@ RequestExecutionLevel user
 !define MUI_LANGDLL_REGISTRY_KEY "Software\Caolis\Installer"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Language"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${PRODUCT_EXECUTABLE}"
-!define MUI_FINISHPAGE_RUN_TEXT "Launch Caolis"
+!define MUI_FINISHPAGE_RUN_TEXT "$(CaolisRunText)"
 !define MUI_UNFINISHPAGE_NOAUTOCLOSE
 
 !insertmacro MUI_PAGE_WELCOME
@@ -43,6 +43,8 @@ LangString MUI_TEXT_WELCOME_INFO_TEXT ${LANG_ENGLISH} "Install Caolis, your pers
 LangString MUI_TEXT_WELCOME_INFO_TEXT ${LANG_RUSSIAN} "Установите Caolis — персональный музыкальный плеер. Медиатека и предпочтения останутся на этом устройстве.$\r$\n$\r$\nНажмите «Далее», чтобы выбрать папку установки."
 LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_ENGLISH} "Caolis has been installed. Start listening to your music whenever you are ready."
 LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_RUSSIAN} "Caolis установлен. Запустите приложение, когда будете готовы слушать музыку."
+LangString CaolisRunText ${LANG_ENGLISH} "Launch Caolis"
+LangString CaolisRunText ${LANG_RUSSIAN} "Запустить Caolis"
 
 Name "${INFO_PRODUCTNAME}"
 OutFile "..\..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe"
