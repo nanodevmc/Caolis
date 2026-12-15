@@ -32,7 +32,7 @@ The original Caolis mark is available as [SVG](docs/media/caolis-mark.svg), [PNG
 | Area | Direction |
 | :--- | :--- |
 | Listen | Local tracks and online sources through separate provider adapters |
-| Discover | Search, recommendations, and a queue that stays under your control |
+| Discover | Search, local recommendations, and My Wave: a continuous mix that loops through tracks picked for your listening history |
 | Personalise | Local preferences, playlists, and listening history that helps recommendations learn your tastes, including music languages, without a required account |
 | Stay close | Hide the main window to the system tray and open a compact mini-player with configurable quick actions |
 | Keep focused | When the main window is hidden, keep playback and the recommendation work needed for the current session active |
@@ -42,6 +42,8 @@ Provider integrations will use documented interfaces and respect each service's 
 ## Product map
 
 Caolis is in active development. This map describes the intended product, not a claim that every feature is already shipped.
+
+My Wave is available in the desktop and native Android clients. It ranks the local library from listening history, likes, and audio analysis, then plays the mix continuously.
 
 - [ ] Desktop shell, dark lime theme, and Material Symbols
 - [ ] Account-free preferences and local data storage

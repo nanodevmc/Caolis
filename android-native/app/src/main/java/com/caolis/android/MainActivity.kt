@@ -15,6 +15,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,6 +54,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -130,6 +137,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
+import kotlin.math.sin
 
 private val Lime = Color(0xFFC9F276)
 private val DeepLime = Color(0xFF8FBD3F)
@@ -200,7 +208,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    private fun play(track: Track, queue: List<Track>) {
+    private fun play(track: Track, queue: List<Track>, wave: Boolean) {
         nowPlaying = track
         SettingsStore(this).addPlay(track.id)
         if (track.audioFeatures.isNotEmpty()) SettingsStore(this).recordAudioFeatures(track.audioFeatures)
@@ -208,6 +216,7 @@ class MainActivity : ComponentActivity() {
         playQueue = (queue.ifEmpty { listOf(track) }).distinctBy { it.id }
         val index = playQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         mediaController?.apply {
+            repeatMode = if (wave) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
             setMediaItems(playQueue.map(::mediaItem), index, 0L)
             prepare()
             play()
@@ -297,12 +306,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page { HOME, LIBRARY, ONLINE, FOR_YOU, SETTINGS, PROFILE }
+private enum class Page { HOME, LIBRARY, ONLINE, FOR_YOU, MY_WAVE, FULL_PLAYER, SETTINGS, PROFILE }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CaolisApp(
-    onPlay: (Track, List<Track>) -> Unit,
+    onPlay: (Track, List<Track>, Boolean) -> Unit,
     onNextTrack: () -> Unit,
     onPreviousTrack: () -> Unit,
     onTogglePlayback: () -> Unit,
@@ -374,7 +383,7 @@ private fun CaolisApp(
     }
 
     val visibleLocal = remember(library, query, page) {
-        val base = if (page == Page.FOR_YOU) {
+        val base = if (page == Page.FOR_YOU || page == Page.MY_WAVE) {
             RecommendationEngine.rank(
                 tracks = library,
                 likedArtists = store.preferredArtists() + store.likedIds().mapNotNull { id -> library.firstOrNull { it.id == id }?.artist?.lowercase() },
@@ -395,7 +404,7 @@ private fun CaolisApp(
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
-            TopAppBar(
+            if (page != Page.FULL_PLAYER) TopAppBar(
                 title = {
                     if (page == Page.ONLINE || page == Page.LIBRARY) {
                         OutlinedTextField(
@@ -429,18 +438,19 @@ private fun CaolisApp(
         },
         bottomBar = {
             Column {
-                if (nowPlaying != null) PlayerDock(nowPlaying, isPlaying, onPreviousTrack, onTogglePlayback, onNextTrack, volume) {
+                if (nowPlaying != null && page != Page.FULL_PLAYER) PlayerDock(nowPlaying, isPlaying, onPreviousTrack, onTogglePlayback, onNextTrack, volume, onOpen = { page = Page.FULL_PLAYER }) {
                     volume = it
                     store.volume = it
                     onSetVolume(it)
                 }
-                if (page !in listOf(Page.SETTINGS, Page.PROFILE)) {
+                if (page !in listOf(Page.SETTINGS, Page.PROFILE, Page.FULL_PLAYER)) {
                     NavigationBar(containerColor = SurfaceOne) {
                         listOf(
                             Triple(Page.HOME, text.home, Icons.Rounded.Home),
                             Triple(Page.LIBRARY, text.library, Icons.Rounded.LibraryMusic),
                             Triple(Page.ONLINE, text.online, Icons.Rounded.Public),
-                            Triple(Page.FOR_YOU, text.forYou, Icons.Rounded.Recommend),
+                Triple(Page.FOR_YOU, text.forYou, Icons.Rounded.Recommend),
+                Triple(Page.MY_WAVE, text.myWave, Icons.Rounded.GraphicEq),
                         ).forEach { (target, label, icon) ->
                             NavigationBarItem(
                                 selected = page == target,
@@ -456,22 +466,24 @@ private fun CaolisApp(
         containerColor = Ink,
     ) { padding ->
         when (page) {
-            Page.HOME -> HomeScreen(padding, library, visibleLocal, text, scanning, onPickFolder = { folderPicker.launch(selectedFolder) }, onPlay = { onPlay(it, library) }, onLike = { track ->
+            Page.HOME -> HomeScreen(padding, library, visibleLocal, text, scanning, onPickFolder = { folderPicker.launch(selectedFolder) }, onPlay = { onPlay(it, library, false) }, onLike = { track ->
                 val next = !track.liked
                 store.setLiked(track.id, next)
                 library = library.map { if (it.id == track.id) it.copy(liked = next) else it }
             })
-            Page.LIBRARY -> TrackScreen(padding, text, text.library, visibleLocal, text.emptyLibrary, text.addMusic, onPickFolder = { folderPicker.launch(selectedFolder) }, showFolderAction = true, onPlay = { onPlay(it, library) }, onLike = { track ->
+            Page.LIBRARY -> TrackScreen(padding, text, text.library, visibleLocal, text.emptyLibrary, text.addMusic, onPickFolder = { folderPicker.launch(selectedFolder) }, showFolderAction = true, onPlay = { onPlay(it, library, false) }, onLike = { track ->
                 val next = !track.liked
                 store.setLiked(track.id, next)
                 library = library.map { if (it.id == track.id) it.copy(liked = next) else it }
             }, searching = false)
-            Page.FOR_YOU -> TrackScreen(padding, text, text.forYou, visibleLocal, text.noRecommendations, text.addMusic, onPickFolder = { folderPicker.launch(selectedFolder) }, showFolderAction = true, onPlay = { onPlay(it, library) }, onLike = { track ->
+            Page.FOR_YOU -> TrackScreen(padding, text, text.forYou, visibleLocal, text.noRecommendations, text.addMusic, onPickFolder = { folderPicker.launch(selectedFolder) }, showFolderAction = true, onPlay = { onPlay(it, library, false) }, onLike = { track ->
                 val next = !track.liked
                 store.setLiked(track.id, next)
                 library = library.map { if (it.id == track.id) it.copy(liked = next) else it }
             }, searching = false)
-            Page.ONLINE -> TrackScreen(padding, text, text.online, online, if (query.length < 2) text.searchOpenAudio else text.noOnlineResults, text.searchOnline, onPickFolder = {}, showFolderAction = false, onPlay = { onPlay(it, online) }, onLike = {}, searching = searching)
+            Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, onPlayTrack = { onPlay(it, visibleLocal, false) }, onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) }, onOpenPlayer = { page = Page.FULL_PLAYER })
+            Page.FULL_PLAYER -> FullPlayerScreen(padding, nowPlaying, isPlaying, text, onBack = { page = Page.MY_WAVE }, onPrevious = onPreviousTrack, onToggle = onTogglePlayback, onNext = onNextTrack)
+            Page.ONLINE -> TrackScreen(padding, text, text.online, online, if (query.length < 2) text.searchOpenAudio else text.noOnlineResults, text.searchOnline, onPickFolder = {}, showFolderAction = false, onPlay = { onPlay(it, online, false) }, onLike = {}, searching = searching)
             Page.SETTINGS -> SettingsScreen(padding, language, text, scanning, selectedFolder != null, audioOutputs, selectedAudioOutput, onSelectAudioOutput, onLanguage = { language = it; store.language = it }, onPickFolder = { folderPicker.launch(selectedFolder) })
             Page.PROFILE -> ProfileScreen(
                 padding = padding,
@@ -513,26 +525,96 @@ private fun mergeCounts(first: Map<String, Int>, second: Map<String, Int>): Map<
 private fun Int?.orZero() = this ?: 0
 
 @Composable
+private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy, onPlayTrack: (Track) -> Unit, onStartWave: () -> Unit, onOpenPlayer: () -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = SurfaceTwo), shape = RoundedCornerShape(28.dp)) {
+                Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF29351C), SurfaceTwo, Ink))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(text.myWave.uppercase(), color = Lime, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                    Text(text.waveHint, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Waveform(Modifier.fillMaxWidth().height(100.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = onStartWave, enabled = tracks.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) {
+                            Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(text.playWave)
+                        }
+                        OutlinedButton(onClick = onOpenPlayer) { Text(text.nowPlaying) }
+                    }
+                }
+            }
+        }
+        item { SectionTitle(text.forYou, text.recommendationHint) }
+        if (tracks.isEmpty()) item { EmptyLibraryCard(text, false) }
+        items(tracks, key = { "wave-${it.id}" }) { track -> TrackLine(track, text, onPlayTrack) {} }
+    }
+}
+
+@Composable
+private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boolean, text: Copy, onBack: () -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, text.back) }
+            Text(text.myWave.uppercase(), color = Lime, fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.size(48.dp))
+        }
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (track != null) TrackArtwork(track, Modifier.fillMaxWidth().height(300.dp))
+            else Surface(Modifier.fillMaxWidth().height(300.dp), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.GraphicEq, null, tint = Lime, modifier = Modifier.size(72.dp)) } }
+            Waveform(Modifier.fillMaxWidth().height(70.dp))
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(track?.title ?: text.myWave, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track?.artist.orEmpty(), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                IconButton(onClick = onPrevious) { Icon(Icons.Rounded.SkipPrevious, text.back, tint = Muted, modifier = Modifier.size(32.dp)) }
+                Button(onClick = onToggle, modifier = Modifier.size(68.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, text.play, modifier = Modifier.size(34.dp)) }
+                IconButton(onClick = onNext) { Icon(Icons.Rounded.SkipNext, text.play, tint = Muted, modifier = Modifier.size(32.dp)) }
+            }
+        }
+        Text("CAOLIS  ·  ${text.myWave.uppercase()}", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+    }
+}
+
+@Composable
+private fun Waveform(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "waveform")
+    val phase by transition.animateFloat(0f, 6.28f, infiniteRepeatable(tween(1600), RepeatMode.Restart), label = "wave-phase")
+    Canvas(modifier) {
+        val count = 48
+        val slot = size.width / count
+        val barWidth = slot * .42f
+        repeat(count) { index ->
+            val wave = ((sin(index * .42f + phase) + 1f) / 2f)
+            val height = size.height * (.12f + wave * .78f)
+            drawRoundRect(Lime.copy(alpha = .38f + wave * .62f), topLeft = androidx.compose.ui.geometry.Offset(index * slot + (slot - barWidth) / 2f, (size.height - height) / 2f), size = androidx.compose.ui.geometry.Size(barWidth, height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth))
+        }
+    }
+}
+
+@Composable
 private fun OnboardingScreen(step: Int, text: Copy, onNext: () -> Unit, onSkip: () -> Unit) {
     Box(
-        Modifier.fillMaxSize().background(Color(0xE610130D)).padding(20.dp),
+        Modifier.fillMaxSize().background(Ink),
         contentAlignment = Alignment.Center,
     ) {
         Card(
-            Modifier.fillMaxWidth().animateContentSize(),
-            colors = CardDefaults.cardColors(containerColor = SurfaceTwo),
-            shape = RoundedCornerShape(28.dp),
+            Modifier.fillMaxSize().animateContentSize(),
+            colors = CardDefaults.cardColors(containerColor = Ink),
+            shape = RoundedCornerShape(0.dp),
         ) {
-            Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CaolisMark(Modifier.size(42.dp))
                     Text("CAOLIS  ·  0${step + 1} / 03", color = Lime, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                 }
-                AnimatedContent(targetState = step, label = "intro-step") { current ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(text.introTitles[current], style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text(text.introBodies[current], color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Waveform(Modifier.fillMaxWidth().height(160.dp))
+                    AnimatedContent(targetState = step, label = "intro-step") { current ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(text.introTitles[current], style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                            Text(text.introBodies[current], color = Muted, style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
+                    androidx.compose.material3.LinearProgressIndicator(progress = { (step + 1) / 3f }, modifier = Modifier.fillMaxWidth(), color = Lime, trackColor = SurfaceTwo)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = onSkip) { Text(text.skipIntro) }
@@ -704,13 +786,13 @@ private fun TrackArtwork(track: Track, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PlayerDock(track: Track, playing: Boolean, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, volume: Float, onVolume: (Float) -> Unit) {
+private fun PlayerDock(track: Track, playing: Boolean, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, volume: Float, onOpen: () -> Unit, onVolume: (Float) -> Unit) {
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color(0xFF22281B)),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             TrackArtwork(track, Modifier.size(44.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -838,10 +920,14 @@ private fun ProfileScreen(
                 Text(text.localProfile, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 Text(text.localProfileBody, color = Muted)
                 OutlinedTextField(value = name, onValueChange = { name = it.take(48); saved = false }, label = { Text(text.profileNameField) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Button(onClick = { onSaveProfile(name); saved = true }, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Text(text.signIn) }
+                Button(onClick = { onSaveProfile(name); saved = true }, enabled = name.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Text(text.signIn) }
                 if (saved) Text(text.profileSaved, color = Lime, style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = onScanProfile, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Language, null); Spacer(Modifier.width(8.dp)); Text(text.scanQr) }
-                OutlinedButton(onClick = { showQr = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.showProfileQr) }
+                if (profileName.isNotBlank()) {
+                    OutlinedButton(onClick = onScanProfile, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Language, null); Spacer(Modifier.width(8.dp)); Text(text.scanQr) }
+                    OutlinedButton(onClick = { showQr = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.showProfileQr) }
+                } else {
+                    Text(text.profileQrHelp, color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
                 Text(text.profileQrHelp, color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -904,7 +990,7 @@ private fun CaolisTheme(content: @Composable () -> Unit) {
 }
 
 private data class Copy(
-    val tagline: String, val greeting: String, val home: String, val library: String, val online: String, val forYou: String,
+    val tagline: String, val greeting: String, val home: String, val library: String, val online: String, val forYou: String, val myWave: String, val waveHint: String, val playWave: String, val nowPlaying: String,
     val settings: String, val profile: String, val back: String, val searchLibrary: String, val searchOnline: String,
     val homeTitle: String, val heroTitle: String, val heroBody: String, val noAccount: String, val addMusic: String,
     val emptyLibrary: String, val emptyLibraryBody: String, val localCollection: String, val recent: String,
@@ -920,7 +1006,7 @@ private data class Copy(
 
 private fun copy(language: String) = if (language == "ru") Copy(
     tagline = "ЛИЧНАЯ МУЗЫКА", greeting = "ТВОЯ МУЗЫКАЛЬНАЯ ОРБИТА", home = "Главная", library = "Медиатека",
-    online = "Онлайн", forYou = "Для тебя", settings = "Настройки", profile = "Профиль", back = "Назад",
+    online = "Онлайн", forYou = "Для тебя", myWave = "Моя волна", waveHint = "Непрерывный поток музыки под твой вкус", playWave = "Запустить мою волну", nowPlaying = "Сейчас играет", settings = "Настройки", profile = "Профиль", back = "Назад",
     searchLibrary = "Поиск в медиатеке", searchOnline = "Поиск открытой музыки", homeTitle = "Музыка, которая подходит тебе.",
     heroTitle = "Твоя музыка — твоя орбита.", heroBody = "Добавь свою коллекцию. Caolis наведёт в ней порядок и будет учитывать твои предпочтения.",
     noAccount = "БЕЗ АККАУНТА", addMusic = "Добавить музыку", emptyLibrary = "Медиатека пока пуста",
@@ -940,7 +1026,7 @@ private fun copy(language: String) = if (language == "ru") Copy(
     profileNameField = "Имя профиля", showProfileQr = "Показать QR профиля", profileQrHelp = "Сканируй этот код на другом устройстве Caolis, чтобы перенести музыкальные предпочтения.", profileSaved = "Профиль сохранён на устройстве.",
 ) else Copy(
     tagline = "PERSONAL AUDIO", greeting = "YOUR LISTENING SPACE", home = "Home", library = "Library", online = "Online",
-    forYou = "For you", settings = "Settings", profile = "Profile", back = "Back", searchLibrary = "Search your library",
+    forYou = "For you", myWave = "My Wave", waveHint = "A continuous mix shaped by your listening", playWave = "Play My Wave", nowPlaying = "Now playing", settings = "Settings", profile = "Profile", back = "Back", searchLibrary = "Search your library",
     searchOnline = "Search open music", homeTitle = "Music that feels like yours.", heroTitle = "Make room for music that moves you.",
     heroBody = "Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.",
     noAccount = "NO ACCOUNT REQUIRED", addMusic = "Add your music", emptyLibrary = "Your library is empty",

@@ -40,6 +40,7 @@ type AppService struct {
 	onlineTracks map[string]domain.Track
 	onlineOrder  []string
 	onlineCancel context.CancelFunc
+	waveActive   bool
 }
 
 func NewAppService(settings *preferences.Store, catalog *library.Catalog, queue *player.Queue, history *listening.Store, artworkCache string) *AppService {
@@ -312,6 +313,13 @@ func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
 	if len(tracks) == 0 {
 		return domain.Track{}, player.ErrEmptyQueue
 	}
+	s.mu.Lock()
+	wasWave := s.waveActive
+	s.waveActive = false
+	s.mu.Unlock()
+	if wasWave {
+		s.player.SetOptions(false, s.player.Snapshot().Shuffle)
+	}
 	if err := s.player.Replace(tracks, id); err != nil {
 		return domain.Track{}, err
 	}
@@ -319,6 +327,42 @@ func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
 	_ = s.history.RecordPlay(track, time.Now())
 	track.PlayCount = s.history.Stats(track.ID).PlayCount
 	if _, ok := s.catalog.Update(id, func(current *domain.Track) { current.PlayCount = track.PlayCount }); !ok {
+		s.updateOnlineTrack(track)
+	}
+	s.publish("player:track", track)
+	s.publish("player:state", s.player.Snapshot())
+	return track, nil
+}
+
+// PlayWave starts a queue in recommendation order and keeps it cycling.
+func (s *AppService) PlayWave(trackIDs []string) (domain.Track, error) {
+	tracks := make([]domain.Track, 0, len(trackIDs))
+	seen := make(map[string]struct{}, len(trackIDs))
+	for _, id := range trackIDs {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		track, ok := s.getTrack(id)
+		if !ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		tracks = append(tracks, track)
+	}
+	if len(tracks) == 0 {
+		return domain.Track{}, player.ErrEmptyQueue
+	}
+	if err := s.player.Replace(tracks, tracks[0].ID); err != nil {
+		return domain.Track{}, err
+	}
+	s.mu.Lock()
+	s.waveActive = true
+	s.mu.Unlock()
+	s.player.SetOptions(true, false)
+	track := tracks[0]
+	_ = s.history.RecordPlay(track, time.Now())
+	track.PlayCount = s.history.Stats(track.ID).PlayCount
+	if _, ok := s.catalog.Update(track.ID, func(current *domain.Track) { current.PlayCount = track.PlayCount }); !ok {
 		s.updateOnlineTrack(track)
 	}
 	s.publish("player:track", track)
