@@ -1,0 +1,119 @@
+package com.caolis.android.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("caolis", Context.MODE_PRIVATE)
+
+    var language: String
+        get() = prefs.getString(KEY_LANGUAGE, "en") ?: "en"
+        set(value) { prefs.edit().putString(KEY_LANGUAGE, if (value == "ru") "ru" else "en").apply() }
+
+    var folderUri: String?
+        get() = prefs.getString(KEY_FOLDER_URI, null)
+        set(value) { prefs.edit().putString(KEY_FOLDER_URI, value).apply() }
+
+    var volume: Float
+        get() = prefs.getFloat(KEY_VOLUME, 0.75f)
+        set(value) { prefs.edit().putFloat(KEY_VOLUME, value.coerceIn(0f, 1f)).apply() }
+
+    var audioOutputKey: String
+        get() = prefs.getString(KEY_AUDIO_OUTPUT, "").orEmpty()
+        set(value) { prefs.edit().putString(KEY_AUDIO_OUTPUT, value).apply() }
+
+    var onboardingComplete: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
+        set(value) { prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETE, value).apply() }
+
+    var profileName: String
+        get() = prefs.getString(KEY_PROFILE_NAME, "").orEmpty()
+        set(value) { prefs.edit().putString(KEY_PROFILE_NAME, value.trim().take(48)).apply() }
+
+    fun preferredArtists(): Set<String> = readSet(KEY_PREFERRED_ARTISTS)
+    fun preferredGenres(): Set<String> = readSet(KEY_PREFERRED_GENRES)
+    fun artistPlays(): Map<String, Int> = readCounts(KEY_ARTIST_PLAYS)
+    fun genrePlays(): Map<String, Int> = readCounts(KEY_GENRE_PLAYS)
+    fun languagePlays(): Map<String, Int> = readCounts(KEY_LANGUAGE_PLAYS)
+
+    fun importProfile(profile: ProfileTransfer) {
+        val editor = prefs.edit()
+            .putString(KEY_PROFILE_NAME, profile.profileName)
+            .putString(KEY_PREFERRED_ARTISTS, JSONArray(profile.preferredArtists).toString())
+            .putString(KEY_PREFERRED_GENRES, JSONArray(profile.preferredGenres).toString())
+            .putString(KEY_ARTIST_PLAYS, JSONObject(profile.artistPlays).toString())
+            .putString(KEY_GENRE_PLAYS, JSONObject(profile.genrePlays).toString())
+            .putString(KEY_LANGUAGE_PLAYS, JSONObject(profile.languagePlays).toString())
+        if (profile.audioFeatures.size == AudioFeatureAnalyzer.FEATURE_COUNT) {
+            editor.putString(KEY_AUDIO_PROFILE, profile.audioFeatures.joinToString(",") { it.toString() })
+        }
+        editor.apply()
+    }
+
+    fun likedIds(): Set<String> = prefs.getStringSet(KEY_LIKED, emptySet())?.toSet() ?: emptySet()
+
+    fun setLiked(id: String, liked: Boolean) {
+        val next = likedIds().toMutableSet()
+        if (liked) next.add(id) else next.remove(id)
+        prefs.edit().putStringSet(KEY_LIKED, next).apply()
+    }
+
+    fun playCounts(): Map<String, Int> {
+        return prefs.all.filterKeys { it.startsWith(KEY_PLAY_PREFIX) }
+            .mapKeys { it.key.removePrefix(KEY_PLAY_PREFIX) }
+            .mapValues { (it.value as? Int) ?: 0 }
+    }
+
+    fun addPlay(id: String) {
+        val key = KEY_PLAY_PREFIX + id
+        prefs.edit().putInt(key, (prefs.getInt(key, 0) + 1)).apply()
+    }
+
+    private fun readSet(key: String): Set<String> = runCatching {
+        val array = JSONArray(prefs.getString(key, "[]").orEmpty())
+        buildSet { for (index in 0 until array.length()) array.optString(index).takeIf(String::isNotBlank)?.let(::add) }
+    }.getOrDefault(emptySet())
+
+    private fun readCounts(key: String): Map<String, Int> = runCatching {
+        val json = JSONObject(prefs.getString(key, "{}").orEmpty())
+        buildMap { val keys = json.keys(); while (keys.hasNext()) { val item = keys.next(); val count = json.optInt(item).coerceIn(0, 1_000_000); if (count > 0) put(item, count) } }
+    }.getOrDefault(emptyMap())
+
+    fun audioProfile(): List<Float> {
+        val values = prefs.getString(KEY_AUDIO_PROFILE, "").orEmpty().split(',').mapNotNull(String::toFloatOrNull)
+        return values.takeIf { it.size == AudioFeatureAnalyzer.FEATURE_COUNT } ?: emptyList()
+    }
+
+    fun recordAudioFeatures(features: List<Float>) {
+        if (features.size != AudioFeatureAnalyzer.FEATURE_COUNT) return
+        val previous = audioProfile()
+        val count = prefs.getInt(KEY_PROFILE_SAMPLES, 0).coerceAtMost(100)
+        val next = if (previous.size != features.size || count == 0) features else {
+            val weight = 1f / (count + 1)
+            previous.indices.map { index -> previous[index] * (1f - weight) + features[index] * weight }
+        }
+        prefs.edit()
+            .putString(KEY_AUDIO_PROFILE, next.joinToString(",") { it.toString() })
+            .putInt(KEY_PROFILE_SAMPLES, (count + 1).coerceAtMost(100))
+            .apply()
+    }
+
+    companion object {
+        private const val KEY_LANGUAGE = "language"
+        private const val KEY_FOLDER_URI = "folderUri"
+        private const val KEY_VOLUME = "volume"
+        private const val KEY_AUDIO_OUTPUT = "audioOutputKey"
+        private const val KEY_ONBOARDING_COMPLETE = "onboardingComplete"
+        private const val KEY_PROFILE_NAME = "profileName"
+        private const val KEY_PREFERRED_ARTISTS = "preferredArtists"
+        private const val KEY_PREFERRED_GENRES = "preferredGenres"
+        private const val KEY_ARTIST_PLAYS = "profileArtistPlays"
+        private const val KEY_GENRE_PLAYS = "profileGenrePlays"
+        private const val KEY_LANGUAGE_PLAYS = "profileLanguagePlays"
+        private const val KEY_LIKED = "likedIds"
+        private const val KEY_PLAY_PREFIX = "plays:"
+        private const val KEY_AUDIO_PROFILE = "audioFeatureProfile"
+        private const val KEY_PROFILE_SAMPLES = "audioFeatureSamples"
+    }
+}

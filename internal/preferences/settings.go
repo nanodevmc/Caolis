@@ -18,6 +18,7 @@ type Settings struct {
 	QuickActions        []string `json:"quickActions"`
 	Theme               string   `json:"theme"`
 	Language            string   `json:"language"`
+	ProfileName         string   `json:"profileName"`
 	HideToTrayOnClose   bool     `json:"hideToTrayOnClose"`
 	KeepRecommendations bool     `json:"keepRecommendationsInTray"`
 	Autoplay            bool     `json:"autoplay"`
@@ -31,6 +32,7 @@ func Default() Settings {
 		QuickActions:        []string{"like", "queue", "open-app", "settings"},
 		Theme:               "dark-lime",
 		Language:            "en",
+		ProfileName:         "",
 		HideToTrayOnClose:   true,
 		KeepRecommendations: true,
 		Autoplay:            true,

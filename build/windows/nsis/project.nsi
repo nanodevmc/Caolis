@@ -19,6 +19,9 @@ RequestExecutionLevel user
 !include "MUI2.nsh"
 !define MUI_ICON "..\icon.ico"
 !define MUI_UNICON "..\icon.ico"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_BITMAP "caolis-installer-header.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "caolis-installer-sidebar.bmp"
 !define MUI_ABORTWARNING
 !define MUI_LANGDLL_ALLLANGUAGES
 !define MUI_LANGDLL_REGISTRY_ROOT "HKCU"

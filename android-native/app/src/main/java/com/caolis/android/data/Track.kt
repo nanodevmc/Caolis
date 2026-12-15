@@ -1,0 +1,22 @@
+package com.caolis.android.data
+
+import android.net.Uri
+
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val genre: String = "",
+    val language: String = "",
+    val durationSeconds: Int = 0,
+    val source: String = "Local library",
+    val mediaUri: String,
+    val artworkUri: Uri? = null,
+    val pageUri: Uri? = null,
+    val licenseUri: Uri? = null,
+    val liked: Boolean = false,
+    val playCount: Int = 0,
+    val skipCount: Int = 0,
+    val audioFeatures: List<Float> = emptyList(),
+)

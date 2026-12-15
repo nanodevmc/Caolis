@@ -16,6 +16,7 @@ import (
 	"github.com/nanodevmc/caolis/internal/online"
 	"github.com/nanodevmc/caolis/internal/player"
 	"github.com/nanodevmc/caolis/internal/preferences"
+	"github.com/nanodevmc/caolis/internal/profile"
 	"github.com/nanodevmc/caolis/internal/recommend"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -63,6 +64,43 @@ func (s *AppService) attachTray(tray *application.SystemTray) {
 }
 
 func (s *AppService) GetSettings() preferences.Settings { return s.settings.Snapshot() }
+
+func (s *AppService) ExportProfileBundle() (string, error) {
+	settings := s.settings.Snapshot()
+	liked := make(map[string]bool, len(settings.LikedTrackIDs))
+	for _, id := range settings.LikedTrackIDs {
+		liked[id] = true
+	}
+	preferredArtists := make([]string, 0)
+	preferredGenres := make([]string, 0)
+	for _, track := range s.allTracks() {
+		if liked[track.ID] {
+			preferredArtists = append(preferredArtists, track.Artist)
+			preferredGenres = append(preferredGenres, track.Genre)
+		}
+	}
+	signals := s.history.Signals(time.Now())
+	return (profile.Bundle{
+		ProfileName:      settings.ProfileName,
+		PreferredArtists: preferredArtists,
+		PreferredGenres:  preferredGenres,
+		ArtistPlays:      signals.ArtistPlays,
+		GenrePlays:       signals.GenrePlays,
+		LanguagePlays:    signals.LanguagePlays,
+	}).Marshal()
+}
+
+func (s *AppService) UpdateProfileName(name string) error {
+	name = strings.TrimSpace(name)
+	if len(name) > 48 {
+		return errors.New("profile name must be 48 characters or fewer")
+	}
+	if err := s.settings.Update(func(settings *preferences.Settings) { settings.ProfileName = name }); err != nil {
+		return err
+	}
+	s.publish("settings:updated", s.settings.Snapshot())
+	return nil
+}
 
 func (s *AppService) GetLibrary() []domain.Track { return s.catalog.All() }
 
