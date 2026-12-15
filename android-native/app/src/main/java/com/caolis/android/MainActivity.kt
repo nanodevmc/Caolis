@@ -106,6 +106,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -970,9 +971,12 @@ private fun profilePayload(name: String, tracks: List<Track>, store: SettingsSto
 
 @Composable
 private fun CaolisMark(modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(12.dp), color = Lime) {
-        Box(contentAlignment = Alignment.Center) { Text("C", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Black) }
-    }
+    Image(
+        painter = painterResource(R.drawable.ic_launcher),
+        contentDescription = "Caolis",
+        modifier = modifier,
+        contentScale = ContentScale.Fit,
+    )
 }
 
 @Composable
