@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,7 +74,7 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 	if len(terms) == 0 {
 		return []domain.Track{}, nil
 	}
-	query := "mediatype:audio AND format:MP3 AND licenseurl:*creativecommons.org* AND (" + strings.Join(terms, " AND ") + ")"
+	query := buildArchiveQuery(terms)
 	endpoint, err := url.Parse(p.baseURL + "/advancedsearch.php")
 	if err != nil {
 		return nil, err
@@ -81,7 +82,7 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 	values := endpoint.Query()
 	values.Set("q", query)
 	values.Set("fl[]", "identifier,title,creator,licenseurl,language,subject")
-	values.Set("rows", "20")
+	values.Set("rows", "50")
 	values.Set("page", "1")
 	values.Set("output", "json")
 	endpoint.RawQuery = values.Encode()
@@ -124,13 +125,58 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	tracks := make([]domain.Track, 0, len(items))
+	type rankedTrack struct {
+		track domain.Track
+		score int
+	}
+	tracks := make([]rankedTrack, 0, len(items))
 	for i, ok := range valid {
 		if ok {
-			tracks = append(tracks, resolved[i])
+			score := trackRelevance(resolved[i], terms)
+			if score > 0 {
+				tracks = append(tracks, rankedTrack{track: resolved[i], score: score})
+			}
 		}
 	}
-	return tracks, nil
+	sort.SliceStable(tracks, func(i, j int) bool { return tracks[i].score > tracks[j].score })
+	result := make([]domain.Track, len(tracks))
+	for i := range tracks {
+		result[i] = tracks[i].track
+	}
+	return result, nil
+}
+
+func buildArchiveQuery(terms []string) string {
+	clauses := make([]string, 0, len(terms))
+	for _, term := range terms {
+		quoted := strings.TrimPrefix(strings.TrimSuffix(term, `"`), `text:"`)
+		clause := `(title:"` + quoted + `" OR creator:"` + quoted + `" OR subject:"` + quoted + `" OR text:"` + quoted + `")`
+		clauses = append(clauses, clause)
+	}
+	return "mediatype:audio AND format:MP3 AND licenseurl:*creativecommons.org* AND " + strings.Join(clauses, " AND ")
+}
+
+func trackRelevance(track domain.Track, terms []string) int {
+	title := strings.ToLower(track.Title)
+	creator := strings.ToLower(track.Artist)
+	genre := strings.ToLower(track.Genre)
+	score := 0
+	for _, term := range terms {
+		needle := strings.ToLower(strings.Trim(term, `text:"`))
+		switch {
+		case title == needle:
+			score += 8
+		case strings.Contains(title, needle):
+			score += 6
+		case creator == needle:
+			score += 7
+		case strings.Contains(creator, needle):
+			score += 5
+		case strings.Contains(genre, needle):
+			score += 2
+		}
+	}
+	return score
 }
 
 func (p *Provider) loadTrack(ctx context.Context, item searchItem) (domain.Track, bool) {

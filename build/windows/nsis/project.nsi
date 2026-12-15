@@ -39,6 +39,11 @@ RequestExecutionLevel user
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Russian"
 
+LangString MUI_TEXT_WELCOME_INFO_TEXT ${LANG_ENGLISH} "Install Caolis, your personal music player. Your library and listening preferences stay on this device.$\r$\n$\r$\nClick Next to choose where Caolis should be installed."
+LangString MUI_TEXT_WELCOME_INFO_TEXT ${LANG_RUSSIAN} "Установите Caolis — персональный музыкальный плеер. Медиатека и предпочтения останутся на этом устройстве.$\r$\n$\r$\nНажмите «Далее», чтобы выбрать папку установки."
+LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_ENGLISH} "Caolis has been installed. Start listening to your music whenever you are ready."
+LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_RUSSIAN} "Caolis установлен. Запустите приложение, когда будете готовы слушать музыку."
+
 Name "${INFO_PRODUCTNAME}"
 OutFile "..\..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe"
 InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
@@ -61,6 +66,7 @@ Section "Install"
   !insertmacro wails.associateCustomProtocols
   !insertmacro wails.writeUninstaller
 SectionEnd
+
 
 Section "Uninstall"
   !insertmacro wails.setShellContext

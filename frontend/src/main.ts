@@ -26,6 +26,9 @@ let recommendations: Track[] = [];
 let onlineTracks: Track[] = [];
 let onlineSearchSequence = 0;
 let onlineSearchTimer = 0;
+let audioTrackID = "";
+let loadingTrackID = "";
+let audioLoadSequence = 0;
 let onlineSearchLoading = false;
 let currentTrack: Track | null = null;
 let playerState: PlayerState = { queue: [], currentId: "", isPlaying: false, repeat: false, shuffle: false, volume: 0.75 };
@@ -274,13 +277,27 @@ async function selectAudioOutput(deviceId: string) {
 }
 
 async function setCurrent(track: Track, autoplay = true) {
-    const changed = currentTrack?.id !== track.id;
     currentTrack = track;
-    if (!isMini && changed) {
-        audio.src = track.streamUrl || await AppService.MediaURL(track.id);
+    if (!isMini && audioTrackID !== track.id && loadingTrackID !== track.id) {
+        const sequence = ++audioLoadSequence;
+        loadingTrackID = track.id;
+        audioTrackID = "";
+        audio.pause();
+        audio.removeAttribute("src");
         audio.load();
+        try {
+            const source = track.streamUrl || await AppService.MediaURL(track.id);
+            if (sequence !== audioLoadSequence || currentTrack?.id !== track.id) return;
+            audio.src = source;
+            audioTrackID = track.id;
+            audio.load();
+            if (playerState.isPlaying && autoplay) void audio.play().catch(() => showToast(t("clickToPlay")));
+        } catch (error) {
+            if (sequence === audioLoadSequence) console.error("Could not load track", error);
+        } finally {
+            if (sequence === audioLoadSequence) loadingTrackID = "";
+        }
     }
-    if (!isMini && autoplay && playerState.isPlaying) void audio.play().catch(() => showToast(t("clickToPlay")));
     renderPlayer();
     renderView();
 }
@@ -306,11 +323,11 @@ function renderMini() {
         const [glyph, action, label] = miniActions[key] ?? miniActions.like;
         return `<button class="icon-button" data-action="${action}" title="${safe(label)}">${icon(glyph)}</button>`;
     }).join("");
-    app.innerHTML = `<main class="mini-shell"><section class="mini-card">${cover(currentTrack, "mini-cover")}<div class="mini-meta"><h1>${safe(currentTrack?.title ?? t("noTrack"))}</h1><p>${safe(currentTrack?.artist || t("clickToPlay"))}</p></div></section><div class="mini-actions">${actions}<button class="icon-button primary-play" data-action="toggle-play" title="${safe(t("playPause"))}">${icon(playerState.isPlaying ? "pause" : "play_arrow")}</button></div><div class="mini-bottom"><span>${safe(t("nowPlaying"))}</span><span><button data-action="hide-mini" aria-label="${safe(t("hideMini"))}">${icon("close")}</button></span></div></main>`;
+    app.innerHTML = `<main class="mini-shell"><section class="mini-card"><div class="mini-drag-handle">${cover(currentTrack, "mini-cover")}<div class="mini-meta"><h1>${safe(currentTrack?.title ?? t("noTrack"))}</h1><p>${safe(currentTrack?.artist || t("clickToPlay"))}</p></div></div><div class="mini-actions">${actions}<button class="icon-button primary-play" data-action="toggle-play" title="${safe(t("playPause"))}">${icon(playerState.isPlaying ? "pause" : "play_arrow")}</button></div></section><div class="mini-bottom"><span class="mini-drag-handle">${safe(t("nowPlaying"))}</span><span><button data-action="hide-mini" aria-label="${safe(t("hideMini"))}" style="--wails-draggable: no-drag">${icon("close")}</button></span></div></main>`;
 }
 
 async function playTrack(id: string) {
-    try { await setCurrent(await AppService.PlayFromLibrary(id)); }
+    try { await AppService.PlayFromLibrary(id); }
     catch { showToast(genericError("playback")); }
 }
 
@@ -330,7 +347,7 @@ async function handleAction(action: string, target?: HTMLElement) {
     } else if (action === "play-wave") {
         const wave = recommendations.length ? recommendations : tracks;
         if (!wave.length) return;
-        try { playerState.repeat = true; await AppService.SetPlaybackOptions(true, playerState.shuffle); await setCurrent(await AppService.PlayWave(wave.map(track => track.id))); }
+        try { playerState.repeat = true; await AppService.SetPlaybackOptions(true, playerState.shuffle); await AppService.PlayWave(wave.map(track => track.id)); }
         catch { showToast(genericError("playback")); }
     } else if (action === "fullscreen-player") {
         activeView = "full-player"; renderShell();
@@ -343,15 +360,15 @@ async function handleAction(action: string, target?: HTMLElement) {
         const isPlaying = await AppService.TogglePlayback();
         playerState.isPlaying = isPlaying;
         if (!isMini) {
-            if (isPlaying && !audio.src && currentTrack) audio.src = currentTrack.streamUrl || await AppService.MediaURL(currentTrack.id);
-            if (isPlaying) void audio.play().catch(() => showToast(t("clickToPlay")));
+            if (isPlaying && currentTrack && audioTrackID !== currentTrack.id) void setCurrent(currentTrack, true);
+            else if (isPlaying && audioTrackID === currentTrack?.id && audio.paused) void audio.play().catch(() => showToast(t("clickToPlay")));
             else audio.pause();
         }
         renderPlayer();
     } else if (action === "next") {
-        try { await setCurrent(await AppService.NextTrack()); } catch { showToast(genericError("playback")); }
+        try { await AppService.NextTrack(); } catch { showToast(genericError("playback")); }
     } else if (action === "previous") {
-        try { await setCurrent(await AppService.PreviousTrack()); } catch { showToast(genericError("playback")); }
+        try { await AppService.PreviousTrack(); } catch { showToast(genericError("playback")); }
     } else if (action === "shuffle" || action === "repeat") {
         if (action === "shuffle") playerState.shuffle = !playerState.shuffle;
         else playerState.repeat = !playerState.repeat;
@@ -468,7 +485,7 @@ function bindEvents() {
         if (total) total.textContent = duration(audio.duration);
     });
     audio.addEventListener("ended", async () => {
-        try { await setCurrent(await AppService.AutoNextTrack()); } catch { playerState.isPlaying = false; renderPlayer(); }
+        try { await AppService.AutoNextTrack(); } catch { playerState.isPlaying = false; renderPlayer(); }
     });
     navigator.mediaDevices?.addEventListener?.("devicechange", () => { void refreshAudioOutputs(); });
 
@@ -479,7 +496,7 @@ function bindEvents() {
         playerState = event.data as PlayerState;
         if (!isMini) {
             audio.volume = playerState.volume;
-            if (playerState.isPlaying && currentTrack) void audio.play().catch(() => undefined);
+            if (playerState.isPlaying && currentTrack && audioTrackID === currentTrack.id && audio.paused) void audio.play().catch(() => undefined);
             else audio.pause();
         }
         renderPlayer();
@@ -536,6 +553,7 @@ async function start() {
         await refreshAudioOutputs();
         if (isMini) renderMini();
         else renderShell();
+        if (!isMini && currentTrack) void setCurrent(currentTrack, true);
         await refreshRecommendations();
     } catch (error) {
         app.innerHTML = `<section class="empty-state"><div class="empty-icon">${icon("error")}</div><h2>${safe(t("startupError"))}</h2></section>`;

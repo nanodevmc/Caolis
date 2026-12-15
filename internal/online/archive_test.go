@@ -12,19 +12,23 @@ func TestSearchReturnsPlayableCreativeCommonsTracks(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/advancedsearch.php" {
 			query := r.URL.Query().Get("q")
-			for _, required := range []string{"mediatype:audio", "format:MP3", "licenseurl:*creativecommons.org*", "jazz"} {
+			for _, required := range []string{"mediatype:audio", "format:MP3", "licenseurl:*creativecommons.org*", `title:"jazz"`, `creator:"jazz"`} {
 				if !strings.Contains(query, required) {
 					t.Errorf("search query %q does not contain %q", query, required)
 				}
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"response":{"docs":[{"identifier":"open-track","title":"Jazz track","creator":["Artist One","Artist Two"],"licenseurl":"https://creativecommons.org/licenses/by/4.0/"},{"identifier":"bad-license","title":"Unlicensed","licenseurl":"https://example.com/terms"}]}}`))
+			_, _ = w.Write([]byte(`{"response":{"docs":[{"identifier":"open-track","title":"Jazz track","creator":["Artist One","Artist Two"],"licenseurl":"https://creativecommons.org/licenses/by/4.0/"},{"identifier":"irrelevant","title":"An unrelated recording","creator":"Someone Else","licenseurl":"https://creativecommons.org/licenses/by/4.0/"},{"identifier":"bad-license","title":"Unlicensed","licenseurl":"https://example.com/terms"}]}}`))
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/metadata/") {
 			id := strings.TrimPrefix(r.URL.Path, "/metadata/")
 			if id == "bad-license" {
 				_, _ = w.Write([]byte(`{"metadata":{"licenseurl":"https://example.com/terms"},"files":[{"name":"bad.mp3","format":"128Kbps MP3"}]}`))
+				return
+			}
+			if id == "irrelevant" {
+				_, _ = w.Write([]byte(`{"metadata":{"title":"An unrelated recording","creator":"Someone Else","licenseurl":"https://creativecommons.org/licenses/by/4.0/"},"files":[{"name":"unrelated.mp3","format":"128Kbps MP3"}]}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"metadata":{"title":"Jazz track","creator":"Artist One","licenseurl":"https://creativecommons.org/licenses/by/4.0/","language":"eng"},"files":[{"name":"low_64kb.mp3","format":"64Kbps MP3","length":"65.4"},{"name":"high quality.mp3","format":"128Kbps MP3","length":"65.4"}]}`))
