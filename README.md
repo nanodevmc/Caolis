@@ -4,18 +4,18 @@
 
 <h1 align="center">Caolis</h1>
 
-<p align="center"><strong>Your music, in its own orbit.</strong><br>
+<p align="center">Your music, in its own orbit.<br>
 A fast desktop player for your library, your preferences, and the music you choose to discover.</p>
 
 <p align="center">
-  <a href="README.ru.md">Русская версия</a> · <strong>English</strong> · In development
+  <a href="README.ru.md">Русская версия</a> · English · In development
 </p>
 
 <p align="center">
   <img src="docs/media/tracks/all-i-want-for-christmas-is-you-mariah-carey.jpg" width="100%" alt="Original Merry Christmas album cover by Mariah Carey">
 </p>
 
-**Music example:** [All I Want for Christmas Is You by Mariah Carey](https://music.apple.com/us/album/all-i-want-for-christmas-is-you/585972750?i=585972803) is No. 1 on the Billboard Hot 100 for 9–15 December 2026, according to [Official Charts](https://www.officialcharts.com/charts/billboard-hot-100-chart/). This is the original artwork for *Merry Christmas*, the album containing the song. [Open the Caolis SVG player mockup](docs/media/caolis-hero.svg). Image attribution is in [track-cover sources](docs/media/tracks/SOURCES.md).
+Music example: [All I Want for Christmas Is You by Mariah Carey](https://music.apple.com/us/album/all-i-want-for-christmas-is-you/585972750?i=585972803) is No. 1 on the Billboard Hot 100 for 9–15 December 2026, according to [Official Charts](https://www.officialcharts.com/charts/billboard-hot-100-chart/). This is the original artwork for *Merry Christmas*, the album containing the song. [Open the Caolis SVG player mockup](docs/media/caolis-hero.svg). Image attribution is in [track-cover sources](docs/media/tracks/SOURCES.md).
 
 ## The idea
 
@@ -31,11 +31,11 @@ The original Caolis mark is available as [SVG](docs/media/caolis-mark.svg), [PNG
 
 | Area | Direction |
 | :--- | :--- |
-| **Listen** | Local tracks and online sources through separate provider adapters |
-| **Discover** | Search, recommendations, and a queue that stays under your control |
-| **Personalise** | Local preferences, playlists, and listening history that helps recommendations learn your tastes, including music languages, without a required account |
-| **Stay close** | Hide the main window to the system tray and open a compact mini-player with configurable quick actions |
-| **Keep focused** | When the main window is hidden, keep playback and the recommendation work needed for the current session active |
+| Listen | Local tracks and online sources through separate provider adapters |
+| Discover | Search, recommendations, and a queue that stays under your control |
+| Personalise | Local preferences, playlists, and listening history that helps recommendations learn your tastes, including music languages, without a required account |
+| Stay close | Hide the main window to the system tray and open a compact mini-player with configurable quick actions |
+| Keep focused | When the main window is hidden, keep playback and the recommendation work needed for the current session active |
 
 Provider integrations will use documented interfaces and respect each service's playback and content rules. Availability depends on the provider and region.
 
@@ -55,11 +55,11 @@ Caolis is in active development. This map describes the intended product, not a 
 
 ## Technical direction
 
-- **Go** for application services, playback orchestration, persistence, search, and recommendations.
-- **Wails 3** for the native desktop shell, window lifecycle, and system tray integration.
-- **Material 3** principles for the interface, with a custom dark lime palette and locally bundled Google Material Symbols.
-- **Asynchronous work** for network requests, library indexing, metadata lookup, and recommendation updates.
-- **Local-first data** for preferences and personal collections, with no mandatory account.
+- Go for application services, playback orchestration, persistence, search, and recommendations.
+- Wails 3 for the native desktop shell, window lifecycle, and system tray integration.
+- Material 3 principles for the interface, with a custom dark lime palette and locally bundled Google Material Symbols.
+- Asynchronous work for network requests, library indexing, metadata lookup, and recommendation updates.
+- Local-first data for preferences and personal collections, with no mandatory account.
 
 ## Build from source
 
