@@ -1,6 +1,7 @@
 package recommend
 
 import (
+	"math"
 	"sort"
 	"strings"
 
@@ -17,6 +18,7 @@ type Signals struct {
 	TrackSkipCounts    map[string]int
 	RecentlyPlayed     map[string]bool
 	CurrentTrack       string
+	AudioProfile       []float32
 }
 
 type RankedTrack struct {
@@ -29,8 +31,8 @@ type RankedTrack struct {
 func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 	ranked := make([]RankedTrack, 0, len(candidates))
 	for _, track := range candidates {
-		score := boundedCount(track.PlayCount+signals.TrackPlayCounts[track.ID], 2, 14)
-		score -= boundedCount(track.SkipCount+signals.TrackSkipCounts[track.ID], 4, 24)
+		score := boundedCount(max(track.PlayCount, signals.TrackPlayCounts[track.ID]), 2, 14)
+		score -= boundedCount(max(track.SkipCount, signals.TrackSkipCounts[track.ID]), 4, 24)
 		if track.Liked {
 			score += 20
 		}
@@ -46,6 +48,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		if signals.RecentlyPlayed[track.ID] || track.ID == signals.CurrentTrack {
 			score -= 15
 		}
+		score += acousticSimilarity(track.AudioFeatures, signals.AudioProfile)
 		ranked = append(ranked, RankedTrack{Track: track, Score: score})
 	}
 	sort.SliceStable(ranked, func(i, j int) bool {
@@ -55,6 +58,29 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		return ranked[i].Score > ranked[j].Score
 	})
 	return ranked
+}
+
+func acousticSimilarity(features, profile []float32) int {
+	if len(features) != 128 || len(profile) != len(features) {
+		return 0
+	}
+	var dot, left, right float64
+	for i, feature := range features {
+		a, b := float64(feature), float64(profile[i])
+		dot += a * b
+		left += a * a
+		right += b * b
+	}
+	if left == 0 || right == 0 {
+		return 0
+	}
+	similarity := dot / (math.Sqrt(left) * math.Sqrt(right))
+	if similarity < 0 {
+		similarity = 0
+	} else if similarity > 1 {
+		similarity = 1
+	}
+	return int(similarity * 24)
 }
 
 func boundedCount(count, perPlay, limit int) int {

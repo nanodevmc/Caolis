@@ -51,6 +51,8 @@ Desktop.ini
 /android-native/build/
 /android-native/**/build/
 /android-native/artifacts/*.apk
+/android-native/app/libs/caolis-core.aar
+/android-native/app/libs/caolis-core-sources.jar
 /.task/
 /build/linux/appimage/build/
 /build/windows/nsis/MicrosoftEdgeWebview2Setup.exe

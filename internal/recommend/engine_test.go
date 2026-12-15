@@ -38,3 +38,22 @@ func TestRankLearnsPreferredLanguageFromListeningHistory(t *testing.T) {
 		t.Fatalf("expected the frequently played language to rank first: %#v", got)
 	}
 }
+
+func TestRankUsesSharedAcousticProfile(t *testing.T) {
+	profile := make([]float32, 128)
+	similar := make([]float32, 128)
+	different := make([]float32, 128)
+	for i := 20; i < 30; i++ {
+		profile[i], similar[i] = 1, 1
+	}
+	for i := 90; i < 100; i++ {
+		different[i] = 1
+	}
+	got := Rank([]domain.Track{
+		{ID: "different", Title: "A", AudioFeatures: different},
+		{ID: "similar", Title: "B", AudioFeatures: similar},
+	}, Signals{AudioProfile: profile})
+	if got[0].Track.ID != "similar" {
+		t.Fatalf("expected acoustic similarity to lead ranking: %+v", got)
+	}
+}

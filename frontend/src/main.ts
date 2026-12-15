@@ -193,29 +193,11 @@ function renderSettings() {
 async function showProfileQr() {
     try {
         const bundle = await AppService.ExportProfileBundle();
-        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000).padStart(8, "0");
-        const salt = crypto.getRandomValues(new Uint8Array(16));
-        const wrapNonce = crypto.getRandomValues(new Uint8Array(12));
-        const dataNonce = crypto.getRandomValues(new Uint8Array(12));
-        const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
-        const wrappingKey = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 600_000, hash: "SHA-256" }, material, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
-        const dataKeyBytes = crypto.getRandomValues(new Uint8Array(32));
-        const dataKey = await crypto.subtle.importKey("raw", dataKeyBytes, { name: "AES-GCM" }, false, ["encrypt"]);
-        const compressed = new Uint8Array(await new Response(new Blob([bundle]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
-        const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: dataNonce }, dataKey, compressed));
-        const wrappedKey = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: wrapNonce }, wrappingKey, dataKeyBytes));
-        dataKeyBytes.fill(0);
-        const packed = new Uint8Array(salt.length + wrapNonce.length + dataNonce.length + wrappedKey.length + encrypted.length);
-        packed.set(salt);
-        packed.set(wrapNonce, 16);
-        packed.set(dataNonce, 28);
-        packed.set(wrappedKey, 40);
-        packed.set(encrypted, 88);
-        const payload = `caolis-profile:v2:${toBase64Url(packed)}`;
-        const dataUrl = await toDataURL(payload, { errorCorrectionLevel: "M", margin: 2, width: 360, color: { dark: "#10130d", light: "#f4f8ec" } });
+        const encrypted = await AppService.EncryptProfileBundle(bundle);
+        const dataUrl = await toDataURL(encrypted.payload, { errorCorrectionLevel: "M", margin: 2, width: 360, color: { dark: "#10130d", light: "#f4f8ec" } });
         const modal = document.createElement("div");
         modal.className = "intro-backdrop profile-qr-backdrop";
-        modal.innerHTML = `<section class="intro-card profile-qr-card" role="dialog" aria-modal="true"><div class="intro-step">CAOLIS  ·  PROFILE</div><h2>${safe(t("showProfileQr"))}</h2><p>${safe(t("scanOnPhone"))}</p><img class="profile-qr" src="${dataUrl}" alt="${safe(t("showProfileQr"))}"><p class="pairing-code"><strong>${safe(t("pairCode"))}: ${code}</strong></p><button class="button-primary" data-close-qr>${icon("close")} ${safe(t("close"))}</button></section>`;
+        modal.innerHTML = `<section class="intro-card profile-qr-card" role="dialog" aria-modal="true"><div class="intro-step">CAOLIS  ·  PROFILE</div><h2>${safe(t("showProfileQr"))}</h2><p>${safe(t("scanOnPhone"))}</p><img class="profile-qr" src="${dataUrl}" alt="${safe(t("showProfileQr"))}"><p class="pairing-code"><strong>${safe(t("pairCode"))}: ${safe(encrypted.code)}</strong></p><button class="button-primary" data-close-qr>${icon("close")} ${safe(t("close"))}</button></section>`;
         modal.addEventListener("click", event => {
             if ((event.target as HTMLElement).closest("[data-close-qr]") || event.target === modal) modal.remove();
         });
@@ -240,27 +222,7 @@ async function showLyrics() {
     });
     app.appendChild(modal);
     try {
-        const parameters = new URLSearchParams({ track_name: currentTrack.title, artist_name: currentTrack.artist });
-        if (currentTrack.album) parameters.set("album_name", currentTrack.album);
-        if (currentTrack.durationSeconds > 0) parameters.set("duration", String(currentTrack.durationSeconds));
-        const response = await fetch(`https://lrclib.net/api/get?${parameters}`, { headers: { Accept: "application/json" } });
-        let record: LyricsRecord | null = response.ok ? await response.json() as LyricsRecord : null;
-        if (!response.ok && response.status !== 404) throw new Error(`LRCLIB HTTP ${response.status}`);
-        if (!record) {
-            const search = new URLSearchParams({ q: `${currentTrack.artist} ${currentTrack.title}` });
-            const fallback = await fetch(`https://lrclib.net/api/search?${search}`, { headers: { Accept: "application/json" } });
-            if (!fallback.ok) throw new Error(`LRCLIB search HTTP ${fallback.status}`);
-            const candidates = await fallback.json() as Array<LyricsRecord>;
-            const normalize = (value: string | undefined) => (value ?? "").toLocaleLowerCase().replace(/[^a-z0-9а-яё]/gi, "");
-            const title = normalize(currentTrack.title);
-            const artist = normalize(currentTrack.artist);
-            record = candidates.find(item => {
-                const candidateTitle = normalize(item.trackName);
-                const candidateArtist = normalize(item.artistName);
-                return (candidateTitle === title || candidateTitle.includes(title) || title.includes(candidateTitle)) &&
-                    (!artist || candidateArtist === artist || candidateArtist.includes(artist) || artist.includes(candidateArtist));
-            }) ?? null;
-        }
+        const record = await AppService.GetLyrics(currentTrack.title, currentTrack.artist, currentTrack.album, currentTrack.durationSeconds) as LyricsRecord | null;
         if (!modal.isConnected) return;
         const lyrics = record?.syncedLyrics || record?.plainLyrics || "";
         const body = modal.querySelector<HTMLElement>(".lyrics-content");
@@ -297,15 +259,6 @@ async function showLyrics() {
         if (body) body.textContent = t("lyricsUnavailable");
         void AppService.WriteLog("WARN", `LRCLIB request failed: ${String(error)}`);
     }
-}
-
-function toBase64Url(bytes: Uint8Array): string {
-    let binary = "";
-    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-        const chunk = bytes.subarray(offset, offset + 0x8000);
-        for (let index = 0; index < chunk.length; index++) binary += String.fromCharCode(chunk[index]);
-    }
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function renderOnboarding() {

@@ -1,0 +1,159 @@
+// Package core exposes the shared Caolis business logic to the Android app.
+// Keep this API primitive-only so gomobile can generate a small stable AAR.
+package core
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"math"
+	"time"
+
+	"github.com/nanodevmc/caolis/internal/audiofeatures"
+	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/internal/lyrics"
+	"github.com/nanodevmc/caolis/internal/online"
+	"github.com/nanodevmc/caolis/internal/profile"
+	"github.com/nanodevmc/caolis/internal/recommend"
+)
+
+// SearchArchiveJSON searches Internet Archive via the same adapter used by PC.
+func SearchArchiveJSON(query string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	tracks, err := online.NewProvider().Search(ctx, query)
+	if err != nil {
+		return errorJSON(err)
+	}
+	return jsonString(tracks)
+}
+
+func BuildArchiveQuery(text string) string { return online.BuildQuery(text) }
+
+func LyricsJSON(title, artist, album string, duration int) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	record, err := lyrics.NewProvider().Lookup(ctx, lyrics.Query{Title: title, Artist: artist, Album: album, Duration: duration})
+	if err != nil {
+		return errorJSON(err)
+	}
+	return jsonString(record)
+}
+
+type rankingInput struct {
+	Tracks  []domain.Track `json:"tracks"`
+	Signals struct {
+		PreferredArtists []string       `json:"preferredArtists"`
+		PreferredGenres  []string       `json:"preferredGenres"`
+		ArtistPlayCounts map[string]int `json:"artistPlayCounts"`
+		GenrePlayCounts  map[string]int `json:"genrePlayCounts"`
+		LanguageCounts   map[string]int `json:"languagePlayCounts"`
+		TrackPlayCounts  map[string]int `json:"trackPlayCounts"`
+		TrackSkipCounts  map[string]int `json:"trackSkipCounts"`
+		RecentlyPlayed   []string       `json:"recentlyPlayed"`
+		CurrentTrack     string         `json:"currentTrack"`
+		AudioProfile     []float32      `json:"audioProfile"`
+	} `json:"signals"`
+}
+
+// RankTracksJSON ranks Android candidates with the same local algorithm as PC.
+func RankTracksJSON(inputJSON string) string {
+	var input rankingInput
+	if err := json.Unmarshal([]byte(inputJSON), &input); err != nil {
+		return errorJSON(err)
+	}
+	signals := recommend.Signals{
+		PreferredArtists:   stringSet(input.Signals.PreferredArtists),
+		PreferredGenres:    stringSet(input.Signals.PreferredGenres),
+		ArtistPlayCounts:   input.Signals.ArtistPlayCounts,
+		GenrePlayCounts:    input.Signals.GenrePlayCounts,
+		LanguagePlayCounts: input.Signals.LanguageCounts,
+		TrackPlayCounts:    input.Signals.TrackPlayCounts,
+		TrackSkipCounts:    input.Signals.TrackSkipCounts,
+		RecentlyPlayed:     stringSet(input.Signals.RecentlyPlayed),
+		CurrentTrack:       input.Signals.CurrentTrack,
+		AudioProfile:       input.Signals.AudioProfile,
+	}
+	ranked := recommend.Rank(input.Tracks, signals)
+	tracks := make([]domain.Track, len(ranked))
+	for i := range ranked {
+		tracks[i] = ranked[i].Track
+	}
+	return jsonString(tracks)
+}
+
+// AnalyzePCM takes little-endian float32 mono samples and returns 128
+// little-endian float32 log-frequency features.
+func AnalyzePCM(pcm []byte, sampleRate int) []byte {
+	if len(pcm)%4 != 0 {
+		return nil
+	}
+	samples := make([]float32, len(pcm)/4)
+	for i := range samples {
+		samples[i] = math.Float32frombits(binary.LittleEndian.Uint32(pcm[i*4 : i*4+4]))
+	}
+	features := audiofeatures.Extract(samples, sampleRate)
+	if len(features) != audiofeatures.FeatureCount {
+		return nil
+	}
+	result := make([]byte, len(features)*4)
+	for i, value := range features {
+		binary.LittleEndian.PutUint32(result[i*4:], math.Float32bits(value))
+	}
+	return result
+}
+
+// EncryptProfileJSON normalizes and encrypts the profile using the common
+// AES-GCM/PBKDF2 QR format. The result is JSON with payload and one-time code.
+func EncryptProfileJSON(profileJSON string) string {
+	qr, err := profile.EncryptQR(profileJSON)
+	if err != nil {
+		return errorJSON(err)
+	}
+	return jsonString(qr)
+}
+
+func NormalizeProfileJSON(profileJSON string) string {
+	normalized, err := profile.NormalizeJSON(profileJSON)
+	if err != nil {
+		return errorJSON(err)
+	}
+	return normalized
+}
+
+// DecryptProfileQR validates the one-time code and returns normalized profile
+// JSON. Plaintext v1 QR data is intentionally rejected.
+func DecryptProfileQR(payload, code string) string {
+	plain, err := profile.DecryptQR(payload, code)
+	if err != nil {
+		return errorJSON(err)
+	}
+	return plain
+}
+
+func stringSet(values []string) map[string]bool {
+	result := make(map[string]bool, len(values))
+	for _, value := range values {
+		result[value] = true
+	}
+	return result
+}
+
+func jsonString(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return errorJSON(err)
+	}
+	return string(encoded)
+}
+
+func errorJSON(err error) string {
+	if err == nil {
+		err = errors.New("unknown core error")
+	}
+	encoded, _ := json.Marshal(struct {
+		Error string `json:"error"`
+	}{Error: err.Error()})
+	return string(encoded)
+}

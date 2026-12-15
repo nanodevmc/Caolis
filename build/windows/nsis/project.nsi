@@ -41,8 +41,8 @@ RequestExecutionLevel user
 
 LangString MUI_TEXT_WELCOME_INFO_TEXT ${LANG_ENGLISH} "Install Caolis, your personal music player. Your library and listening preferences stay on this device.$\r$\n$\r$\nClick Next to choose where Caolis should be installed."
 LangString MUI_TEXT_WELCOME_INFO_TEXT ${LANG_RUSSIAN} "Установите Caolis — персональный музыкальный плеер. Медиатека и предпочтения останутся на этом устройстве.$\r$\n$\r$\nНажмите «Далее», чтобы выбрать папку установки."
-LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_ENGLISH} "Caolis has been installed. Start listening to your music whenever you are ready."
-LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_RUSSIAN} "Caolis установлен. Запустите приложение, когда будете готовы слушать музыку."
+LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_ENGLISH} "Caolis has been installed. Shortcuts were added to your Desktop and Start Menu."
+LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_RUSSIAN} "Caolis установлен. Ярлыки созданы на рабочем столе и в меню «Пуск»."
 LangString CaolisRunText ${LANG_ENGLISH} "Launch Caolis"
 LangString CaolisRunText ${LANG_RUSSIAN} "Запустить Caolis"
 
@@ -63,7 +63,9 @@ Section "Install"
   SetOutPath "$INSTDIR"
   !insertmacro wails.files
   CreateDirectory "$SMPROGRAMS\Caolis"
+  CreateDirectory "$DESKTOP"
   CreateShortcut "$SMPROGRAMS\Caolis\Caolis.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}" "" "$INSTDIR\${PRODUCT_EXECUTABLE}" 0
+  CreateShortcut "$DESKTOP\Caolis.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}" "" "$INSTDIR\${PRODUCT_EXECUTABLE}" 0
   !insertmacro wails.associateFiles
   !insertmacro wails.associateCustomProtocols
   !insertmacro wails.writeUninstaller
@@ -74,6 +76,7 @@ Section "Uninstall"
   !insertmacro wails.setShellContext
   RMDir /r "$INSTDIR"
   Delete "$SMPROGRAMS\Caolis\Caolis.lnk"
+  Delete "$DESKTOP\Caolis.lnk"
   RMDir "$SMPROGRAMS\Caolis"
   !insertmacro wails.unassociateFiles
   !insertmacro wails.unassociateCustomProtocols

@@ -150,6 +150,14 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 	return result, nil
 }
 
+func BuildQuery(text string) string {
+	terms := queryTerms(text)
+	if len(terms) == 0 {
+		return ""
+	}
+	return buildArchiveQuery(terms)
+}
+
 func buildArchiveQuery(terms []string) string {
 	clauses := make([]string, 0, len(terms)*4)
 	for _, term := range terms {

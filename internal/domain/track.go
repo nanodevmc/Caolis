@@ -26,4 +26,5 @@ type Track struct {
 	Liked           bool      `json:"liked"`
 	PlayCount       int       `json:"playCount"`
 	SkipCount       int       `json:"skipCount"`
+	AudioFeatures   []float32 `json:"audioFeatures,omitempty"`
 }

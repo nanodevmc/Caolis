@@ -102,6 +102,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
@@ -192,16 +193,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun importProfile(payload: String, code: String = "") {
-        val profile = if (payload.startsWith("caolis-profile:v2:") && code.matches(Regex("\\d{8}"))) ProfileTransferCodec.decode(payload, code) else null
-        if (profile == null) {
-            AppLogger.write(this, "WARN", "profile transfer rejected: invalid code or payload")
-            Toast.makeText(this, if (SettingsStore(this).language == "ru") "QR-код или код доступа неверен" else "QR or access code is invalid", Toast.LENGTH_LONG).show()
-            return
+        lifecycleScope.launch {
+            val profile = withContext(Dispatchers.Default) { ProfileTransferCodec.decode(payload, code) }
+            if (profile == null) {
+                AppLogger.write(this@MainActivity, "WARN", "profile transfer rejected: invalid code or payload")
+                Toast.makeText(this@MainActivity, if (SettingsStore(this@MainActivity).language == "ru") "QR-код или код доступа неверен" else "QR or access code is invalid", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            SettingsStore(this@MainActivity).importProfile(profile)
+            AppLogger.write(this@MainActivity, "INFO", "profile preferences imported")
+            profileImportRevision += 1
+            Toast.makeText(this@MainActivity, if (SettingsStore(this@MainActivity).language == "ru") "Предпочтения перенесены" else "Preferences imported", Toast.LENGTH_SHORT).show()
         }
-        SettingsStore(this).importProfile(profile)
-        AppLogger.write(this, "INFO", "profile preferences imported")
-        profileImportRevision += 1
-        Toast.makeText(this, if (SettingsStore(this).language == "ru") "Предпочтения перенесены" else "Preferences imported", Toast.LENGTH_SHORT).show()
     }
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refreshAudioOutputs()
@@ -1149,9 +1152,20 @@ private fun ProfileScreen(
         }
     }
     if (showQr) {
-        val encryptedQr = remember(profilePayload) { ProfileTransferCodec.encryptPayload(profilePayload) }
-        val bitmap = remember(encryptedQr.payload) {
-            val matrix = MultiFormatWriter().encode(encryptedQr.payload, BarcodeFormat.QR_CODE, 600, 600)
+        val encryptedQr by produceState<ProfileTransferCodec.EncryptedQr?>(null, profilePayload) {
+            value = withContext(Dispatchers.Default) { ProfileTransferCodec.encryptPayload(profilePayload) }
+        }
+        if (encryptedQr == null) {
+            AlertDialog(
+                onDismissRequest = { showQr = false },
+                containerColor = SurfaceTwo,
+                title = { Text(text.showProfileQr) },
+                text = { Text(text.profileQrHelp, color = Muted) },
+                confirmButton = { TextButton(onClick = { showQr = false }) { Text(text.back) } },
+            )
+        } else {
+        val bitmap = remember(encryptedQr!!.payload) {
+            val matrix = MultiFormatWriter().encode(encryptedQr!!.payload, BarcodeFormat.QR_CODE, 600, 600)
             Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888).apply {
                 for (y in 0 until 600) for (x in 0 until 600) setPixel(x, y, if (matrix[x, y]) android.graphics.Color.rgb(16, 19, 13) else android.graphics.Color.rgb(244, 248, 236))
             }
@@ -1160,9 +1174,10 @@ private fun ProfileScreen(
             onDismissRequest = { showQr = false },
             containerColor = SurfaceTwo,
             title = { Text(text.showProfileQr) },
-            text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Image(bitmap.asImageBitmap(), text.showProfileQr, Modifier.size(240.dp)); Text(text.profileQrHelp, color = Muted); Text("${text.accessCode}: ${encryptedQr.code}", fontWeight = FontWeight.Bold, color = Lime) } },
+            text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Image(bitmap.asImageBitmap(), text.showProfileQr, Modifier.size(240.dp)); Text(text.profileQrHelp, color = Muted); Text("${text.accessCode}: ${encryptedQr!!.code}", fontWeight = FontWeight.Bold, color = Lime) } },
             confirmButton = { Button(onClick = { showQr = false }) { Text(text.back) } },
         )
+        }
     }
 }
 

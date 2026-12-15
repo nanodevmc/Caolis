@@ -34,6 +34,8 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/caolis-core.aar"))
+
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
@@ -60,4 +62,5 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
 

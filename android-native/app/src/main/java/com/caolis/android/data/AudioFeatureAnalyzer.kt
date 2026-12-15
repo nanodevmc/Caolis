@@ -6,20 +6,17 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.caolis.core.Core
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 object AudioFeatureAnalyzer {
     const val FEATURE_COUNT = 128
     private const val FFT_SIZE = 2048
-    private const val HOP_SIZE = 1024
     private const val MAX_SECONDS = 32
 
     suspend fun analyze(context: Context, mediaUri: String): List<Float>? = withContext(Dispatchers.IO) {
@@ -135,78 +132,11 @@ object AudioFeatureAnalyzer {
 
     internal fun extractLogBands(samples: FloatArray, sampleRate: Int): FloatArray? {
         if (samples.size < FFT_SIZE || sampleRate <= 0) return null
-        val accumulated = DoubleArray(FEATURE_COUNT)
-        val bandCounts = IntArray(FEATURE_COUNT)
-        val real = DoubleArray(FFT_SIZE)
-        val imaginary = DoubleArray(FFT_SIZE)
-        val nyquist = sampleRate / 2.0
-        val low = 28.0
-        val high = min(18_000.0, nyquist)
-        if (high <= low) return null
-        var frames = 0
-        var start = 0
-        while (start + FFT_SIZE <= samples.size) {
-            for (i in 0 until FFT_SIZE) {
-                val window = 0.5 - 0.5 * cos(2.0 * PI * i / (FFT_SIZE - 1))
-                real[i] = samples[start + i] * window
-                imaginary[i] = 0.0
-            }
-            fft(real, imaginary)
-            for (bin in 1 until FFT_SIZE / 2) {
-                val frequency = bin * sampleRate.toDouble() / FFT_SIZE
-                if (frequency < low || frequency > high) continue
-                val band = (ln(frequency / low) / ln(high / low) * FEATURE_COUNT).toInt().coerceIn(0, FEATURE_COUNT - 1)
-                val power = real[bin] * real[bin] + imaginary[bin] * imaginary[bin]
-                accumulated[band] += power
-                bandCounts[band]++
-            }
-            frames++
-            start += HOP_SIZE
-        }
-        if (frames == 0) return null
-        val logarithmic = DoubleArray(FEATURE_COUNT) { index ->
-            val mean = if (bandCounts[index] == 0) 0.0 else accumulated[index] / bandCounts[index] / frames
-            ln(1.0 + mean)
-        }
-        val peak = logarithmic.maxOrNull()?.takeIf { it > 0.0 } ?: return null
-        return FloatArray(FEATURE_COUNT) { (logarithmic[it] / peak).toFloat().coerceIn(0f, 1f) }
-    }
-
-    private fun fft(real: DoubleArray, imaginary: DoubleArray) {
-        val n = real.size
-        var j = 0
-        for (i in 1 until n) {
-            var bit = n shr 1
-            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
-            j = j xor bit
-            if (i < j) {
-                val realValue = real[i]; real[i] = real[j]; real[j] = realValue
-                val imaginaryValue = imaginary[i]; imaginary[i] = imaginary[j]; imaginary[j] = imaginaryValue
-            }
-        }
-        var length = 2
-        while (length <= n) {
-            val angle = -2.0 * PI / length
-            val rootReal = cos(angle)
-            val rootImaginary = sin(angle)
-            for (offset in 0 until n step length) {
-                var factorReal = 1.0
-                var factorImaginary = 0.0
-                for (index in 0 until length / 2) {
-                    val even = offset + index
-                    val odd = even + length / 2
-                    val oddReal = real[odd] * factorReal - imaginary[odd] * factorImaginary
-                    val oddImaginary = real[odd] * factorImaginary + imaginary[odd] * factorReal
-                    real[odd] = real[even] - oddReal
-                    imaginary[odd] = imaginary[even] - oddImaginary
-                    real[even] += oddReal
-                    imaginary[even] += oddImaginary
-                    val nextReal = factorReal * rootReal - factorImaginary * rootImaginary
-                    factorImaginary = factorReal * rootImaginary + factorImaginary * rootReal
-                    factorReal = nextReal
-                }
-            }
-            length = length shl 1
-        }
+        val pcm = ByteBuffer.allocate(samples.size * Float.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        samples.forEach(pcm::putFloat)
+        val features = Core.analyzePCM(pcm.array(), sampleRate.toLong()) ?: return null
+        if (features.size != FEATURE_COUNT * Float.SIZE_BYTES) return null
+        val decoded = ByteBuffer.wrap(features).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(FEATURE_COUNT) { decoded.float.coerceIn(0f, 1f) }
     }
 }

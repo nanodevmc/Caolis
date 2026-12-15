@@ -57,7 +57,9 @@ My Wave is available in the desktop and native Android clients. It ranks the loc
 
 ## Technical direction
 
-- Go for application services, playback orchestration, persistence, search, and recommendations.
+- One Go core (`internal/`) owns shared search, recommendation ranking, audio feature transforms, lyrics lookup, and profile transfer encryption. The Windows client uses these packages directly; Android calls the same implementation through the generated `mobile/core` AAR.
+- Keep platform adapters in each shell only where the operating system requires them: Android media decoding, storage permissions, playback, and UI remain Kotlin; Windows windows, tray, and native file access remain in the desktop shell.
+- Build the Android bridge with `powershell -ExecutionPolicy Bypass -File android-native/build-core.ps1` before the Gradle build. `android-native/app/libs/caolis-core.aar` is a local build artifact.
 - Wails 3 for the native desktop shell, window lifecycle, and system tray integration.
 - Material 3 principles for the interface, with a custom dark lime palette and locally bundled Google Material Symbols.
 - Asynchronous work for network requests, library indexing, metadata lookup, and recommendation updates.
@@ -65,7 +67,7 @@ My Wave is available in the desktop and native Android clients. It ranks the loc
 
 ## Build from source
 
-The development environment requires Go 1.26 or newer, Node.js, and the Wails 3 CLI. Windows 10/11 also needs the WebView2 Runtime, which is usually already installed.
+The desktop development environment requires Go 1.26 or newer, Node.js, and the Wails 3 CLI. Android additionally requires JDK 17, the Android SDK, and NDK 27.2.12479018. Windows 10/11 also needs the WebView2 Runtime, which is usually already installed.
 
 ```powershell
 go test ./...

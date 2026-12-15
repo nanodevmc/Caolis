@@ -14,6 +14,7 @@ import (
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/library"
 	"github.com/nanodevmc/caolis/internal/listening"
+	"github.com/nanodevmc/caolis/internal/lyrics"
 	"github.com/nanodevmc/caolis/internal/online"
 	"github.com/nanodevmc/caolis/internal/player"
 	"github.com/nanodevmc/caolis/internal/preferences"
@@ -104,6 +105,24 @@ func (s *AppService) ExportProfileBundle() (string, error) {
 		GenrePlays:       signals.GenrePlays,
 		LanguagePlays:    signals.LanguagePlays,
 	}).Marshal()
+}
+
+func (s *AppService) EncryptProfileBundle(bundle string) (profile.EncryptedQR, error) {
+	log.Print("profile transfer bundle encrypted")
+	return profile.EncryptQR(bundle)
+}
+
+func (s *AppService) GetLyrics(title, artist, album string, duration int) (*lyrics.Record, error) {
+	log.Printf("LRCLIB lookup started: title_length=%d artist_length=%d", len([]rune(title)), len([]rune(artist)))
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	result, err := lyrics.NewProvider().Lookup(ctx, lyrics.Query{Title: title, Artist: artist, Album: album, Duration: duration})
+	if err != nil {
+		log.Printf("LRCLIB lookup failed: %v", err)
+		return nil, err
+	}
+	log.Printf("LRCLIB lookup completed: found=%t", result != nil)
+	return result, nil
 }
 
 func (s *AppService) UpdateProfileName(name string) error {

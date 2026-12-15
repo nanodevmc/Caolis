@@ -1,5 +1,9 @@
 package com.caolis.android.data
 
+import com.caolis.core.Core
+import org.json.JSONArray
+import org.json.JSONObject
+
 object RecommendationEngine {
     fun rank(
         tracks: List<Track>,
@@ -12,51 +16,54 @@ object RecommendationEngine {
         recentlyPlayed: Set<String>,
         currentTrackId: String?,
         audioProfile: List<Float> = emptyList(),
-    ): List<Track> = tracks.sortedWith(
-        compareByDescending<Track> { score(it, likedArtists, likedGenres, artistPlays, genrePlays, languagePlays, trackPlays, recentlyPlayed, currentTrackId, audioProfile) }
-            .thenBy { it.title.lowercase() },
-    )
-
-    private fun score(
-        track: Track,
-        likedArtists: Set<String>,
-        likedGenres: Set<String>,
-        artistPlays: Map<String, Int>,
-        genrePlays: Map<String, Int>,
-        languagePlays: Map<String, Int>,
-        trackPlays: Map<String, Int>,
-        recentlyPlayed: Set<String>,
-        currentTrackId: String?,
-        audioProfile: List<Float>,
-    ): Int {
-        val artist = track.artist.lowercase()
-        val genre = track.genre.lowercase()
-        val language = track.language.lowercase()
-        return bounded(maxOf(track.playCount, trackPlays.getOrDefault(track.id, 0)), 2, 14) -
-            bounded(track.skipCount, 4, 24) +
-            (if (track.liked) 20 else 0) +
-            (if (artist in likedArtists) 10 else 0) + bounded(artistPlays.getOrDefault(artist, 0), 2, 18) +
-            (if (genre in likedGenres) 6 else 0) + bounded(genrePlays.getOrDefault(genre, 0), 2, 12) +
-            bounded(languagePlays.getOrDefault(language, 0), 3, 21) -
-            (if (track.id in recentlyPlayed || track.id == currentTrackId) 15 else 0) +
-            acousticSimilarity(track.audioFeatures, audioProfile)
-    }
-
-    private fun acousticSimilarity(features: List<Float>, profile: List<Float>): Int {
-        if (features.size != AudioFeatureAnalyzer.FEATURE_COUNT || profile.size != features.size) return 0
-        var dot = 0.0
-        var left = 0.0
-        var right = 0.0
-        for (index in features.indices) {
-            val a = features[index].toDouble()
-            val b = profile[index].toDouble()
-            dot += a * b
-            left += a * a
-            right += b * b
+    ): List<Track> {
+        if (tracks.isEmpty()) return emptyList()
+        val trackJSON = JSONArray().apply {
+            tracks.forEach { track ->
+                put(
+                    JSONObject()
+                        .put("id", track.id)
+                        .put("title", track.title)
+                        .put("artist", track.artist)
+                        .put("album", track.album)
+                        .put("genre", track.genre)
+                        .put("language", track.language)
+                        .put("durationSeconds", track.durationSeconds)
+                        .put("source", track.source)
+                        .put("liked", track.liked)
+                        .put("playCount", track.playCount)
+                        .put("skipCount", track.skipCount)
+                        .put("audioFeatures", JSONArray(track.audioFeatures)),
+                )
+            }
         }
-        if (left == 0.0 || right == 0.0) return 0
-        return ((dot / kotlin.math.sqrt(left * right)).coerceIn(0.0, 1.0) * 24).toInt()
+        val input = JSONObject()
+            .put("tracks", trackJSON)
+            .put(
+                "signals",
+                JSONObject()
+                    .put("preferredArtists", JSONArray(likedArtists.map(String::lowercase)))
+                    .put("preferredGenres", JSONArray(likedGenres.map(String::lowercase)))
+                    .put("artistPlayCounts", JSONObject(artistPlays.mapKeys { it.key.lowercase() }))
+                    .put("genrePlayCounts", JSONObject(genrePlays.mapKeys { it.key.lowercase() }))
+                    .put("languagePlayCounts", JSONObject(languagePlays.mapKeys { it.key.lowercase() }))
+                    .put("trackPlayCounts", JSONObject(trackPlays))
+                    .put("recentlyPlayed", JSONArray(recentlyPlayed))
+                    .put("currentTrack", currentTrackId)
+                    .put("audioProfile", JSONArray(audioProfile)),
+            )
+        val response = Core.rankTracksJSON(input.toString())
+        if (response.startsWith("{")) {
+            val error = JSONObject(response).optString("error", "Recommendation ranking failed")
+            throw IllegalStateException(error)
+        }
+        val byId = tracks.associateBy(Track::id)
+        val order = JSONArray(response)
+        return buildList(order.length()) {
+            for (index in 0 until order.length()) {
+                val rankedId = order.optJSONObject(index)?.optString("id") ?: continue
+                byId[rankedId]?.let(::add)
+            }
+        }
     }
-
-    private fun bounded(count: Int, perPlay: Int, limit: Int): Int = (count.coerceAtLeast(0) * perPlay).coerceAtMost(limit)
 }
