@@ -24,7 +24,7 @@ html, body, #app { width: 100%; min-width: 320px; height: 100%; margin: 0; }
 body { overflow: hidden; background: var(--bg); color: var(--text); }
 button, input, select { font: inherit; }
 button { color: inherit; }
-.icon { font-family: "Material Symbols Rounded"; font-weight: normal; font-style: normal; font-size: 22px; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-flex; white-space: nowrap; direction: ltr; -webkit-font-feature-settings: "liga"; -webkit-font-smoothing: antialiased; font-feature-settings: "liga"; }
+.icon { font-family: "Material Symbols Rounded Variable"; font-weight: 400; font-style: normal; font-size: 22px; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-flex; white-space: nowrap; direction: ltr; -webkit-font-feature-settings: "liga"; -webkit-font-smoothing: antialiased; font-feature-settings: "liga"; }
 .app-shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); height: 100%; padding: 14px 14px 110px; gap: 12px; }
 .sidebar { display: flex; flex-direction: column; min-height: 0; padding: 20px 14px 12px; border: 1px solid #ffffff08; border-radius: var(--radius-xl); background: #151910; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 4px 10px 24px; }
