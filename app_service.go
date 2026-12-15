@@ -566,39 +566,32 @@ func (s *AppService) startScan(root string) {
 }
 
 func (s *AppService) cacheArtwork(track *domain.Track) {
-	if s.artCache == "" {
+	if s.artCache == "" || len(track.Artwork) == 0 {
 		return
 	}
-	if len(track.Artwork) > 0 {
-		extension := map[string]string{
-			"image/jpeg": ".jpg",
-			"image/png":  ".png",
-			"image/webp": ".webp",
-			"image/gif":  ".gif",
-		}[strings.ToLower(track.ArtworkType)]
-		if extension != "" {
-			if err := os.MkdirAll(s.artCache, 0o700); err == nil {
-				path := filepath.Join(s.artCache, track.ID+extension)
-				temp := path + ".tmp"
-				if err := os.WriteFile(temp, track.Artwork, 0o600); err == nil {
-					if err := os.Rename(temp, path); err == nil {
-						track.ArtworkPath = path
-					}
+	extension := map[string]string{
+		"image/jpeg": ".jpg",
+		"image/png":  ".png",
+		"image/webp": ".webp",
+		"image/gif":  ".gif",
+	}[strings.ToLower(track.ArtworkType)]
+	if extension == "" {
+		return
+	}
+	path := filepath.Join(s.artCache, track.ID+extension)
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(track.Artwork)) {
+		if err := os.MkdirAll(s.artCache, 0o700); err == nil {
+			temp := path + ".tmp"
+			if err := os.WriteFile(temp, track.Artwork, 0o600); err == nil {
+				if err := os.Rename(temp, path); err == nil {
+					track.ArtworkPath = path
 				}
 			}
 		}
-		track.Artwork = nil
+	} else {
+		track.ArtworkPath = path
 	}
-	if track.ArtworkPath == "" {
-		for _, extension := range []string{".jpg", ".png", ".webp", ".gif"} {
-			path := filepath.Join(s.artCache, track.ID+extension)
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-				track.ArtworkPath = path
-				track.ArtworkType = map[string]string{".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}[extension]
-				break
-			}
-		}
-	}
+	track.Artwork = nil
 	if track.ArtworkPath != "" {
 		track.ArtworkURL = "/art/" + track.ID
 	}

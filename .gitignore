@@ -44,6 +44,8 @@ Desktop.ini
 *.bak
 *.orig
 /frontend/bindings/
+/wails_windows_*.syso
+/android-native/local.properties
 /.task/
 /build/linux/appimage/build/
 /build/windows/nsis/MicrosoftEdgeWebview2Setup.exe

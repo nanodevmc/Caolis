@@ -14,8 +14,8 @@ type Settings = Omit<BackendSettings, "musicFolders" | "likedTrackIds" | "quickA
 type PlayerState = Omit<BackendPlayerState, "queue"> & { queue: Track[] };
 
 const messages = {
-en: {home:"Home",library:"Library",liked:"Liked songs",recommendations:"For you",online:"Online",settings:"Settings",personalAudio:"PERSONAL AUDIO",collection:"Your collection",playlists:"All tracks",addFolder:"Add music folder",localFirst:"Your music, your space",localText:"No account needed. Your library and preferences stay on this device.",description:"Caolis — your personal music player.",greeting:"YOUR LISTENING SPACE",homeTitle:"Music that feels like yours.",homeText:"Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.",addFirst:"Add your music",recent:"Recently added",recentHint:"Your local collection, ready to play",recs:"Picked for you",recsHint:"Suggestions shaped by your listening",allTracks:"All music",browse:"Choose a folder",noMatches:"No matches",noMatchesText:"Try another title or artist.",noLikes:"Nothing liked yet",noLikesText:"Tap the heart on any track to keep it close.",emptyLibrary:"Your library is empty",emptyLibraryText:"Add a music folder to scan local tracks. You can keep using the app while the scan runs.",search:"Search your library",searchOnline:"Search open music",onlineTitle:"Open music",onlineHint:"Full tracks shared under Creative Commons licences. Search terms are sent to Internet Archive. No account or key needed.",onlineEmpty:"Search a track, artist, or style.",onlineLoading:"Searching Internet Archive…",onlineNoResults:"No open tracks found. Try another search.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"View licence",onlineError:"Online search is unavailable",language:"Language",english:"English",russian:"Russian",appearance:"Appearance",theme:"Colour theme",darkLime:"Dark lime",playback:"Playback",hideTray:"Hide to tray when closing",keepRecs:"Keep recommendation signals active while hidden",quickActions:"Mini-player actions",folders:"Music folders",foldersText:"Only local folders you choose are scanned.",addAnother:"Add folder",remove:"Remove",settingsText:"Personal preferences are stored locally on this device.",like:"Like",queue:"Queue",nowPlaying:"NOW PLAYING",noTrack:"Choose a track",unknownArtist:"Unknown artist",hideMini:"Hide mini-player",openApp:"Open Caolis",openQuickAction:"Open app",searchEmpty:"Nothing here yet",folderAdded:"Folder added. Scanning in the background.",folderRemoved:"Folder removed from your library.",scanError:"Could not scan this folder.",clickToPlay:"Double-click or press play to listen.",close:"Close",noAccount:"No account required",shuffle:"Shuffle",previous:"Previous track",next:"Next track",playPause:"Play or pause",repeat:"Repeat",miniPlayer:"Mini-player",seek:"Seek",volume:"Volume",startupError:"Caolis could not start"},
-ru: {home:"Главная",library:"Медиатека",liked:"Избранное",recommendations:"Для вас",online:"Онлайн",settings:"Настройки",personalAudio:"ЛИЧНАЯ МУЗЫКА",collection:"Твоя коллекция",playlists:"Все треки",addFolder:"Добавить папку",localFirst:"Твоя музыка — твоё пространство",localText:"Без аккаунта. Медиатека и настройки остаются на этом устройстве.",description:"Caolis — персональный музыкальный плеер.",greeting:"ТВОЁ МУЗЫКАЛЬНОЕ ПРОСТРАНСТВО",homeTitle:"Музыка, которая подходит тебе.",homeText:"Добавь свою коллекцию. Caolis наведёт в ней порядок и будет учитывать твои предпочтения.",addFirst:"Добавить музыку",recent:"Недавно добавлено",recentHint:"Твоя локальная коллекция уже готова к прослушиванию",recs:"Подобрано для тебя",recsHint:"Рекомендации на основе твоих прослушиваний",allTracks:"Вся музыка",browse:"Выбрать папку",noMatches:"Ничего не найдено",noMatchesText:"Попробуй другое название или имя исполнителя.",noLikes:"Пока нет избранного",noLikesText:"Нажми на сердечко у трека, чтобы сохранить его.",emptyLibrary:"Медиатека пока пуста",emptyLibraryText:"Добавь музыкальную папку для поиска локальных треков. Пока идёт сканирование, приложением можно пользоваться.",search:"Поиск по медиатеке",searchOnline:"Поиск открытой музыки",onlineTitle:"Открытая музыка",onlineHint:"Полные треки с лицензией Creative Commons. Поисковый запрос отправляется в Internet Archive. Аккаунт и ключ не нужны.",onlineEmpty:"Ищи трек, исполнителя или жанр.",onlineLoading:"Поиск в Internet Archive…",onlineNoResults:"Открытые треки не найдены. Попробуй другой запрос.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"Лицензия",onlineError:"Онлайн-поиск недоступен",language:"Язык",english:"English",russian:"Русский",appearance:"Оформление",theme:"Цветовая тема",darkLime:"Тёмный лайм",playback:"Воспроизведение",hideTray:"Сворачивать в трей при закрытии",keepRecs:"Собирать сигналы для рекомендаций в фоне",quickActions:"Кнопки мини-плеера",folders:"Музыкальные папки",foldersText:"Сканируются только выбранные локальные папки.",addAnother:"Добавить папку",remove:"Убрать",settingsText:"Личные настройки хранятся на этом устройстве.",like:"Нравится",queue:"Очередь",nowPlaying:"СЕЙЧАС ИГРАЕТ",noTrack:"Выбери трек",unknownArtist:"Неизвестный исполнитель",hideMini:"Скрыть мини-плеер",openApp:"Открыть Caolis",openQuickAction:"Открыть приложение",searchEmpty:"Здесь пока пусто",folderAdded:"Папка добавлена. Сканирование идёт в фоне.",folderRemoved:"Папка удалена из медиатеки.",scanError:"Не удалось просканировать папку.",clickToPlay:"Дважды нажми на трек или кнопку воспроизведения.",close:"Закрыть",noAccount:"Аккаунт не нужен",shuffle:"Перемешать",previous:"Предыдущий трек",next:"Следующий трек",playPause:"Воспроизведение",repeat:"Повтор",miniPlayer:"Мини-плеер",seek:"Позиция трека",volume:"Громкость",startupError:"Не удалось запустить Caolis"}
+en: {home:"Home",library:"Library",liked:"Liked songs",recommendations:"For you",online:"Online",settings:"Settings",personalAudio:"PERSONAL AUDIO",collection:"Your collection",playlists:"All tracks",addFolder:"Add music folder",localFirst:"Your music, your space",localText:"No account needed. Your library and preferences stay on this device.",description:"Caolis — your personal music player.",greeting:"YOUR LISTENING SPACE",homeTitle:"Music that feels like yours.",homeText:"Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.",addFirst:"Add your music",recent:"Recently added",recentHint:"Your local collection, ready to play",recs:"Picked for you",recsHint:"Suggestions shaped by your listening",allTracks:"All music",browse:"Choose a folder",noMatches:"No matches",noMatchesText:"Try another title or artist.",noLikes:"Nothing liked yet",noLikesText:"Tap the heart on any track to keep it close.",emptyLibrary:"Your library is empty",emptyLibraryText:"Add a music folder to scan local tracks. You can keep using the app while the scan runs.",search:"Search your library",searchOnline:"Search open music",onlineTitle:"Open music",onlineHint:"Full tracks shared under Creative Commons licences. Search terms are sent to Internet Archive. No account or key needed.",onlineEmpty:"Search a track, artist, or style.",onlineLoading:"Searching Internet Archive…",onlineNoResults:"No open tracks found. Try another search.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"View licence",onlineError:"Online search is unavailable",language:"Language",english:"English",russian:"Russian",appearance:"Appearance",appearanceText:"Choose how Caolis looks and which language it uses.",playbackText:"Control what keeps running when the main window is hidden.",quickActionsText:"Choose which controls appear in the compact player.",theme:"Colour theme",darkLime:"Dark lime",playback:"Playback",hideTray:"Hide to tray when closing",keepRecs:"Keep recommendation signals active while hidden",quickActions:"Mini-player actions",folders:"Music folders",foldersText:"Only local folders you choose are scanned.",addAnother:"Add folder",remove:"Remove",settingsText:"Personal preferences are stored locally on this device.",like:"Like",queue:"Queue",nowPlaying:"NOW PLAYING",noTrack:"Choose a track",unknownArtist:"Unknown artist",hideMini:"Hide mini-player",openApp:"Open Caolis",openQuickAction:"Open app",searchEmpty:"Nothing here yet",folderAdded:"Folder added. Scanning in the background.",folderRemoved:"Folder removed from your library.",scanError:"Could not scan this folder.",clickToPlay:"Double-click or press play to listen.",close:"Close",noAccount:"No account required",shuffle:"Shuffle",previous:"Previous track",next:"Next track",playPause:"Play or pause",repeat:"Repeat",miniPlayer:"Mini-player",seek:"Seek",volume:"Volume",startupError:"Caolis could not start"},
+ru: {home:"Главная",library:"Медиатека",liked:"Избранное",recommendations:"Для вас",online:"Онлайн",settings:"Настройки",personalAudio:"ЛИЧНАЯ МУЗЫКА",collection:"Твоя коллекция",playlists:"Все треки",addFolder:"Добавить папку",localFirst:"Твоя музыка — твоё пространство",localText:"Без аккаунта. Медиатека и настройки остаются на этом устройстве.",description:"Caolis — персональный музыкальный плеер.",greeting:"ТВОЁ МУЗЫКАЛЬНОЕ ПРОСТРАНСТВО",homeTitle:"Музыка, которая подходит тебе.",homeText:"Добавь свою коллекцию. Caolis наведёт в ней порядок и будет учитывать твои предпочтения.",addFirst:"Добавить музыку",recent:"Недавно добавлено",recentHint:"Твоя локальная коллекция уже готова к прослушиванию",recs:"Подобрано для тебя",recsHint:"Рекомендации на основе твоих прослушиваний",allTracks:"Вся музыка",browse:"Выбрать папку",noMatches:"Ничего не найдено",noMatchesText:"Попробуй другое название или имя исполнителя.",noLikes:"Пока нет избранного",noLikesText:"Нажми на сердечко у трека, чтобы сохранить его.",emptyLibrary:"Медиатека пока пуста",emptyLibraryText:"Добавь музыкальную папку для поиска локальных треков. Пока идёт сканирование, приложением можно пользоваться.",search:"Поиск по медиатеке",searchOnline:"Поиск открытой музыки",onlineTitle:"Открытая музыка",onlineHint:"Полные треки с лицензией Creative Commons. Поисковый запрос отправляется в Internet Archive. Аккаунт и ключ не нужны.",onlineEmpty:"Ищи трек, исполнителя или жанр.",onlineLoading:"Поиск в Internet Archive…",onlineNoResults:"Открытые треки не найдены. Попробуй другой запрос.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"Лицензия",onlineError:"Онлайн-поиск недоступен",language:"Язык",english:"English",russian:"Русский",appearance:"Оформление",appearanceText:"Выберите язык и оформление Caolis.",playbackText:"Настройте работу приложения, когда главное окно скрыто.",quickActionsText:"Выберите кнопки для компактного плеера.",theme:"Цветовая тема",darkLime:"Тёмный лайм",playback:"Воспроизведение",hideTray:"Сворачивать в трей при закрытии",keepRecs:"Собирать сигналы для рекомендаций в фоне",quickActions:"Кнопки мини-плеера",folders:"Музыкальные папки",foldersText:"Сканируются только выбранные локальные папки.",addAnother:"Добавить папку",remove:"Убрать",settingsText:"Личные настройки хранятся на этом устройстве.",like:"Нравится",queue:"Очередь",nowPlaying:"СЕЙЧАС ИГРАЕТ",noTrack:"Выбери трек",unknownArtist:"Неизвестный исполнитель",hideMini:"Скрыть мини-плеер",openApp:"Открыть Caolis",openQuickAction:"Открыть приложение",searchEmpty:"Здесь пока пусто",folderAdded:"Папка добавлена. Сканирование идёт в фоне.",folderRemoved:"Папка удалена из медиатеки.",scanError:"Не удалось просканировать папку.",clickToPlay:"Дважды нажми на трек или кнопку воспроизведения.",close:"Закрыть",noAccount:"Аккаунт не нужен",shuffle:"Перемешать",previous:"Предыдущий трек",next:"Следующий трек",playPause:"Воспроизведение",repeat:"Повтор",miniPlayer:"Мини-плеер",seek:"Позиция трека",volume:"Громкость",startupError:"Не удалось запустить Caolis"}
 } as const;
 const app = document.querySelector<HTMLDivElement>("#app")!;
 const isMini = new URLSearchParams(location.search).has("mini");
@@ -30,6 +30,8 @@ let currentTrack: Track | null = null;
 let playerState: PlayerState = { queue: [], currentId: "", isPlaying: false, repeat: false, shuffle: false, volume: 0.75 };
 let activeView = "home";
 let query = "";
+let visibleLimit = 120;
+let trackSearchIndex = new Map<string, string>();
 const audio = new Audio();
 audio.preload = "metadata";
 
@@ -45,7 +47,21 @@ const safe = (value: string | undefined) => (value ?? "").replace(/[&<>"']/g, ch
 const icon = (name: string, extra = "") => `<span class="icon ${extra}" aria-hidden="true">${name}</span>`;
 const duration = (seconds: number) => seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` : "—:—";
 const cover = (track?: Track | null, className = "cover") => `<div class="${className}">${track?.artworkUrl ? `<img src="${safe(track.artworkUrl)}" alt="">` : icon("graphic_eq")}</div>`;
-const visibleTracks = () => tracks.filter(track => `${track.title} ${track.artist} ${track.album}`.toLowerCase().includes(query.toLowerCase()));
+const visibleTracks = () => {
+    const needle = query.trim().toLocaleLowerCase();
+    if (!needle) return tracks;
+    return tracks.filter(track => (trackSearchIndex.get(track.id) ?? "").includes(needle));
+};
+
+function rebuildTrackSearchIndex(list: Track[]) {
+    trackSearchIndex = new Map(list.map(track => [track.id, `${track.title} ${track.artist} ${track.album}`.toLocaleLowerCase()]));
+}
+
+function renderMore(remaining: number) {
+    if (remaining <= 0) return "";
+    const label = settings.language === "ru" ? "Показать ещё" : "Show more";
+    return `<button class="load-more" data-action="load-more">${icon("expand_more")} ${safe(label)} · ${remaining}</button>`;
+}
 
 function renderShell() {
     const navigation = [
@@ -104,8 +120,8 @@ function renderView() {
     const matches = visibleTracks();
     if (activeView === "home") {
         content.innerHTML = `<p class="greeting">${safe(t("greeting"))}</p><h1 class="page-title">${safe(t("homeTitle"))}</h1>
-          <section class="hero"><div class="hero-copy"><span class="eyebrow">${icon("graphic_eq")}${safe(t("noAccount"))}</span><h2>${safe(t("homeTitle"))}</h2><p>${safe(t("homeText"))}</p><button class="button-primary" data-action="add-folder">${icon("add")} ${safe(t("addFirst"))}</button></div></section>
-          ${tracks.length ? `<div class="section-head"><div><h2>${safe(t("recent"))}</h2><p>${safe(t("recentHint"))}</p></div><button class="text-action" data-view="library">${safe(t("allTracks"))}</button></div>${renderGrid(matches.slice(0, 8))}<div class="section-head"><div><h2>${safe(t("recs"))}</h2><p>${safe(t("recsHint"))}</p></div></div>${renderGrid(recommendations.slice(0, 6))}` : renderEmpty(t("emptyLibrary"), t("emptyLibraryText"), "library_music", "add-folder")}`;
+          <section class="hero"><div class="hero-copy"><span class="eyebrow">${icon("graphic_eq")}${safe(t("noAccount"))}</span><h2>${settings.language === "ru" ? "Твоя музыка — твоя орбита." : "Make room for music that moves you."}</h2><p>${safe(t("homeText"))}</p><button class="button-primary" data-action="add-folder">${icon("add")} ${safe(t("addFirst"))}</button></div></section>
+          ${tracks.length ? `<div class="section-head"><div><h2>${safe(t("recent"))}</h2><p>${safe(t("recentHint"))}</p></div><button class="text-action" data-view="library">${safe(t("allTracks"))}</button></div>${renderGrid(matches.slice(0, 8))}<div class="section-head"><div><h2>${safe(t("recs"))}</h2><p>${safe(t("recsHint"))}</p></div></div>${renderGrid(recommendations.slice(0, 6))}` : renderEmpty(t("emptyLibrary"), t("emptyLibraryText"), "library_music", undefined, "home-empty")}`;
         return;
     }
     if (activeView === "liked") {
@@ -129,23 +145,25 @@ function renderView() {
 }
 
 function renderGrid(list: Track[]) {
-    return `<div class="track-grid">${list.map(track => `<article class="track-card" data-play="${safe(track.id)}" title="${safe(t("clickToPlay"))}">${cover(track)}<div class="track-title">${safe(track.title)}</div><p class="track-artist">${safe(track.artist || t("unknownArtist"))}</p>${track.source === "Internet Archive" && track.pageUrl ? `<div class="track-attribution"><a class="track-source" href="${safe(track.pageUrl)}" target="_blank" rel="noreferrer">${safe(t("onlineSource"))}${icon("open_in_new")}</a>${track.licenseUrl ? `<a class="license-source" href="${safe(track.licenseUrl)}" target="_blank" rel="noreferrer">${safe(t("trackLicense"))}</a>` : ""}</div>` : ""}<button class="cover-play" data-play="${safe(track.id)}" aria-label="${safe(t("playPause"))}: ${safe(track.title)}">${icon("play_arrow")}</button></article>`).join("")}</div>`;
+    const shown = list.slice(0, visibleLimit);
+    return `<div class="track-grid">${shown.map(track => `<article class="track-card" data-play="${safe(track.id)}" title="${safe(t("clickToPlay"))}">${cover(track)}<div class="track-title">${safe(track.title)}</div><p class="track-artist">${safe(track.artist || t("unknownArtist"))}</p>${track.source === "Internet Archive" && track.pageUrl ? `<div class="track-attribution"><a class="track-source" href="${safe(track.pageUrl)}" target="_blank" rel="noreferrer">${safe(t("onlineSource"))}${icon("open_in_new")}</a>${track.licenseUrl ? `<a class="license-source" href="${safe(track.licenseUrl)}" target="_blank" rel="noreferrer">${safe(t("trackLicense"))}</a>` : ""}</div>` : ""}<button class="cover-play" data-play="${safe(track.id)}" aria-label="${safe(t("playPause"))}: ${safe(track.title)}">${icon("play_arrow")}</button></article>`).join("")}</div>${renderMore(list.length - shown.length)}`;
 }
 
 function renderList(list: Track[]) {
-    return `<div class="track-list">${list.map(track => `<div class="track-row ${playerState.currentId === track.id ? "playing" : ""}" data-play="${safe(track.id)}"><div class="row-cover">${track.artworkUrl ? `<img src="${safe(track.artworkUrl)}" alt="">` : icon("music_note")}</div><div class="row-title">${safe(track.title)}</div><div class="row-album">${safe(track.artist || t("unknownArtist"))}</div><span class="row-duration">${duration(track.durationSeconds)}</span><button class="like-button ${track.liked ? "liked" : ""}" data-like="${safe(track.id)}" aria-label="${safe(t("like"))}">${icon(track.liked ? "favorite" : "favorite_border")}</button></div>`).join("")}</div>`;
+    const shown = list.slice(0, visibleLimit);
+    return `<div class="track-list">${shown.map(track => `<div class="track-row ${playerState.currentId === track.id ? "playing" : ""}" data-play="${safe(track.id)}"><div class="row-cover">${track.artworkUrl ? `<img src="${safe(track.artworkUrl)}" alt="">` : icon("music_note")}</div><div class="row-title">${safe(track.title)}</div><div class="row-album">${safe(track.artist || t("unknownArtist"))}</div><span class="row-duration">${duration(track.durationSeconds)}</span><button class="like-button ${track.liked ? "liked" : ""}" data-like="${safe(track.id)}" aria-label="${safe(t("like"))}">${icon(track.liked ? "favorite" : "favorite_border")}</button></div>`).join("")}</div>${renderMore(list.length - shown.length)}`;
 }
 
-function renderEmpty(title: string, description: string, glyph: string, action?: string) {
-    return `<section class="empty-state"><div class="empty-icon">${icon(glyph)}</div><h2>${safe(title)}</h2><p>${safe(description)}</p>${action ? `<button class="button-primary" data-action="${action}">${icon("add")} ${safe(t("browse"))}</button>` : ""}</section>`;
+function renderEmpty(title: string, description: string, glyph: string, action?: string, className = "") {
+    return `<section class="empty-state ${className}"><div class="empty-icon">${icon(glyph)}</div><h2>${safe(title)}</h2><p>${safe(description)}</p>${action ? `<button class="button-primary" data-action="${action}">${icon("add")} ${safe(t("browse"))}</button>` : ""}</section>`;
 }
 
 function renderSettings() {
     return `<p class="greeting">${safe(t("localFirst"))}</p><h1 class="page-title">${safe(t("settings"))}</h1><div class="settings-grid">
-      <section class="settings-card"><h3>${safe(t("appearance"))}</h3><p>${safe(t("settingsText"))}</p><div class="setting-row"><label>${safe(t("language"))}</label><select id="language"><option value="en" ${settings.language === "en" ? "selected" : ""}>${safe(t("english"))}</option><option value="ru" ${settings.language === "ru" ? "selected" : ""}>${safe(t("russian"))}</option></select></div><div class="setting-row"><label>${safe(t("theme"))}</label><span>${safe(t("darkLime"))}</span></div></section>
-      <section class="settings-card"><h3>${safe(t("playback"))}</h3><p>${safe(t("settingsText"))}</p><div class="setting-row"><label>${safe(t("hideTray"))}</label><input class="switch" type="checkbox" data-pref="hideToTrayOnClose" ${settings.hideToTrayOnClose ? "checked" : ""}></div><div class="setting-row"><label>${safe(t("keepRecs"))}</label><input class="switch" type="checkbox" data-pref="keepRecommendationsInTray" ${settings.keepRecommendationsInTray ? "checked" : ""}></div></section>
+      <section class="settings-card"><h3>${safe(t("appearance"))}</h3><p>${safe(t("appearanceText"))}</p><div class="setting-row"><label>${safe(t("language"))}</label><select id="language"><option value="en" ${settings.language === "en" ? "selected" : ""}>${safe(t("english"))}</option><option value="ru" ${settings.language === "ru" ? "selected" : ""}>${safe(t("russian"))}</option></select></div><div class="setting-row"><label>${safe(t("theme"))}</label><span>${safe(t("darkLime"))}</span></div></section>
+      <section class="settings-card"><h3>${safe(t("playback"))}</h3><p>${safe(t("playbackText"))}</p><div class="setting-row"><label>${safe(t("hideTray"))}</label><input class="switch" type="checkbox" data-pref="hideToTrayOnClose" ${settings.hideToTrayOnClose ? "checked" : ""}></div><div class="setting-row"><label>${safe(t("keepRecs"))}</label><input class="switch" type="checkbox" data-pref="keepRecommendationsInTray" ${settings.keepRecommendationsInTray ? "checked" : ""}></div></section>
       <section class="settings-card"><h3>${safe(t("folders"))}</h3><p>${safe(t("foldersText"))}</p><div class="folder-list">${settings.musicFolders.length ? settings.musicFolders.map(folder => `<div class="folder-chip">${icon("folder_open")}<span title="${safe(folder)}">${safe(folder)}</span><button data-remove-folder="${safe(folder)}" aria-label="${safe(t("remove"))}">${icon("close")}</button></div>`).join("") : `<div class="folder-chip">${icon("folder_off")}<span>${safe(t("emptyLibrary"))}</span></div>`}</div><button class="button-secondary" data-action="add-folder">${icon("add")} ${safe(t("addAnother"))}</button></section>
-      <section class="settings-card"><h3>${safe(t("quickActions"))}</h3><p>${safe(t("settingsText"))}</p>${[["like", "favorite"],["queue", "queue_music"],["open-app", "open_in_new"],["settings", "settings"],["previous", "skip_previous"],["next", "skip_next"],["shuffle", "shuffle"]].map(([key, glyph]) => `<div class="setting-row"><label>${icon(glyph)} ${safe(t((key === "open-app" ? "openQuickAction" : key) as keyof typeof messages.en))}</label><input class="switch" type="checkbox" data-quick="${key}" ${settings.quickActions.includes(key) ? "checked" : ""}></div>`).join("")}</section>
+      <section class="settings-card"><h3>${safe(t("quickActions"))}</h3><p>${safe(t("quickActionsText"))}</p>${[["like", "favorite"],["queue", "queue_music"],["open-app", "open_in_new"],["settings", "settings"],["previous", "skip_previous"],["next", "skip_next"],["shuffle", "shuffle"]].map(([key, glyph]) => `<div class="setting-row"><label>${icon(glyph)} ${safe(t((key === "open-app" ? "openQuickAction" : key) as keyof typeof messages.en))}</label><input class="switch" type="checkbox" data-quick="${key}" ${settings.quickActions.includes(key) ? "checked" : ""}></div>`).join("")}</section>
     </div>`;
 }
 
@@ -199,7 +217,10 @@ async function playTrack(id: string) {
 }
 
 async function handleAction(action: string, target?: HTMLElement) {
-    if (action === "add-folder") {
+    if (action === "load-more") {
+        visibleLimit += 120;
+        renderView();
+    } else if (action === "add-folder") {
         try { const folder = await AppService.SelectMusicFolder(settings.language); if (folder) showToast(t("folderAdded")); }
         catch { showToast(genericError("folder")); }
     } else if (action === "toggle-play") {
@@ -303,6 +324,7 @@ function bindEvents() {
         const target = event.target as HTMLInputElement;
         if (target.id === "search") {
             query = target.value;
+            visibleLimit = 120;
             if (activeView === "online") {
                 window.clearTimeout(onlineSearchTimer);
                 onlineSearchTimer = window.setTimeout(() => { void searchOnline(query); }, 300);
@@ -327,7 +349,7 @@ function bindEvents() {
         try { await setCurrent(await AppService.AutoNextTrack()); } catch { playerState.isPlaying = false; renderPlayer(); }
     });
 
-    Events.On("library:updated", event => { tracks = event.data as Track[]; void refreshRecommendations(); renderView(); });
+    Events.On("library:updated", event => { tracks = event.data as Track[]; rebuildTrackSearchIndex(tracks); visibleLimit = 120; void refreshRecommendations(); renderView(); });
     Events.On("library:error", () => showToast(t("scanError")));
     Events.On("player:track", event => { void setCurrent(event.data as Track); });
     Events.On("player:state", event => {
@@ -364,7 +386,6 @@ async function searchOnline(term: string) {
         if (sequence !== onlineSearchSequence) return;
         onlineSearchLoading = false;
         onlineTracks = found ?? [];
-        void refreshRecommendations();
         renderView();
     } catch (error) {
         if (sequence === onlineSearchSequence) {
@@ -383,6 +404,7 @@ async function start() {
         document.title = "Caolis";
         document.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute("content", t("description"));
         tracks = (await AppService.GetLibrary()) ?? [];
+        rebuildTrackSearchIndex(tracks);
         const savedPlayerState = await AppService.GetPlayerState();
         playerState = { ...savedPlayerState, queue: savedPlayerState.queue ?? [] };
         audio.volume = playerState.volume;

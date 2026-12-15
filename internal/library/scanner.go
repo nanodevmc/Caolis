@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/nanodevmc/caolis/internal/domain"
 )
@@ -74,11 +76,48 @@ func Scan(ctx context.Context, root string) ([]domain.Track, error) {
 			AddedAt: fileInfo.ModTime(),
 			Path:    path,
 		}
-		tracks = append(tracks, readMetadata(track))
+		tracks = append(tracks, track)
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 8 {
+		workers = 8
+	}
+	if workers > len(tracks) {
+		workers = len(tracks)
+	}
+	if workers > 0 {
+		jobs := make(chan int)
+		var group sync.WaitGroup
+		group.Add(workers)
+		for worker := 0; worker < workers; worker++ {
+			go func() {
+				defer group.Done()
+				for index := range jobs {
+					if ctx.Err() == nil {
+						tracks[index] = readMetadata(tracks[index])
+					}
+				}
+			}()
+		}
+		for index := range tracks {
+			if ctx.Err() != nil {
+				break
+			}
+			jobs <- index
+		}
+		close(jobs)
+		group.Wait()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 
 	sort.Slice(tracks, func(i, j int) bool {
