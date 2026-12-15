@@ -13,7 +13,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
 class OpenAudioRepository {
-    suspend fun search(text: String): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun search(text: String, likedIds: Set<String> = emptySet()): List<Track> = withContext(Dispatchers.IO) {
         val query = ArchiveQuery.build(text) ?: return@withContext emptyList()
         val searchURL = Uri.parse("https://archive.org/advancedsearch.php")
             .buildUpon()
@@ -32,7 +32,7 @@ class OpenAudioRepository {
                 if (identifier.isBlank()) return@mapNotNull null
                 executor.submit<Track?> { loadTrack(identifier, item) }
             }
-            tasks.mapNotNull(Future<Track?>::get)
+            tasks.mapNotNull(Future<Track?>::get).map { track -> track.copy(liked = track.id in likedIds) }
         } finally {
             executor.shutdownNow()
         }

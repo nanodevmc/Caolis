@@ -7,7 +7,7 @@ object ArchiveQuery {
             .filter(String::isNotBlank)
             .take(8)
         if (terms.isEmpty()) return null
-        val luceneTerms = terms.joinToString(" AND ") { term -> "text:\"${term.replace("\"", "") }\"" }
-        return "mediatype:audio AND format:MP3 AND licenseurl:*creativecommons.org* AND ($luceneTerms)"
+        val luceneTerms = terms.joinToString(" OR ") { term -> "text:\"${term.replace("\"", "") }\"" }
+        return "mediatype:audio AND licenseurl:*creativecommons.org* AND ($luceneTerms)"
     }
 }

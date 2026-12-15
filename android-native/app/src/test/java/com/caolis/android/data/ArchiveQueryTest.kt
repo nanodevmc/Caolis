@@ -11,7 +11,7 @@ class ArchiveQueryTest {
 
     @Test fun queryAddsOpenAudioAndCreativeCommonsFilters() {
         assertEquals(
-            "mediatype:audio AND format:MP3 AND licenseurl:*creativecommons.org* AND (text:\"jazz\" AND text:\"trio\")",
+            "mediatype:audio AND licenseurl:*creativecommons.org* AND (text:\"jazz\" OR text:\"trio\")",
             ArchiveQuery.build("jazz trio"),
         )
     }

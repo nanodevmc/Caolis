@@ -15,11 +15,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -95,6 +90,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -138,7 +134,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
-import kotlin.math.sin
+import com.caolis.android.playback.PlaybackWaveform
 
 private val Lime = Color(0xFFC9F276)
 private val DeepLime = Color(0xFF8FBD3F)
@@ -152,6 +148,9 @@ private data class AudioOutput(val id: Int, val key: String, val label: String)
 class MainActivity : ComponentActivity() {
     private var mediaController by mutableStateOf<MediaController?>(null)
     private var playing by mutableStateOf(false)
+    private var playbackPositionMs by mutableLongStateOf(0L)
+    private var playbackDurationMs by mutableLongStateOf(0L)
+    private var waveformLevels by mutableStateOf(List(PlaybackWaveform.BAR_COUNT) { 0f })
     private var nowPlaying by mutableStateOf<Track?>(null)
     private var analyzedFeatures by mutableStateOf<Pair<String, List<Float>>?>(null)
     private val analyzingTrackIds = mutableSetOf<String>()
@@ -172,16 +171,35 @@ class MainActivity : ComponentActivity() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refreshAudioOutputs()
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refreshAudioOutputs()
     }
+    private val playbackUiHandler = Handler(Looper.getMainLooper())
+    private val playbackUiTicker = object : Runnable {
+        override fun run() {
+            val controller = mediaController
+            if (controller != null) {
+                val position = controller.currentPosition.coerceAtLeast(0L)
+                val duration = controller.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET }?.coerceAtLeast(0L) ?: 0L
+                if (position != playbackPositionMs) playbackPositionMs = position
+                if (duration != playbackDurationMs) playbackDurationMs = duration
+                if (controller.isPlaying) {
+                    val levels = PlaybackWaveform.snapshot().toList()
+                    if (levels != waveformLevels) waveformLevels = levels
+                }
+            }
+            playbackUiHandler.postDelayed(this, if (controller?.isPlaying == true) 100L else 1_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { CaolisTheme { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::setVolume, ::selectAudioOutput, ::scanProfileQr, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, nowPlaying, playing) } }
+        setContent { CaolisTheme { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::setVolume, ::seekTo, ::selectAudioOutput, ::scanProfileQr, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, nowPlaying, playing, playbackPositionMs, playbackDurationMs, waveformLevels) } }
     }
 
     override fun onStart() {
         super.onStart()
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
         refreshAudioOutputs()
+        playbackUiHandler.removeCallbacks(playbackUiTicker)
+        playbackUiHandler.post(playbackUiTicker)
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener({
@@ -190,6 +208,7 @@ class MainActivity : ComponentActivity() {
                     controller.addListener(object : Player.Listener {
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
                             playing = isPlaying
+                            if (!isPlaying) waveformLevels = List(PlaybackWaveform.BAR_COUNT) { 0f }
                         }
 
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -203,6 +222,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        playbackUiHandler.removeCallbacks(playbackUiTicker)
         audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         mediaController?.release()
         mediaController = null
@@ -255,6 +275,13 @@ class MainActivity : ComponentActivity() {
 
     private fun setVolume(value: Float) {
         mediaController?.volume = value.coerceIn(0f, 1f)
+    }
+
+    private fun seekTo(positionMs: Long) {
+        val duration = mediaController?.duration?.takeIf { it != androidx.media3.common.C.TIME_UNSET } ?: return
+        val target = positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
+        mediaController?.seekTo(target)
+        playbackPositionMs = target
     }
 
     private fun refreshAudioOutputs() {
@@ -317,6 +344,7 @@ private fun CaolisApp(
     onPreviousTrack: () -> Unit,
     onTogglePlayback: () -> Unit,
     onSetVolume: (Float) -> Unit,
+    onSeekTo: (Long) -> Unit,
     onSelectAudioOutput: (String) -> Unit,
     onScanProfileQr: () -> Unit,
     audioOutputs: List<AudioOutput>,
@@ -325,6 +353,9 @@ private fun CaolisApp(
     profileImportRevision: Int,
     nowPlaying: Track?,
     isPlaying: Boolean,
+    playbackPositionMs: Long,
+    playbackDurationMs: Long,
+    waveformLevels: List<Float>,
 ) {
     val context = LocalContext.current
     val store = remember { SettingsStore(context) }
@@ -337,6 +368,8 @@ private fun CaolisApp(
     var query by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf(false) }
+    var searchRevision by remember { mutableIntStateOf(0) }
     var selectedFolder by remember { mutableStateOf(store.folderUri?.let(Uri::parse)) }
     var volume by remember { mutableFloatStateOf(store.volume) }
     var onboardingStep by remember { mutableIntStateOf(0) }
@@ -371,15 +404,19 @@ private fun CaolisApp(
         scanning = false
     }
 
-    LaunchedEffect(page, query) {
+    LaunchedEffect(page, query, searchRevision) {
         if (page != Page.ONLINE || query.trim().length < 2) {
             online = emptyList()
             searching = false
+            searchError = false
             return@LaunchedEffect
         }
-        delay(300)
         searching = true
-        online = withContext(Dispatchers.IO) { runCatching { onlineRepository.search(query) }.getOrDefault(emptyList()) }
+        searchError = false
+        delay(300)
+        val result = withContext(Dispatchers.IO) { runCatching { onlineRepository.search(query, store.likedIds()) } }
+        online = result.getOrDefault(emptyList())
+        searchError = result.isFailure
         searching = false
     }
 
@@ -439,11 +476,7 @@ private fun CaolisApp(
         },
         bottomBar = {
             Column {
-                if (nowPlaying != null && page != Page.FULL_PLAYER) PlayerDock(nowPlaying, isPlaying, onPreviousTrack, onTogglePlayback, onNextTrack, volume, onOpen = { page = Page.FULL_PLAYER }) {
-                    volume = it
-                    store.volume = it
-                    onSetVolume(it)
-                }
+                if (nowPlaying != null && page != Page.FULL_PLAYER) PlayerDock(nowPlaying, isPlaying, playbackPositionMs, playbackDurationMs, onSeekTo, onPreviousTrack, onTogglePlayback, onNextTrack, onOpen = { page = Page.FULL_PLAYER })
                 if (page !in listOf(Page.SETTINGS, Page.PROFILE, Page.FULL_PLAYER)) {
                     NavigationBar(containerColor = SurfaceOne) {
                         listOf(
@@ -482,9 +515,9 @@ private fun CaolisApp(
                 store.setLiked(track.id, next)
                 library = library.map { if (it.id == track.id) it.copy(liked = next) else it }
             }, searching = false)
-            Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, onPlayTrack = { onPlay(it, visibleLocal, false) }, onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) }, onOpenPlayer = { page = Page.FULL_PLAYER })
-            Page.FULL_PLAYER -> FullPlayerScreen(padding, nowPlaying, isPlaying, text, onBack = { page = Page.MY_WAVE }, onPrevious = onPreviousTrack, onToggle = onTogglePlayback, onNext = onNextTrack)
-            Page.ONLINE -> TrackScreen(padding, text, text.online, online, if (query.length < 2) text.searchOpenAudio else text.noOnlineResults, text.searchOnline, onPickFolder = {}, showFolderAction = false, onPlay = { onPlay(it, online, false) }, onLike = {}, searching = searching)
+            Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, waveformLevels, onPlayTrack = { onPlay(it, visibleLocal, false) }, onLikeTrack = { track -> toggleLike(track, store, onLibrary = { t, liked -> library = library.map { if (it.id == t.id) it.copy(liked = liked) else it } }, onOnline = { t, liked -> online = online.map { if (it.id == t.id) it.copy(liked = liked) else it } }) }, onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) }, onOpenPlayer = { page = Page.FULL_PLAYER })
+            Page.FULL_PLAYER -> FullPlayerScreen(padding, nowPlaying, isPlaying, playbackPositionMs, playbackDurationMs, waveformLevels, volume, text, onBack = { page = Page.MY_WAVE }, onSeek = onSeekTo, onVolume = { volume = it; store.volume = it; onSetVolume(it) }, onPrevious = onPreviousTrack, onToggle = onTogglePlayback, onNext = onNextTrack)
+            Page.ONLINE -> TrackScreen(padding, text, text.online, online, if (searchError) text.searchFailed else if (query.length < 2) text.searchOpenAudio else text.noOnlineResults, text.searchOnline, onPickFolder = {}, showFolderAction = false, onPlay = { onPlay(it, online, false) }, onLike = { track -> toggleLike(track, store, onLibrary = { t, liked -> library = library.map { if (it.id == t.id) it.copy(liked = liked) else it } }, onOnline = { t, liked -> online = online.map { if (it.id == t.id) it.copy(liked = liked) else it } }) }, searching = searching, onRetry = { searchRevision++ })
             Page.SETTINGS -> SettingsScreen(padding, language, text, scanning, selectedFolder != null, audioOutputs, selectedAudioOutput, onSelectAudioOutput, onLanguage = { language = it; store.language = it }, onPickFolder = { folderPicker.launch(selectedFolder) })
             Page.PROFILE -> ProfileScreen(
                 padding = padding,
@@ -525,15 +558,27 @@ private fun mergeCounts(first: Map<String, Int>, second: Map<String, Int>): Map<
 
 private fun Int?.orZero() = this ?: 0
 
+private fun toggleLike(
+    track: Track,
+    store: SettingsStore,
+    onLibrary: (Track, Boolean) -> Unit,
+    onOnline: (Track, Boolean) -> Unit,
+) {
+    val liked = !track.liked
+    store.setLiked(track.id, liked)
+    onLibrary(track, liked)
+    onOnline(track, liked)
+}
+
 @Composable
-private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy, onPlayTrack: (Track) -> Unit, onStartWave: () -> Unit, onOpenPlayer: () -> Unit) {
+private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy, waveformLevels: List<Float>, onPlayTrack: (Track) -> Unit, onLikeTrack: (Track) -> Unit, onStartWave: () -> Unit, onOpenPlayer: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceTwo), shape = RoundedCornerShape(28.dp)) {
                 Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF29351C), SurfaceTwo, Ink))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(text.myWave.uppercase(), color = Lime, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                     Text(text.waveHint, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Waveform(Modifier.fillMaxWidth().height(100.dp))
+                    Waveform(waveformLevels, Modifier.fillMaxWidth().height(100.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = onStartWave, enabled = tracks.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) {
                             Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(text.playWave)
@@ -545,12 +590,12 @@ private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy
         }
         item { SectionTitle(text.forYou, text.recommendationHint) }
         if (tracks.isEmpty()) item { EmptyLibraryCard(text, false) }
-        items(tracks, key = { "wave-${it.id}" }) { track -> TrackLine(track, text, onPlayTrack) {} }
+        items(tracks, key = { "wave-${it.id}" }) { track -> TrackLine(track, text, onPlayTrack) { onLikeTrack(track) } }
     }
 }
 
 @Composable
-private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boolean, text: Copy, onBack: () -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
+private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boolean, positionMs: Long, durationMs: Long, waveformLevels: List<Float>, volume: Float, text: Copy, onBack: () -> Unit, onSeek: (Long) -> Unit, onVolume: (Float) -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, text.back) }
@@ -560,7 +605,7 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (track != null) TrackArtwork(track, Modifier.fillMaxWidth().height(300.dp))
             else Surface(Modifier.fillMaxWidth().height(300.dp), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.GraphicEq, null, tint = Lime, modifier = Modifier.size(72.dp)) } }
-            Waveform(Modifier.fillMaxWidth().height(70.dp))
+            Waveform(waveformLevels, Modifier.fillMaxWidth().height(70.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(track?.title ?: text.myWave, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track?.artist.orEmpty(), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -570,23 +615,26 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
                 Button(onClick = onToggle, modifier = Modifier.size(68.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, text.play, modifier = Modifier.size(34.dp)) }
                 IconButton(onClick = onNext) { Icon(Icons.Rounded.SkipNext, text.play, tint = Muted, modifier = Modifier.size(32.dp)) }
             }
+            SeekControl(positionMs, durationMs, text, onSeek)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Tune, null, tint = Muted, modifier = Modifier.size(18.dp))
+                Slider(value = volume, onValueChange = onVolume, modifier = Modifier.weight(1f))
+            }
         }
         Text("CAOLIS  ·  ${text.myWave.uppercase()}", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
     }
 }
 
 @Composable
-private fun Waveform(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val phase by transition.animateFloat(0f, 6.28f, infiniteRepeatable(tween(1600), RepeatMode.Restart), label = "wave-phase")
+private fun Waveform(levels: List<Float> = List(PlaybackWaveform.BAR_COUNT) { 0f }, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val count = 48
+        val count = PlaybackWaveform.BAR_COUNT
         val slot = size.width / count
         val barWidth = slot * .42f
         repeat(count) { index ->
-            val wave = ((sin(index * .42f + phase) + 1f) / 2f)
-            val height = size.height * (.12f + wave * .78f)
-            drawRoundRect(Lime.copy(alpha = .38f + wave * .62f), topLeft = androidx.compose.ui.geometry.Offset(index * slot + (slot - barWidth) / 2f, (size.height - height) / 2f), size = androidx.compose.ui.geometry.Size(barWidth, height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth))
+            val amplitude = levels.getOrElse(index) { 0f }.coerceIn(0f, 1f)
+            val height = size.height * (.06f + kotlin.math.sqrt(amplitude) * .9f)
+            drawRoundRect(Lime.copy(alpha = .26f + amplitude * .74f), topLeft = androidx.compose.ui.geometry.Offset(index * slot + (slot - barWidth) / 2f, (size.height - height) / 2f), size = androidx.compose.ui.geometry.Size(barWidth, height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth))
         }
     }
 }
@@ -608,7 +656,7 @@ private fun OnboardingScreen(step: Int, text: Copy, onNext: () -> Unit, onSkip: 
                     Text("CAOLIS  ·  0${step + 1} / 03", color = Lime, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Waveform(Modifier.fillMaxWidth().height(160.dp))
+                    Waveform(modifier = Modifier.fillMaxWidth().height(160.dp))
                     AnimatedContent(targetState = step, label = "intro-step") { current ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(text.introTitles[current], style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -704,6 +752,7 @@ private fun TrackScreen(
     onPlay: (Track) -> Unit,
     onLike: (Track) -> Unit,
     searching: Boolean,
+    onRetry: (() -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding),
@@ -719,6 +768,7 @@ private fun TrackScreen(
                         Icon(Icons.Rounded.LibraryMusic, null, tint = Lime, modifier = Modifier.size(34.dp))
                         Text(emptyMessage, color = Muted)
                         if (showFolderAction) OutlinedButton(onClick = onPickFolder) { Text(actionLabel) }
+                        if (!showFolderAction && onRetry != null) OutlinedButton(onClick = onRetry) { Text(text.retrySearch) }
                     }
                 }
             }
@@ -787,7 +837,7 @@ private fun TrackArtwork(track: Track, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PlayerDock(track: Track, playing: Boolean, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, volume: Float, onOpen: () -> Unit, onVolume: (Float) -> Unit) {
+private fun PlayerDock(track: Track, playing: Boolean, positionMs: Long, durationMs: Long, onSeek: (Long) -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onOpen: () -> Unit) {
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
         shape = RoundedCornerShape(20.dp),
@@ -803,8 +853,26 @@ private fun PlayerDock(track: Track, playing: Boolean, onPrevious: () -> Unit, o
             IconButton(onClick = onToggle) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Lime) }
             IconButton(onClick = onNext) { Icon(Icons.Rounded.SkipNext, null, tint = Muted) }
         }
-        Slider(value = volume, onValueChange = onVolume, modifier = Modifier.padding(horizontal = 10.dp).height(18.dp))
+        SeekControl(positionMs, durationMs, null, onSeek, Modifier.padding(horizontal = 10.dp))
     }
+}
+
+@Composable
+private fun SeekControl(positionMs: Long, durationMs: Long, text: Copy?, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val duration = durationMs.coerceAtLeast(0L)
+    val position = positionMs.coerceIn(0L, duration.coerceAtLeast(1L))
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(position), color = Muted, fontSize = 10.sp)
+            Text(formatTime(duration), color = Muted, fontSize = 10.sp)
+        }
+        Slider(value = position.toFloat(), onValueChange = { onSeek(it.toLong()) }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), enabled = duration > 0L)
+    }
+}
+
+private fun formatTime(valueMs: Long): String {
+    val totalSeconds = (valueMs / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
 @Composable
@@ -998,7 +1066,7 @@ private data class Copy(
     val settings: String, val profile: String, val back: String, val searchLibrary: String, val searchOnline: String,
     val homeTitle: String, val heroTitle: String, val heroBody: String, val noAccount: String, val addMusic: String,
     val emptyLibrary: String, val emptyLibraryBody: String, val localCollection: String, val recent: String,
-    val recommendationHint: String, val noRecommendations: String, val searchOpenAudio: String, val noOnlineResults: String,
+    val recommendationHint: String, val noRecommendations: String, val searchOpenAudio: String, val noOnlineResults: String, val searchFailed: String, val retrySearch: String,
     val scanning: String, val unknownArtist: String, val like: String, val play: String, val appearance: String,
     val appearanceBody: String, val darkLime: String, val folders: String, val foldersBody: String,
     val folderSelected: String, val recommendations: String, val languageStats: String, val localProfile: String,
@@ -1016,7 +1084,7 @@ private fun copy(language: String) = if (language == "ru") Copy(
     noAccount = "БЕЗ АККАУНТА", addMusic = "Добавить музыку", emptyLibrary = "Медиатека пока пуста",
     emptyLibraryBody = "Добавь папку, чтобы найти локальные треки.", localCollection = "Твоя коллекция", recent = "Недавно добавлено",
     recommendationHint = "Подборка учитывает твои прослушивания", noRecommendations = "Добавь музыку, чтобы получить рекомендации",
-    searchOpenAudio = "Ищи полные треки с лицензией Creative Commons", noOnlineResults = "Открытые треки не найдены",
+    searchOpenAudio = "Ищи полные треки с лицензией Creative Commons", noOnlineResults = "Открытые треки не найдены", searchFailed = "Поиск не выполнился. Проверь подключение и повтори.", retrySearch = "Повторить",
     scanning = "Сканирование…", unknownArtist = "Неизвестный исполнитель", like = "Нравится", play = "Воспроизвести",
     appearance = "Оформление", appearanceBody = "Язык интерфейса и цветовая тема.", darkLime = "Тёмный лайм",
     folders = "Музыкальные папки", foldersBody = "Выбери папку с музыкой на устройстве.", folderSelected = "Папка подключена",
@@ -1036,7 +1104,7 @@ private fun copy(language: String) = if (language == "ru") Copy(
     noAccount = "NO ACCOUNT REQUIRED", addMusic = "Add your music", emptyLibrary = "Your library is empty",
     emptyLibraryBody = "Choose a folder to find local tracks.", localCollection = "Your collection", recent = "Recently added",
     recommendationHint = "Suggestions shaped by your listening", noRecommendations = "Add music to start getting recommendations",
-    searchOpenAudio = "Find full tracks shared under Creative Commons licences", noOnlineResults = "No open tracks found",
+    searchOpenAudio = "Find full tracks shared under Creative Commons licences", noOnlineResults = "No open tracks found", searchFailed = "Search failed. Check your connection and try again.", retrySearch = "Try again",
     scanning = "Scanning…", unknownArtist = "Unknown artist", like = "Like", play = "Play",
     appearance = "Appearance", appearanceBody = "Interface language and colour theme.", darkLime = "Dark lime",
     folders = "Music folders", foldersBody = "Choose a folder with music on this device.", folderSelected = "Folder connected",

@@ -6,6 +6,8 @@ import android.media.AudioManager
 import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -27,7 +29,9 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        audioSink = DefaultAudioSink.Builder(this).build()
+        audioSink = DefaultAudioSink.Builder(this)
+            .setAudioProcessors(arrayOf(WaveformAudioProcessor()))
+            .build()
         val renderers = RoutableRenderersFactory(this, audioSink)
         val player = ExoPlayer.Builder(this, renderers)
             .setHandleAudioBecomingNoisy(true)
@@ -110,4 +114,52 @@ class PlaybackService : MediaSessionService() {
 
         fun audioDeviceKey(device: AudioDeviceInfo): String = "${device.type}:${device.productName}"
     }
+}
+
+/** Observes the same PCM buffers sent to AudioTrack; playback bytes are copied through unchanged. */
+@OptIn(UnstableApi::class)
+internal class WaveformAudioProcessor : BaseAudioProcessor() {
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            inputAudioFormat
+        } else {
+            AudioProcessor.AudioFormat.NOT_SET
+        }
+
+    override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
+        if (!inputBuffer.hasRemaining()) return
+        val source = inputBuffer.duplicate().order(java.nio.ByteOrder.nativeOrder())
+        val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        val bytesPerSample = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        val samples = source.remaining() / (bytesPerSample * channels)
+        if (samples > 0) {
+            val bars = FloatArray(PlaybackWaveform.BAR_COUNT)
+            for (bar in bars.indices) {
+                val start = bar * samples / bars.size
+                val end = ((bar + 1) * samples / bars.size).coerceAtLeast(start + 1).coerceAtMost(samples)
+                var peak = 0f
+                for (frame in start until end) {
+                    var sum = 0f
+                    repeat(channels) {
+                        val value = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) source.float else source.short.toFloat() / Short.MAX_VALUE
+                        sum += kotlin.math.abs(value)
+                    }
+                    peak = maxOf(peak, sum / channels)
+                }
+                bars[bar] = peak
+            }
+            PlaybackWaveform.publish(bars)
+        }
+        val output = replaceOutputBuffer(inputBuffer.remaining())
+        output.put(inputBuffer)
+        output.flip()
+    }
+}
+
+internal object PlaybackWaveform {
+    const val BAR_COUNT = 48
+    @Volatile private var values = FloatArray(BAR_COUNT)
+    fun publish(next: FloatArray) { values = next }
+    fun snapshot(): FloatArray = values.copyOf()
+    fun clear() { values = FloatArray(BAR_COUNT) }
 }
