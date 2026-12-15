@@ -11,6 +11,7 @@ import (
 )
 
 var allowedQuickActions = []string{"like", "queue", "open-app", "settings", "previous", "next", "shuffle"}
+var allowedThemes = []string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"}
 
 type Settings struct {
 	MusicFolders        []string `json:"musicFolders"`
@@ -111,8 +112,8 @@ func normalize(s *Settings) error {
 	if s.Theme == "" {
 		s.Theme = "dark-lime"
 	}
-	if s.Theme != "dark-lime" {
-		return errors.New("unsupported theme")
+	if !slices.Contains(allowedThemes, s.Theme) {
+		return errors.New("unsupported theme: " + s.Theme)
 	}
 	if s.Language == "" {
 		s.Language = "en"

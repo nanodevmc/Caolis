@@ -65,6 +65,24 @@ func TestUpdateRejectsUnsupportedLanguage(t *testing.T) {
 	}
 }
 
+func TestThemeCanBeChangedAndPersists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(s *Settings) { s.Theme = "dark-ocean" }); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path)
+	if err != nil || reopened.Snapshot().Theme != "dark-ocean" {
+		t.Fatalf("theme did not persist: settings=%#v err=%v", reopened.Snapshot(), err)
+	}
+	if err := reopened.Update(func(s *Settings) { s.Theme = "neon" }); err == nil {
+		t.Fatal("expected unsupported theme to be rejected")
+	}
+}
+
 func TestUpdateRejectsInvalidVolumeWithoutChangingState(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "settings.json"))
 	if err != nil {

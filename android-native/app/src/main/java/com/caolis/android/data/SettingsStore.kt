@@ -11,6 +11,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_LANGUAGE, "en") ?: "en"
         set(value) { prefs.edit().putString(KEY_LANGUAGE, if (value == "ru") "ru" else "en").apply() }
 
+    var theme: String
+        get() = prefs.getString(KEY_THEME, "dark-lime")?.takeIf { it in THEMES } ?: "dark-lime"
+        set(value) { prefs.edit().putString(KEY_THEME, value.takeIf { it in THEMES } ?: "dark-lime").apply() }
+
+    var autoplay: Boolean
+        get() = prefs.getBoolean(KEY_AUTOPLAY, true)
+        set(value) { prefs.edit().putBoolean(KEY_AUTOPLAY, value).apply() }
+
+    fun audioFeatureSamples(): Int = prefs.getInt(KEY_PROFILE_SAMPLES, 0).coerceIn(0, 100)
+
     var folderUri: String?
         get() = prefs.getString(KEY_FOLDER_URI, null)
         set(value) { prefs.edit().putString(KEY_FOLDER_URI, value).apply() }
@@ -101,6 +111,8 @@ class SettingsStore(context: Context) {
 
     companion object {
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_THEME = "theme"
+        private const val KEY_AUTOPLAY = "autoplay"
         private const val KEY_FOLDER_URI = "folderUri"
         private const val KEY_VOLUME = "volume"
         private const val KEY_AUDIO_OUTPUT = "audioOutputKey"
@@ -115,5 +127,6 @@ class SettingsStore(context: Context) {
         private const val KEY_PLAY_PREFIX = "plays:"
         private const val KEY_AUDIO_PROFILE = "audioFeatureProfile"
         private const val KEY_PROFILE_SAMPLES = "audioFeatureSamples"
+        private val THEMES = setOf("dark-lime", "dark-ocean", "dark-violet", "dark-amber")
     }
 }

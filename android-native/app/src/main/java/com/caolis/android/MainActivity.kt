@@ -20,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -94,6 +96,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -136,8 +139,8 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
 import com.caolis.android.playback.PlaybackWaveform
 
-private val Lime = Color(0xFFC9F276)
-private val DeepLime = Color(0xFF8FBD3F)
+private var Lime by mutableStateOf(Color(0xFFC9F276))
+private var DeepLime by mutableStateOf(Color(0xFF8FBD3F))
 private val Ink = Color(0xFF10130D)
 private val SurfaceOne = Color(0xFF181C14)
 private val SurfaceTwo = Color(0xFF20251B)
@@ -146,6 +149,7 @@ private val Muted = Color(0xFFA7B09C)
 private data class AudioOutput(val id: Int, val key: String, val label: String)
 
 class MainActivity : ComponentActivity() {
+    private var theme by mutableStateOf("dark-lime")
     private var mediaController by mutableStateOf<MediaController?>(null)
     private var playing by mutableStateOf(false)
     private var playbackPositionMs by mutableLongStateOf(0L)
@@ -191,7 +195,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { CaolisTheme { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::setVolume, ::seekTo, ::selectAudioOutput, ::scanProfileQr, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, nowPlaying, playing, playbackPositionMs, playbackDurationMs, waveformLevels) } }
+        theme = SettingsStore(this).theme
+        setContent { CaolisTheme(theme) { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::setVolume, ::seekTo, ::selectAudioOutput, ::scanProfileQr, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, nowPlaying, playing, playbackPositionMs, playbackDurationMs, waveformLevels, theme, ::selectTheme) } }
+    }
+
+    private fun selectTheme(value: String) {
+        theme = value
+        SettingsStore(this).theme = value
     }
 
     override fun onStart() {
@@ -213,6 +223,7 @@ class MainActivity : ComponentActivity() {
 
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                             nowPlaying = playQueue.getOrNull(controller.currentMediaItemIndex)
+                            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !SettingsStore(this@MainActivity).autoplay) controller.pause()
                         }
                     })
                     refreshAudioOutputs()
@@ -356,6 +367,8 @@ private fun CaolisApp(
     playbackPositionMs: Long,
     playbackDurationMs: Long,
     waveformLevels: List<Float>,
+    theme: String,
+    onTheme: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val store = remember { SettingsStore(context) }
@@ -372,6 +385,7 @@ private fun CaolisApp(
     var searchRevision by remember { mutableIntStateOf(0) }
     var selectedFolder by remember { mutableStateOf(store.folderUri?.let(Uri::parse)) }
     var volume by remember { mutableFloatStateOf(store.volume) }
+    var autoplay by remember { mutableStateOf(store.autoplay) }
     var onboardingStep by remember { mutableIntStateOf(0) }
     var showOnboarding by remember { mutableStateOf(!store.onboardingComplete) }
     var profileName by remember { mutableStateOf(store.profileName) }
@@ -518,7 +532,14 @@ private fun CaolisApp(
             Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, waveformLevels, onPlayTrack = { onPlay(it, visibleLocal, false) }, onLikeTrack = { track -> toggleLike(track, store, onLibrary = { t, liked -> library = library.map { if (it.id == t.id) it.copy(liked = liked) else it } }, onOnline = { t, liked -> online = online.map { if (it.id == t.id) it.copy(liked = liked) else it } }) }, onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) }, onOpenPlayer = { page = Page.FULL_PLAYER })
             Page.FULL_PLAYER -> FullPlayerScreen(padding, nowPlaying, isPlaying, playbackPositionMs, playbackDurationMs, waveformLevels, volume, text, onBack = { page = Page.MY_WAVE }, onSeek = onSeekTo, onVolume = { volume = it; store.volume = it; onSetVolume(it) }, onPrevious = onPreviousTrack, onToggle = onTogglePlayback, onNext = onNextTrack)
             Page.ONLINE -> TrackScreen(padding, text, text.online, online, if (searchError) text.searchFailed else if (query.length < 2) text.searchOpenAudio else text.noOnlineResults, text.searchOnline, onPickFolder = {}, showFolderAction = false, onPlay = { onPlay(it, online, false) }, onLike = { track -> toggleLike(track, store, onLibrary = { t, liked -> library = library.map { if (it.id == t.id) it.copy(liked = liked) else it } }, onOnline = { t, liked -> online = online.map { if (it.id == t.id) it.copy(liked = liked) else it } }) }, searching = searching, onRetry = { searchRevision++ })
-            Page.SETTINGS -> SettingsScreen(padding, language, text, scanning, selectedFolder != null, audioOutputs, selectedAudioOutput, onSelectAudioOutput, onLanguage = { language = it; store.language = it }, onPickFolder = { folderPicker.launch(selectedFolder) })
+            Page.SETTINGS -> SettingsScreen(
+                padding, language, theme, autoplay, text, scanning, selectedFolder != null,
+                audioOutputs, selectedAudioOutput, store.audioFeatureSamples(), store.audioProfile().size,
+                store.languagePlays().toList().sortedByDescending { it.second }.take(3).joinToString(" · ") { "${it.first} (${it.second})" },
+                onSelectAudioOutput, onLanguage = { language = it; store.language = it },
+                onTheme = onTheme, onAutoplay = { autoplay = it; store.autoplay = it },
+                onPickFolder = { folderPicker.launch(selectedFolder) },
+            )
             Page.PROFILE -> ProfileScreen(
                 padding = padding,
                 text = text,
@@ -603,9 +624,9 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
             Spacer(Modifier.size(48.dp))
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (track != null) TrackArtwork(track, Modifier.fillMaxWidth().height(300.dp))
-            else Surface(Modifier.fillMaxWidth().height(300.dp), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.GraphicEq, null, tint = Lime, modifier = Modifier.size(72.dp)) } }
-            Waveform(waveformLevels, Modifier.fillMaxWidth().height(70.dp))
+            if (track != null) TrackArtwork(track, Modifier.fillMaxWidth().widthIn(max = 260.dp).aspectRatio(1f))
+            else Surface(Modifier.fillMaxWidth().widthIn(max = 260.dp).aspectRatio(1f), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.GraphicEq, null, tint = Lime, modifier = Modifier.size(56.dp)) } }
+            Waveform(waveformLevels, Modifier.fillMaxWidth().height(52.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(track?.title ?: text.myWave, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track?.artist.orEmpty(), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -879,13 +900,20 @@ private fun formatTime(valueMs: Long): String {
 private fun SettingsScreen(
     padding: PaddingValues,
     language: String,
+    theme: String,
+    autoplay: Boolean,
     text: Copy,
     scanning: Boolean,
     hasFolder: Boolean,
     audioOutputs: List<AudioOutput>,
     selectedAudioOutput: String,
+    audioFeatureSamples: Int,
+    audioFeatureCount: Int,
+    languageStats: String,
     onSelectAudioOutput: (String) -> Unit,
     onLanguage: (String) -> Unit,
+    onTheme: (String) -> Unit,
+    onAutoplay: (Boolean) -> Unit,
     onPickFolder: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -896,7 +924,7 @@ private fun SettingsScreen(
                     OutlinedButton(onClick = { onLanguage("en") }, modifier = Modifier.weight(1f)) { Text("English", color = if (language == "en") Lime else Muted) }
                     OutlinedButton(onClick = { onLanguage("ru") }, modifier = Modifier.weight(1f)) { Text("Русский", color = if (language == "ru") Lime else Muted) }
                 }
-                SettingHint(Icons.Rounded.Tune, text.darkLime)
+                ThemePicker(theme, text, onTheme)
             }
         }
         item {
@@ -914,7 +942,35 @@ private fun SettingsScreen(
         }
         item {
             SettingsCard(text.recommendations, text.recommendationHint) {
-                SettingHint(Icons.Rounded.Language, text.languageStats)
+                SettingHint(Icons.Rounded.Language, languageStats.ifBlank { text.languageStats })
+                SettingHint(Icons.Rounded.Tune, if (audioFeatureCount >= AudioFeatureAnalyzer.FEATURE_COUNT) text.profileLearned.format(audioFeatureCount, audioFeatureSamples) else text.profileLearning)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text.autoplay, modifier = Modifier.weight(1f))
+                    Switch(checked = autoplay, onCheckedChange = onAutoplay)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePicker(theme: String, text: Copy, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val options = listOf(
+        "dark-lime" to text.darkLime,
+        "dark-ocean" to text.darkOcean,
+        "dark-violet" to text.darkViolet,
+        "dark-amber" to text.darkAmber,
+    )
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.Tune, null, tint = Lime)
+            Spacer(Modifier.width(8.dp))
+            Text(options.firstOrNull { it.first == theme }?.second ?: text.darkLime, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Start)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (value, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { expanded = false; onSelect(value) })
             }
         }
     }
@@ -1048,11 +1104,21 @@ private fun CaolisMark(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CaolisTheme(content: @Composable () -> Unit) {
+private fun CaolisTheme(theme: String, content: @Composable () -> Unit) {
+    val palette = when (theme) {
+        "dark-ocean" -> Color(0xFF80D8FF) to Color(0xFF438EAF)
+        "dark-violet" -> Color(0xFFD0A6FF) to Color(0xFF946AC5)
+        "dark-amber" -> Color(0xFFFFC978) to Color(0xFFBD8541)
+        else -> Color(0xFFC9F276) to Color(0xFF8FBD3F)
+    }
+    SideEffect {
+        Lime = palette.first
+        DeepLime = palette.second
+    }
     val colors = darkColorScheme(
-        primary = Lime,
+        primary = palette.first,
         onPrimary = Ink,
-        secondary = DeepLime,
+        secondary = palette.second,
         background = Ink,
         surface = SurfaceOne,
         onSurface = Color(0xFFEDF2E5),
@@ -1068,8 +1134,8 @@ private data class Copy(
     val emptyLibrary: String, val emptyLibraryBody: String, val localCollection: String, val recent: String,
     val recommendationHint: String, val noRecommendations: String, val searchOpenAudio: String, val noOnlineResults: String, val searchFailed: String, val retrySearch: String,
     val scanning: String, val unknownArtist: String, val like: String, val play: String, val appearance: String,
-    val appearanceBody: String, val darkLime: String, val folders: String, val foldersBody: String,
-    val folderSelected: String, val recommendations: String, val languageStats: String, val localProfile: String,
+    val appearanceBody: String, val darkLime: String, val darkOcean: String, val darkViolet: String, val darkAmber: String, val folders: String, val foldersBody: String,
+    val folderSelected: String, val recommendations: String, val languageStats: String, val profileLearning: String, val profileLearned: String, val autoplay: String, val localProfile: String,
     val localProfileBody: String, val signIn: String, val scanQr: String, val authNotConnected: String,
     val audioOutputTitle: String, val audioOutputHelp: String, val systemOutput: String,
     val introTitles: List<String>, val introBodies: List<String>, val skipIntro: String, val nextIntro: String, val finishIntro: String,
@@ -1086,9 +1152,9 @@ private fun copy(language: String) = if (language == "ru") Copy(
     recommendationHint = "Подборка учитывает твои прослушивания", noRecommendations = "Добавь музыку, чтобы получить рекомендации",
     searchOpenAudio = "Ищи полные треки с лицензией Creative Commons", noOnlineResults = "Открытые треки не найдены", searchFailed = "Поиск не выполнился. Проверь подключение и повтори.", retrySearch = "Повторить",
     scanning = "Сканирование…", unknownArtist = "Неизвестный исполнитель", like = "Нравится", play = "Воспроизвести",
-    appearance = "Оформление", appearanceBody = "Язык интерфейса и цветовая тема.", darkLime = "Тёмный лайм",
+    appearance = "Оформление", appearanceBody = "Язык интерфейса и цветовая тема.", darkLime = "Тёмный лайм", darkOcean = "Синий океан", darkViolet = "Мягкий фиолетовый", darkAmber = "Тёплый янтарный",
     folders = "Музыкальные папки", foldersBody = "Выбери папку с музыкой на устройстве.", folderSelected = "Папка подключена",
-    recommendations = "Рекомендации", languageStats = "Языковые предпочтения формируются по истории прослушивания.",
+    recommendations = "Рекомендации", languageStats = "Языковые предпочтения появятся по мере прослушивания.", profileLearning = "Слушай музыку: Caolis постепенно соберёт звуковой профиль из 128 параметров.", profileLearned = "Звуковой профиль: %1\$d параметров · %2\$d анализов треков.", autoplay = "Автоматически включать следующий трек",
     localProfile = "Локальный профиль", localProfileBody = "Пока профиль хранится только на этом устройстве.",
     signIn = "Создать локальный профиль", scanQr = "Сканировать QR профиля", authNotConnected = "",
     audioOutputTitle = "Аудиовыход", audioOutputHelp = "Выбери динамик или наушники для музыки.", systemOutput = "По умолчанию системы",
@@ -1106,9 +1172,9 @@ private fun copy(language: String) = if (language == "ru") Copy(
     recommendationHint = "Suggestions shaped by your listening", noRecommendations = "Add music to start getting recommendations",
     searchOpenAudio = "Find full tracks shared under Creative Commons licences", noOnlineResults = "No open tracks found", searchFailed = "Search failed. Check your connection and try again.", retrySearch = "Try again",
     scanning = "Scanning…", unknownArtist = "Unknown artist", like = "Like", play = "Play",
-    appearance = "Appearance", appearanceBody = "Interface language and colour theme.", darkLime = "Dark lime",
+    appearance = "Appearance", appearanceBody = "Interface language and colour theme.", darkLime = "Dark lime", darkOcean = "Ocean blue", darkViolet = "Soft violet", darkAmber = "Warm amber",
     folders = "Music folders", foldersBody = "Choose a folder with music on this device.", folderSelected = "Folder connected",
-    recommendations = "Recommendations", languageStats = "Language preferences build from listening history.",
+    recommendations = "Recommendations", languageStats = "Language preferences appear as you listen.", profileLearning = "Play music to build a local sound profile from 128 audio features.", profileLearned = "Sound profile: %1\$d features · %2\$d track analyses.", autoplay = "Play the next track automatically",
     localProfile = "Local profile", localProfileBody = "Your profile is stored only on this device for now.",
     signIn = "Create local profile", scanQr = "Scan profile QR", authNotConnected = "",
     audioOutputTitle = "Audio output", audioOutputHelp = "Choose the speaker or headphones for music.", systemOutput = "System default",

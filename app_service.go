@@ -484,6 +484,14 @@ func (s *AppService) UpdateLanguage(language string) error {
 	return nil
 }
 
+func (s *AppService) UpdateTheme(theme string) error {
+	if err := s.settings.Update(func(settings *preferences.Settings) { settings.Theme = strings.ToLower(strings.TrimSpace(theme)) }); err != nil {
+		return err
+	}
+	s.publish("settings:updated", s.settings.Snapshot())
+	return nil
+}
+
 func (s *AppService) updateTrayMenu() {
 	s.mu.RLock()
 	tray := s.tray
