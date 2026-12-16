@@ -1,11 +1,14 @@
 package com.caolis.android.playback
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -15,19 +18,31 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.caolis.android.data.SettingsStore
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var audioSink: DefaultAudioSink
     private lateinit var audioManager: AudioManager
+    private var countedMediaId: String? = null
+    private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == SettingsStore.KEY_LIKED) mediaSession?.let(::refreshButtons)
+    }
 
     override fun onCreate() {
         super.onCreate()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).build().apply {
+                setSmallIcon(com.caolis.android.R.drawable.ic_notification)
+            },
+        )
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         audioSink = DefaultAudioSink.Builder(this)
             .setAudioProcessors(arrayOf(WaveformAudioProcessor()))
@@ -43,14 +58,35 @@ class PlaybackService : MediaSessionService() {
                 .build(),
             true,
         )
+        player.addListener(object : Player.Listener {
+            private fun countCurrent() {
+                val id = player.currentMediaItem?.mediaId?.takeIf(String::isNotBlank) ?: return
+                if (id != countedMediaId) {
+                    SettingsStore(this@PlaybackService).addPlay(id)
+                    countedMediaId = id
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                countedMediaId = null
+                if (player.isPlaying) countCurrent()
+                mediaSession?.let(::refreshButtons)
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) countCurrent()
+            }
+        })
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(AudioRouteSessionCallback(audioManager, audioSink))
             .build()
+        getSharedPreferences("caolis", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferencesListener)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        getSharedPreferences("caolis", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(preferencesListener)
         mediaSession?.run {
             player.release()
             release()
@@ -59,7 +95,26 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private class AudioRouteSessionCallback(
+    private fun refreshButtons(session: MediaSession) {
+        val id = session.player.currentMediaItem?.mediaId
+        if (id.isNullOrBlank()) {
+            session.setMediaButtonPreferences(emptyList())
+            return
+        }
+        val settings = SettingsStore(this)
+        val liked = id in settings.likedIds()
+        val label = if (settings.language == "ru") {
+            if (liked) "Убрать из понравившихся" else "Нравится"
+        } else if (liked) "Remove from liked" else "Like"
+        val button = CommandButton.Builder(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+            .setDisplayName(label)
+            .setSessionCommand(TOGGLE_LIKE)
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .build()
+        session.setMediaButtonPreferences(listOf(button))
+    }
+
+    private inner class AudioRouteSessionCallback(
         private val audioManager: AudioManager,
         private val sink: DefaultAudioSink,
     ) : MediaSession.Callback {
@@ -69,6 +124,7 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<MediaSession.ConnectionResult> {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SELECT_AUDIO_OUTPUT)
+                .add(TOGGLE_LIKE)
                 .build()
             return Futures.immediateFuture(
                 MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
@@ -83,6 +139,14 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == TOGGLE_LIKE.customAction) {
+                val id = session.player.currentMediaItem?.mediaId?.takeIf(String::isNotBlank)
+                    ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
+                val settings = SettingsStore(this@PlaybackService)
+                settings.setLiked(id, id !in settings.likedIds())
+                refreshButtons(session)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
             if (customCommand.customAction != SELECT_AUDIO_OUTPUT.customAction) {
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
             }
@@ -111,6 +175,7 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_AUDIO_DEVICE_ID = "audioDeviceId"
         const val DEFAULT_AUDIO_DEVICE_ID = -1
         val SELECT_AUDIO_OUTPUT = SessionCommand(SELECT_AUDIO_OUTPUT_ACTION, Bundle.EMPTY)
+        val TOGGLE_LIKE = SessionCommand("com.caolis.action.TOGGLE_LIKE", Bundle.EMPTY)
 
         fun audioDeviceKey(device: AudioDeviceInfo): String = "${device.type}:${device.productName}"
     }
@@ -119,6 +184,7 @@ class PlaybackService : MediaSessionService() {
 /** Observes the same PCM buffers sent to AudioTrack; playback bytes are copied through unchanged. */
 @OptIn(UnstableApi::class)
 internal class WaveformAudioProcessor : BaseAudioProcessor() {
+    private var lastPublishedNs = 0L
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
             inputAudioFormat
@@ -128,20 +194,23 @@ internal class WaveformAudioProcessor : BaseAudioProcessor() {
 
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
-        val source = inputBuffer.duplicate().order(java.nio.ByteOrder.nativeOrder())
-        val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
-        val bytesPerSample = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
-        val samples = source.remaining() / (bytesPerSample * channels)
-        if (samples > 0) {
+        val now = System.nanoTime()
+        if (now - lastPublishedNs >= 33_000_000L) {
+            val source = inputBuffer.duplicate().order(java.nio.ByteOrder.nativeOrder())
+            val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+            val bytesPerSample = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+            val samples = source.remaining() / (bytesPerSample * channels)
             val bars = FloatArray(PlaybackWaveform.BAR_COUNT)
+            val offset = source.position()
             for (bar in bars.indices) {
                 val start = bar * samples / bars.size
-                val end = ((bar + 1) * samples / bars.size).coerceAtLeast(start + 1).coerceAtMost(samples)
+                val end = (bar + 1) * samples / bars.size
                 var peak = 0f
-                for (frame in start until end) {
+                for (frame in start until end step 8) {
                     var sum = 0f
-                    repeat(channels) {
-                        val value = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) source.float else source.short.toFloat() / Short.MAX_VALUE
+                    for (channel in 0 until channels) {
+                        val at = offset + (frame * channels + channel) * bytesPerSample
+                        val value = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) source.getFloat(at) else source.getShort(at).toFloat() / 32768f
                         sum += kotlin.math.abs(value)
                     }
                     peak = maxOf(peak, sum / channels)
@@ -149,6 +218,7 @@ internal class WaveformAudioProcessor : BaseAudioProcessor() {
                 bars[bar] = peak
             }
             PlaybackWaveform.publish(bars)
+            lastPublishedNs = now
         }
         val output = replaceOutputBuffer(inputBuffer.remaining())
         output.put(inputBuffer)
@@ -160,6 +230,7 @@ internal object PlaybackWaveform {
     const val BAR_COUNT = 48
     @Volatile private var values = FloatArray(BAR_COUNT)
     fun publish(next: FloatArray) { values = next }
-    fun snapshot(): FloatArray = values.copyOf()
+    // Published arrays are immutable after publication.
+    fun snapshot(): FloatArray = values
     fun clear() { values = FloatArray(BAR_COUNT) }
 }

@@ -55,6 +55,8 @@ My Wave is available in the desktop and native Android clients. It ranks the loc
 - [ ] Online provider adapters
 - [ ] Automated tests and release builds
 
+Android combines local tracks with five online sources. See [Android search and playback](docs/android-search.md) for source availability, artist pages, and lyrics.
+
 ## Technical direction
 
 - One Go core (`internal/`) owns shared search, recommendation ranking, audio feature transforms, lyrics lookup, and profile transfer encryption. The Windows client uses these packages directly; Android calls the same implementation through the generated `mobile/core` AAR.

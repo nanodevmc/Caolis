@@ -1,0 +1,21 @@
+package lyrics
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+)
+
+func TestLiveLyricsLookup(t *testing.T) {
+	if os.Getenv("CAOLIS_LIVE_TEST") != "1" {
+		t.Skip("set CAOLIS_LIVE_TEST=1 to contact lyrics providers")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	record, err := NewProvider().Lookup(ctx, Query{Title: "Get Lucky", Artist: "Daft Punk"})
+	if err != nil || record == nil || !hasLyrics(*record) {
+		t.Fatalf("lyrics lookup failed: source=%v err=%v", record != nil, err)
+	}
+	t.Logf("lyrics source: %s", record.Source)
+}

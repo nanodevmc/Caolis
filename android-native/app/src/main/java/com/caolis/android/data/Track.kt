@@ -6,6 +6,7 @@ data class Track(
     val id: String,
     val title: String,
     val artist: String,
+    val artists: List<String> = emptyList(),
     val album: String = "",
     val genre: String = "",
     val language: String = "",
@@ -19,4 +20,12 @@ data class Track(
     val playCount: Int = 0,
     val skipCount: Int = 0,
     val audioFeatures: List<Float> = emptyList(),
-)
+) {
+    val artistNames: List<String>
+        get() = artists.ifEmpty { splitArtists(artist) }
+}
+
+private val artistSeparator = Regex("""\s+(?:feat\.?|ft\.?|featuring|×|x|&|and)\s+|[;,]""", RegexOption.IGNORE_CASE)
+
+internal fun splitArtists(value: String): List<String> =
+    value.split(artistSeparator).map(String::trim).filter(String::isNotBlank).distinct()

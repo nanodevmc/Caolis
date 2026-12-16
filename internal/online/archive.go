@@ -93,14 +93,15 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 		return nil, err
 	}
 	items := found.Response.Docs
-	if len(items) > 60 {
-		items = items[:60]
+	if len(items) > 32 {
+		items = items[:32]
 	}
 	resolved := make([]domain.Track, len(items))
 	valid := make([]bool, len(items))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, 8)
+searchItems:
 	for i, item := range items {
 		item := item
 		if item.Identifier == "" {
@@ -109,8 +110,7 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 		select {
 		case semaphore <- struct{}{}:
 		case <-ctx.Done():
-			wg.Wait()
-			return nil, ctx.Err()
+			break searchItems
 		}
 		wg.Add(1)
 		go func(index int) {
@@ -126,9 +126,6 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 		}(i)
 	}
 	wg.Wait()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	type rankedTrack struct {
 		track domain.Track
 		score int
@@ -146,6 +143,9 @@ func (p *Provider) Search(ctx context.Context, text string) ([]domain.Track, err
 	result := make([]domain.Track, len(tracks))
 	for i := range tracks {
 		result[i] = tracks[i].track
+	}
+	if len(result) == 0 && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	return result, nil
 }
@@ -173,7 +173,7 @@ func trackRelevance(track domain.Track, terms []string) int {
 	genre := strings.ToLower(track.Genre)
 	score := 0
 	for _, term := range terms {
-		needle := strings.ToLower(strings.Trim(term, `text:"`))
+		needle := strings.ToLower(strings.TrimPrefix(strings.TrimSuffix(term, `"`), `text:"`))
 		switch {
 		case title == needle:
 			score += 8
@@ -209,6 +209,10 @@ func (p *Provider) loadTrack(ctx context.Context, item searchItem) (domain.Track
 		title = item.Identifier
 	}
 	creator := firstNonEmpty(displayValue(metadata.Metadata.Creator), displayValue(item.Creator))
+	artists := creatorNames(metadata.Metadata.Creator)
+	if len(artists) == 0 {
+		artists = creatorNames(item.Creator)
+	}
 	if creator == "" {
 		creator = "Internet Archive"
 	}
@@ -220,6 +224,7 @@ func (p *Provider) loadTrack(ctx context.Context, item searchItem) (domain.Track
 		ID:              id,
 		Title:           title,
 		Artist:          creator,
+		Artists:         artists,
 		Album:           firstNonEmpty(metadata.Metadata.Album, item.Title, metadata.Metadata.Year, metadata.Metadata.Date),
 		Genre:           firstNonEmpty(displayValue(metadata.Metadata.Subject), displayValue(item.Subject)),
 		Language:        lang,
@@ -231,6 +236,20 @@ func (p *Provider) loadTrack(ctx context.Context, item searchItem) (domain.Track
 		LicenseURL:      license,
 		AddedAt:         time.Now(),
 	}, true
+}
+
+func creatorNames(value any) []string {
+	values, ok := value.([]any)
+	if !ok {
+		return nil
+	}
+	names := make([]string, 0, len(values))
+	for _, entry := range values {
+		if name, ok := entry.(string); ok && strings.TrimSpace(name) != "" {
+			names = append(names, strings.TrimSpace(name))
+		}
+	}
+	return names
 }
 
 func (p *Provider) getJSON(ctx context.Context, endpoint string, target any) error {

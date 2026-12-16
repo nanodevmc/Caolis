@@ -32,8 +32,55 @@ func TestLookupFallsBackToNormalizedSearchMatch(t *testing.T) {
 }
 
 func TestLookupSkipsIncompleteQuery(t *testing.T) {
-	got, err := NewProvider().Lookup(context.Background(), Query{Title: "track"})
+	got, err := NewProvider().Lookup(context.Background(), Query{Artist: "artist"})
 	if err != nil || got != nil {
-		t.Fatalf("empty artist should skip lookup, got=%+v err=%v", got, err)
+		t.Fatalf("empty title should skip lookup, got=%+v err=%v", got, err)
+	}
+}
+
+func TestLookupSearchesByTitleWhenArtistMetadataIsIncomplete(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/search" || r.URL.Query().Get("q") != "Blue Moon" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		_ = json.NewEncoder(w).Encode([]Record{
+			{TrackName: "Blue Moon", ArtistName: "Singer", AlbumName: "Album", Duration: 180, SyncedLyrics: "[00:01.00]Hello"},
+		})
+	}))
+	defer server.Close()
+	p := &Provider{baseURL: server.URL, client: server.Client()}
+	got, err := p.Lookup(context.Background(), Query{Title: "Blue Moon", Album: "Album", Duration: 180})
+	if err != nil || got == nil || got.SyncedLyrics == "" {
+		t.Fatalf("expected a verified title and duration match, got=%+v err=%v", got, err)
+	}
+}
+
+func TestMatchScoreRejectsWrongArtistAndTitle(t *testing.T) {
+	query := Query{Title: "Song", Artist: "Artist A feat. Artist B"}
+	if matchScore(query, Record{TrackName: "Song", ArtistName: "Artist B", PlainLyrics: "words"}) == 0 {
+		t.Fatal("featured artist should match")
+	}
+	if matchScore(query, Record{TrackName: "Song", ArtistName: "Someone Else"}) != 0 ||
+		matchScore(query, Record{TrackName: "Other Song", ArtistName: "Artist A"}) != 0 {
+		t.Fatal("unrelated lyrics must not match")
+	}
+}
+
+func TestLookupFallsBackWhenLRCLIBIsUnavailable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get" {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Path != "/v1/Singer/Blue Moon" {
+			t.Errorf("unexpected fallback path: %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"lyrics":"Example words"}`))
+	}))
+	defer server.Close()
+	p := &Provider{baseURL: server.URL, fallbackURL: server.URL + "/v1", client: server.Client()}
+	got, err := p.Lookup(context.Background(), Query{Title: "Blue Moon", Artist: "Singer"})
+	if err != nil || got == nil || got.Source != "Lyrics.ovh" || got.PlainLyrics == "" {
+		t.Fatalf("fallback failed: got=%+v err=%v", got, err)
 	}
 }

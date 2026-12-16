@@ -9,6 +9,7 @@ type Track struct {
 	ID              string    `json:"id"`
 	Title           string    `json:"title"`
 	Artist          string    `json:"artist"`
+	Artists         []string  `json:"artists,omitempty"`
 	Album           string    `json:"album"`
 	Genre           string    `json:"genre"`
 	Language        string    `json:"language"`

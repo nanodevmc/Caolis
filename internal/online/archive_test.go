@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/nanodevmc/caolis/internal/domain"
 )
 
 func TestSearchReturnsPlayableCreativeCommonsTracks(t *testing.T) {
@@ -79,6 +81,13 @@ func TestQueryTermsStripOperatorsAndLimitTerms(t *testing.T) {
 		if strings.ContainsAny(term, "*()") {
 			t.Fatalf("query operator escaped term sanitizer: %q", term)
 		}
+	}
+}
+
+func TestRelevancePreservesLettersAtTermEdges(t *testing.T) {
+	track := domain.Track{Title: "Test", Artist: "Artist"}
+	if trackRelevance(track, queryTerms("test")) != 8 || trackRelevance(track, queryTerms("other")) != 0 {
+		t.Fatal("exact title should rank above an unrelated query")
 	}
 }
 

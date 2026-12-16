@@ -30,4 +30,6 @@ internal object CaolisIcons {
         @Composable get() = ImageVector.vectorResource(R.drawable.ic_skip_previous)
     val Tune: ImageVector
         @Composable get() = ImageVector.vectorResource(R.drawable.ic_tune)
+    val OpenInNew: ImageVector
+        @Composable get() = ImageVector.vectorResource(R.drawable.ic_open_in_new)
 }

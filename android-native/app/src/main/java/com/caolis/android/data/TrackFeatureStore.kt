@@ -33,4 +33,15 @@ class TrackFeatureStore(context: Context) : SQLiteOpenHelper(context, "caolis-au
         }
         return result
     }
+
+    fun get(trackId: String): List<Float> {
+        readableDatabase.query(
+            "track_features", arrayOf("features"), "track_id = ?", arrayOf(trackId),
+            null, null, null, "1",
+        ).use { cursor ->
+            if (!cursor.moveToFirst()) return emptyList()
+            val values = cursor.getString(0).split(',').mapNotNull(String::toFloatOrNull)
+            return values.takeIf { it.size == AudioFeatureAnalyzer.FEATURE_COUNT }.orEmpty()
+        }
+    }
 }

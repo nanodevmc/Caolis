@@ -17,7 +17,8 @@ import kotlin.math.min
 object AudioFeatureAnalyzer {
     const val FEATURE_COUNT = 128
     private const val FFT_SIZE = 2048
-    private const val MAX_SECONDS = 32
+    // Keep analysis short so decoding and FFT do not compete with playback.
+    private const val MAX_SECONDS = 8
 
     suspend fun analyze(context: Context, mediaUri: String): List<Float>? = withContext(Dispatchers.IO) {
         val samples = decode(context, mediaUri) ?: return@withContext null

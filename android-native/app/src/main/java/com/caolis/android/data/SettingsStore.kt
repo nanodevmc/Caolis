@@ -123,7 +123,7 @@ class SettingsStore(context: Context) {
         private const val KEY_ARTIST_PLAYS = "profileArtistPlays"
         private const val KEY_GENRE_PLAYS = "profileGenrePlays"
         private const val KEY_LANGUAGE_PLAYS = "profileLanguagePlays"
-        private const val KEY_LIKED = "likedIds"
+        const val KEY_LIKED = "likedIds"
         private const val KEY_PLAY_PREFIX = "plays:"
         private const val KEY_AUDIO_PROFILE = "audioFeatureProfile"
         private const val KEY_PROFILE_SAMPLES = "audioFeatureSamples"

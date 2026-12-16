@@ -31,6 +31,27 @@ func SearchArchiveJSON(query string) string {
 
 func BuildArchiveQuery(text string) string { return online.BuildQuery(text) }
 
+// SearchCatalogSourceJSON lets the UI display each source as it finishes.
+func SearchCatalogSourceJSON(query, source string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	tracks, err := online.NewCatalog().SearchSource(ctx, query, source)
+	if err != nil {
+		return errorJSON(err)
+	}
+	return jsonString(tracks)
+}
+
+func ArtistInfoJSON(name, language string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	info, err := online.NewCatalog().LookupArtist(ctx, name, language)
+	if err != nil {
+		return errorJSON(err)
+	}
+	return jsonString(info)
+}
+
 func LyricsJSON(title, artist, album string, duration int) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
