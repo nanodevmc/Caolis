@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nanodevmc/caolis/internal/netcache"
+	"github.com/nanodevmc/caolis/internal/online"
 )
 
 var audioCacheMu sync.Mutex
@@ -21,6 +22,9 @@ var audioCacheMu sync.Mutex
 // Only known provider hosts may be proxied, including after redirects.
 func providerHost(host string) bool {
 	host = strings.ToLower(host)
+	if host == "zaycev.ember.zerocdn.com" {
+		return true
+	}
 	for _, domain := range []string{"archive.org", "upload.wikimedia.org", "dzcdn.net", "mzstatic.com", "zaycev.net", "audius.co", "audius.org"} {
 		if host == domain || strings.HasSuffix(host, "."+domain) {
 			return true
@@ -62,6 +66,14 @@ func (s *AppService) onlineHTTP(next http.Handler) http.Handler {
 		s.mu.RUnlock()
 		if kind == "/online-media/" {
 			address = track.StreamURL
+			if zaycevID, ok := online.ZaycevStreamID(address); ok {
+				resolved, err := s.online.ResolveZaycevStream(r.Context(), zaycevID)
+				if err != nil {
+					http.Error(w, "Zaycev playback unavailable", http.StatusBadGateway)
+					return
+				}
+				address = resolved
+			}
 		}
 		if !safeProviderURL(address) {
 			http.NotFound(w, r)
@@ -85,6 +97,13 @@ func (s *AppService) onlineHTTP(next http.Handler) http.Handler {
 		client := netcache.NewClient(30 * time.Second)
 		if kind == "/online-media/" {
 			client = &http.Client{Timeout: 10 * time.Minute}
+			if track.Source == "Zaycev.net" {
+				transport := http.DefaultTransport.(*http.Transport).Clone()
+				transport.TLSHandshakeTimeout = 5 * time.Second
+				transport.ResponseHeaderTimeout = 12 * time.Second
+				defer transport.CloseIdleConnections()
+				client.Transport = transport
+			}
 		}
 		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 8 || !safeProviderURL(req.URL.String()) {
@@ -100,7 +119,21 @@ func (s *AppService) onlineHTTP(next http.Handler) http.Handler {
 		if value := r.Header.Get("Range"); value != "" {
 			req.Header.Set("Range", value)
 		}
-		resp, err := client.Do(req)
+		if track.Source == "Zaycev.net" {
+			req.Header.Set("Referer", "https://zaycev.net/")
+			req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1)")
+		}
+		var resp *http.Response
+		attempts := 1
+		if track.Source == "Zaycev.net" && kind == "/online-media/" {
+			attempts = 3
+		}
+		for i := 0; i < attempts; i++ {
+			resp, err = client.Do(req.Clone(r.Context()))
+			if err == nil || r.Context().Err() != nil {
+				break
+			}
+		}
 		if err != nil {
 			http.Error(w, "upstream unavailable", http.StatusBadGateway)
 			return

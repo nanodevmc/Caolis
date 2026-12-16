@@ -6,4 +6,6 @@ Android caches eligible Internet Archive and Wikimedia Commons audio through Med
 
 Windows cache files live under `%APPDATA%\Caolis\cache`. Android cache files live under the app's private `cache` directory. Android may remove these files when storage is low.
 
-Search includes public Zaycev pages, Deezer, Audius, Internet Archive, Wikimedia Commons, and Apple Music. Zaycev results link to the public track page. Deezer previews play when the API supplies a preview URL and are labelled in the interface. Full playback depends on an available stream. Lyrics are looked up using LRCLIB, public lyrics on matching Zaycev pages, and Lyrics.ovh. Provider availability and regional restrictions can affect results.
+Search includes Zaycev, Audius, Internet Archive, and Wikimedia Commons. Zaycev playback resolves the public player's audio URL when a track is opened. Preview-only and catalog-only providers are excluded. Tracks shorter than 35 seconds are hidden from the library and search without deleting local files. When duration is initially unknown, the player checks it after preparation. Lyrics are looked up using LRCLIB, public lyrics on matching Zaycev pages, and Lyrics.ovh. Provider availability and regional restrictions can affect results.
+
+Playback fades in and out over 1.5 seconds. Android analyzes PCM buffers as they arrive, with a 2.5 ms minimum interval between waveform updates. Drawing follows the display refresh rate.

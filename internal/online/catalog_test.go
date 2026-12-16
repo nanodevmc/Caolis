@@ -36,7 +36,13 @@ func TestCatalogSources(t *testing.T) {
 	c := NewCatalog()
 	c.client, c.commons, c.deezer, c.itunes = server.Client(), server.URL+"/commons", server.URL+"/deezer", server.URL+"/itunes"
 	c.audius = server.URL + "/audius"
-	for _, source := range []string{"audius", "commons", "deezer", "itunes"} {
+	for _, source := range []string{"deezer", "itunes"} {
+		tracks, err := c.SearchSource(context.Background(), "piano", source)
+		if err != nil || len(tracks) != 0 {
+			t.Fatalf("%s exposed catalog previews: %+v, %v", source, tracks, err)
+		}
+	}
+	for _, source := range []string{"audius", "commons"} {
 		tracks, err := c.SearchSource(context.Background(), "piano", source)
 		if err != nil || len(tracks) != 1 {
 			t.Fatalf("%s: tracks=%+v err=%v", source, tracks, err)
@@ -49,9 +55,6 @@ func TestCatalogSources(t *testing.T) {
 		}
 		if source == "audius" && tracks[0].StreamURL != server.URL+"/audius/tracks/abc/stream?app_name=Caolis" {
 			t.Errorf("unexpected Audius stream %s", tracks[0].StreamURL)
-		}
-		if (source == "deezer" || source == "itunes") && tracks[0].StreamURL != "" {
-			t.Errorf("catalog-only source must not expose a stream: %s", source)
 		}
 	}
 }

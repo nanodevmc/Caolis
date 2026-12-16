@@ -139,7 +139,15 @@ func (s *AppService) UpdateProfileName(name string) error {
 	return nil
 }
 
-func (s *AppService) GetLibrary() []domain.Track { return s.catalog.All() }
+func fullTrack(track domain.Track) bool {
+	return !track.Preview && (track.DurationSeconds <= 0 || track.DurationSeconds >= 35)
+}
+
+func fullTrackList(tracks []domain.Track) []domain.Track {
+	return slices.DeleteFunc(tracks, func(track domain.Track) bool { return !fullTrack(track) })
+}
+
+func (s *AppService) GetLibrary() []domain.Track { return fullTrackList(s.catalog.All()) }
 
 func (s *AppService) SearchOnline(query string) ([]domain.Track, error) {
 	log.Printf("online search started: query_length=%d", len([]rune(query)))
@@ -186,13 +194,13 @@ func (s *AppService) SearchOnline(query string) ([]domain.Track, error) {
 func (s *AppService) GetPlayerState() player.State { return s.player.Snapshot() }
 
 func (s *AppService) allTracks() []domain.Track {
-	tracks := s.catalog.All()
+	tracks := s.GetLibrary()
 	s.mu.RLock()
 	for _, track := range s.onlineTracks {
 		tracks = append(tracks, track)
 	}
 	s.mu.RUnlock()
-	return tracks
+	return fullTrackList(tracks)
 }
 
 func (s *AppService) getOnlineTrack(id string) (domain.Track, bool) {
@@ -340,13 +348,14 @@ func (s *AppService) RemoveMusicFolder(path string) error {
 		delete(s.scanCancels, path)
 	}
 	s.mu.Unlock()
-	s.publish("library:updated", s.catalog.RemoveRoot(path))
+	s.catalog.RemoveRoot(path)
+	s.publish("library:updated", s.GetLibrary())
 	return nil
 }
 
 func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
 	log.Printf("playback requested: track_id=%s", id)
-	tracks := s.catalog.All()
+	tracks := s.GetLibrary()
 	selected, ok := s.catalog.Get(id)
 	if !ok {
 		selected, ok = s.getOnlineTrack(id)
@@ -359,6 +368,9 @@ func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
 	}
 	if !ok {
 		return domain.Track{}, errors.New("track was not found in the library")
+	}
+	if !fullTrack(selected) {
+		return domain.Track{}, errors.New("track is shorter than 35 seconds or is a preview")
 	}
 	if len(tracks) == 0 {
 		return domain.Track{}, player.ErrEmptyQueue
@@ -394,7 +406,7 @@ func (s *AppService) PlayWave(trackIDs []string) (domain.Track, error) {
 			continue
 		}
 		track, ok := s.getTrack(id)
-		if !ok {
+		if !ok || !fullTrack(track) {
 			continue
 		}
 		seen[id] = struct{}{}
@@ -478,6 +490,9 @@ func (s *AppService) AddToQueue(id string) error {
 	if !ok {
 		return errors.New("track was not found in the library")
 	}
+	if !fullTrack(track) {
+		return errors.New("track is shorter than 35 seconds or is a preview")
+	}
 	s.player.Add(track)
 	s.publish("player:state", s.player.Snapshot())
 	return nil
@@ -503,7 +518,7 @@ func (s *AppService) ToggleLike(id string) (bool, error) {
 	}); err != nil {
 		return false, err
 	}
-	s.publish("library:updated", s.catalog.All())
+	s.publish("library:updated", s.GetLibrary())
 	return liked, nil
 }
 
@@ -710,7 +725,8 @@ func (s *AppService) startScan(root string) {
 		if ctx.Err() != nil {
 			return
 		}
-		s.publish("library:updated", s.catalog.Merge(tracks))
+		s.catalog.Merge(tracks)
+		s.publish("library:updated", s.GetLibrary())
 	}()
 }
 

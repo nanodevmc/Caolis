@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import com.caolis.core.Core
+import com.caolis.android.playback.ZaycevStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -29,11 +30,11 @@ object AudioFeatureAnalyzer {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
-            val uri = Uri.parse(mediaUri)
+            val uri = ZaycevStream.resolve(Uri.parse(mediaUri))
             if (uri.scheme == "content" || uri.scheme == "file" || uri.scheme == null) {
                 extractor.setDataSource(context, uri, null)
             } else {
-                extractor.setDataSource(mediaUri)
+                extractor.setDataSource(uri.toString())
             }
             val trackIndex = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true

@@ -31,10 +31,10 @@ object TrackSearch {
     }
 
     fun merge(local: List<Track>, remote: List<Track>, query: String): List<Track> {
-        if (remote.isEmpty() && query.isBlank()) return local
+        if (remote.isEmpty() && query.isBlank()) return local.filter { it.isFullLength }
         val seen = mutableSetOf<String>()
         val q = normalize(query)
-        return (local + remote).sortedByDescending { track ->
+        return (local + remote.filter { it.mediaUri.isNotBlank() }).filter { it.isFullLength }.sortedByDescending { track ->
             val title = normalize(track.title)
             val artist = normalize(track.artist)
             (if (title == q) 8 else if (title.startsWith(q) && q.isNotEmpty()) 5 else 0) +

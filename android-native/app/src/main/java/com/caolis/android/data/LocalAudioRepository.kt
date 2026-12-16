@@ -30,6 +30,7 @@ class LocalAudioRepository(private val context: Context) {
                     val uri = file.uri
                     val id = sha256(uri.toString()).take(24)
                     val metadata = readMetadata(uri, file.name.orEmpty(), id)
+                    if (metadata.duration in 1..34) continue
                     tracks += Track(
                         id = id,
                         title = metadata.title,

@@ -90,6 +90,7 @@ func main() {
 		DisableResize:    true,
 		AlwaysOnTop:      true,
 		Frameless:        true,
+		BackgroundType:   application.BackgroundTypeTransparent,
 		Hidden:           true,
 		BackgroundColour: application.NewRGB(16, 19, 12),
 		URL:              "/?mini=1",

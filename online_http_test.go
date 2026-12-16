@@ -21,6 +21,9 @@ func TestProviderURLValidation(t *testing.T) {
 	if !safeProviderURL("https://ia800000.archive.org/file") {
 		t.Fatal("rejected archive host")
 	}
+	if !safeProviderURL("https://zaycev.ember.zerocdn.com/track/1.mp3") || safeProviderURL("https://other.zerocdn.com/file") {
+		t.Fatal("unexpected Zaycev CDN validation")
+	}
 }
 
 func TestCachedOnlineAudioSupportsRange(t *testing.T) {

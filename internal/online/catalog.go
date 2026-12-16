@@ -20,8 +20,7 @@ import (
 	"github.com/nanodevmc/caolis/internal/netcache"
 )
 
-// Catalog searches independent sources. Entries without StreamURL open their
-// source page. Only freely licensed files are offered for in-app playback.
+// Catalog searches independent sources for full, playable tracks.
 type Catalog struct {
 	client  *http.Client
 	archive *Provider
@@ -34,7 +33,7 @@ type Catalog struct {
 
 // Search combines independent providers and keeps usable streams ahead of catalog links.
 func (c *Catalog) Search(ctx context.Context, query string) ([]domain.Track, error) {
-	sources := []string{"zaycev", "deezer", "audius", "archive", "commons", "itunes"}
+	sources := []string{"zaycev", "audius", "archive", "commons"}
 	type result struct {
 		tracks []domain.Track
 		err    error
@@ -114,22 +113,44 @@ func (c *Catalog) SearchSource(ctx context.Context, query, source string) ([]dom
 	if len([]rune(query)) < 2 {
 		return []domain.Track{}, nil
 	}
+	var tracks []domain.Track
+	var err error
 	switch source {
 	case "archive":
-		return c.archive.Search(ctx, query)
+		tracks, err = c.archive.Search(ctx, query)
 	case "commons":
-		return c.searchCommons(ctx, query)
+		tracks, err = c.searchCommons(ctx, query)
 	case "deezer":
-		return c.searchDeezer(ctx, query)
+		// This provider supplies previews only.
+		return []domain.Track{}, nil
 	case "itunes":
-		return c.searchITunes(ctx, query)
+		// The catalog links do not provide full playback.
+		return []domain.Track{}, nil
 	case "audius":
-		return c.searchAudius(ctx, query)
+		tracks, err = c.searchAudius(ctx, query)
 	case "zaycev":
-		return c.searchZaycev(ctx, query)
+		tracks, err = c.searchZaycev(ctx, query)
 	default:
 		return nil, fmt.Errorf("unknown catalog source %q", source)
 	}
+	if err != nil {
+		return nil, err
+	}
+	return fullTracks(tracks), nil
+}
+
+const minimumTrackSeconds = 35
+
+// Unknown durations are checked by the player after the stream is prepared.
+func fullTracks(tracks []domain.Track) []domain.Track {
+	result := make([]domain.Track, 0, len(tracks))
+	for _, track := range tracks {
+		if track.Preview || track.StreamURL == "" || (track.DurationSeconds > 0 && track.DurationSeconds < minimumTrackSeconds) {
+			continue
+		}
+		result = append(result, track)
+	}
+	return result
 }
 
 func (c *Catalog) get(ctx context.Context, endpoint string, target any) error {

@@ -2,6 +2,7 @@ package online
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -11,7 +12,7 @@ func TestLiveCatalogSources(t *testing.T) {
 	if os.Getenv("CAOLIS_LIVE_TEST") != "1" {
 		t.Skip("set CAOLIS_LIVE_TEST=1 to contact public catalogs")
 	}
-	for _, source := range []string{"audius", "commons", "deezer", "itunes", "archive"} {
+	for _, source := range []string{"audius", "commons", "archive"} {
 		t.Run(source, func(t *testing.T) {
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
@@ -23,6 +24,53 @@ func TestLiveCatalogSources(t *testing.T) {
 			t.Logf("%s returned %d results", source, len(tracks))
 		})
 	}
+}
+
+func TestLiveZaycevPlayback(t *testing.T) {
+	if os.Getenv("CAOLIS_LIVE_TEST") != "1" {
+		t.Skip("set CAOLIS_LIVE_TEST=1 to test playback")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	c := NewCatalog()
+	tracks, err := c.SearchSource(ctx, "madk1d", "zaycev")
+	if err != nil || len(tracks) == 0 {
+		t.Fatalf("search: %v", err)
+	}
+	id, ok := ZaycevStreamID(tracks[0].StreamURL)
+	if !ok {
+		t.Fatal("missing resolver")
+	}
+	address, err := c.ResolveZaycevStream(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-31")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1)")
+	req.Header.Set("Referer", "https://zaycev.net/")
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSHandshakeTimeout = 5 * time.Second
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport}
+	var resp *http.Response
+	for attempt := 0; attempt < 4; attempt++ {
+		resp, err = client.Do(req.Clone(ctx))
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent {
+		t.Fatalf("audio range: HTTP %d", resp.StatusCode)
+	}
+	t.Logf("full stream responds with %s", resp.Header.Get("Content-Type"))
 }
 
 func TestLiveZaycev(t *testing.T) {

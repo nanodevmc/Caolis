@@ -1,6 +1,7 @@
 package online
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,10 +21,98 @@ var nextData = regexp.MustCompile(`(?s)<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)
 var zaycevTrackPath = regexp.MustCompile(`/pages/[0-9]+/([0-9]+)\.shtml`)
 
 type zaycevTrack struct {
-	Title    string `json:"track"`
-	Artist   string `json:"artistName"`
-	Duration string `json:"duration"`
-	Artwork  string `json:"imageJpg"`
+	Title           string `json:"track"`
+	Artist          string `json:"artistName"`
+	Duration        string `json:"duration"`
+	Artwork         string `json:"imageJpg"`
+	PlaybackEnabled *bool  `json:"playbackEnabled"`
+	NotAvailable    bool   `json:"notAvailable"`
+}
+
+var zaycevID = regexp.MustCompile(`^[0-9]{1,16}$`)
+var zaycevHash = regexp.MustCompile(`^[a-fA-F0-9]{8,128}$`)
+
+// ZaycevStreamURI identifies a track for resolution at playback time.
+func ZaycevStreamURI(id string) string { return "zaycev://track/" + id }
+
+// ZaycevStreamID accepts only the internal track URI, never an arbitrary URL.
+func ZaycevStreamID(uri string) (string, bool) {
+	id := strings.TrimPrefix(uri, "zaycev://track/")
+	return id, id != uri && zaycevID.MatchString(id)
+}
+
+// ResolveZaycevStream uses the same public playback requests as the site's player.
+// The streaming URL is obtained on demand because it may expire.
+func (c *Catalog) ResolveZaycevStream(ctx context.Context, id string) (string, error) {
+	if !zaycevID.MatchString(id) {
+		return "", fmt.Errorf("invalid Zaycev track ID")
+	}
+	base := strings.TrimRight(c.zaycev, "/") + "/api/external/track/"
+	payload, _ := json.Marshal(struct {
+		TrackIDs     []string `json:"trackIds"`
+		Subscription any      `json:"subscription"`
+	}{TrackIDs: []string{id}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"filezmeta", bytes.NewReader(payload))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1)")
+	req.Header.Set("Referer", strings.TrimRight(c.zaycev, "/")+"/")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	var metadata struct {
+		Tracks []struct {
+			ID        json.Number `json:"id"`
+			Streaming string      `json:"streaming"`
+		} `json:"tracks"`
+	}
+	err = decodeZaycevResponse(resp, &metadata)
+	if err != nil {
+		return "", err
+	}
+	hash := ""
+	for _, track := range metadata.Tracks {
+		if track.ID.String() == id && zaycevHash.MatchString(track.Streaming) {
+			hash = track.Streaming
+			break
+		}
+	}
+	if hash == "" {
+		return "", fmt.Errorf("Zaycev playback is unavailable")
+	}
+	req, err = http.NewRequestWithContext(ctx, http.MethodGet, base+"play/"+hash, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1)")
+	req.Header.Set("Referer", strings.TrimRight(c.zaycev, "/")+"/")
+	resp, err = c.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	var playback struct {
+		URL string `json:"url"`
+	}
+	if err = decodeZaycevResponse(resp, &playback); err != nil {
+		return "", err
+	}
+	u, err := url.Parse(playback.URL)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" ||
+		!(u.Hostname() == "zaycev.net" || strings.HasSuffix(u.Hostname(), ".zaycev.net")) {
+		return "", fmt.Errorf("invalid Zaycev audio URL")
+	}
+	return playback.URL, nil
+}
+
+func decodeZaycevResponse(resp *http.Response, target any) error {
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("Zaycev returned HTTP %d", resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(target)
 }
 
 type zaycevState struct {
@@ -81,7 +170,7 @@ func (c *Catalog) searchZaycev(ctx context.Context, query string) ([]domain.Trac
 	for _, path := range zaycevTrackPath.FindAllString(string(body), -1) {
 		id := zaycevTrackPath.FindStringSubmatch(path)[1]
 		item, ok := state.Props.State.Playlist.Info[id]
-		if !ok || seen[id] || strings.TrimSpace(item.Title) == "" {
+		if !ok || seen[id] || !zaycevID.MatchString(id) || strings.TrimSpace(item.Title) == "" || item.NotAvailable || (item.PlaybackEnabled != nil && !*item.PlaybackEnabled) {
 			continue
 		}
 		seen[id] = true
@@ -97,7 +186,8 @@ func (c *Catalog) searchZaycev(ctx context.Context, query string) ([]domain.Trac
 			art = ""
 		}
 		tracks = append(tracks, domain.Track{ID: "zaycev-" + id, Title: item.Title, Artist: item.Artist,
-			DurationSeconds: duration, Source: "Zaycev.net", ArtworkURL: art, PageURL: strings.TrimRight(c.zaycev, "/") + path})
+			DurationSeconds: duration, Source: "Zaycev.net", ArtworkURL: art, PageURL: strings.TrimRight(c.zaycev, "/") + path,
+			StreamURL: ZaycevStreamURI(id)})
 		if len(tracks) >= 50 {
 			break
 		}

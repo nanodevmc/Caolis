@@ -7,6 +7,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -28,7 +29,8 @@ internal object AudioCache {
         .digest(uri.toByteArray()).joinToString("") { "%02x".format(it) }
 
     fun factory(context: Context): DataSource.Factory {
-        val upstream = DefaultDataSource.Factory(context.applicationContext)
+        val http = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0 (compatible; Caolis/0.1)")
+        val upstream = DefaultDataSource.Factory(context.applicationContext, http)
         val cached = CacheDataSource.Factory().setCache(get(context.applicationContext))
             .setUpstreamDataSourceFactory(upstream).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         return DataSource.Factory { SelectiveSource(upstream, cached) }
@@ -42,10 +44,13 @@ internal object AudioCache {
             delegate?.addTransferListener(transferListener)
         }
         override fun open(dataSpec: DataSpec): Long {
+            val resolved = if (dataSpec.uri.scheme == "zaycev")
+                dataSpec.buildUpon().setUri(ZaycevStream.resolve(dataSpec.uri))
+                    .setHttpRequestHeaders(dataSpec.httpRequestHeaders + ("Referer" to "https://zaycev.net/")).build() else dataSpec
             val source = if (dataSpec.key?.startsWith("caolis-open:") == true) cached.createDataSource() else direct.createDataSource()
             delegate = source
             listeners.forEach(source::addTransferListener)
-            return source.open(dataSpec)
+            return source.open(resolved)
         }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = delegate!!.read(buffer, offset, length)
         override fun getUri(): Uri? = delegate?.uri

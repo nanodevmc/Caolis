@@ -12,6 +12,16 @@ import (
 	"github.com/nanodevmc/caolis/internal/preferences"
 )
 
+func TestFullTrackFilter(t *testing.T) {
+	tracks := fullTrackList([]domain.Track{
+		{ID: "short", DurationSeconds: 34}, {ID: "preview", DurationSeconds: 90, Preview: true},
+		{ID: "full", DurationSeconds: 35}, {ID: "unknown"},
+	})
+	if len(tracks) != 2 || tracks[0].ID != "full" || tracks[1].ID != "unknown" {
+		t.Fatalf("unexpected tracks: %+v", tracks)
+	}
+}
+
 func TestCacheArtworkSkipsDiskWorkForTracksWithoutArtwork(t *testing.T) {
 	cacheDir := filepath.Join(t.TempDir(), "artwork")
 	service := &AppService{artCache: cacheDir}

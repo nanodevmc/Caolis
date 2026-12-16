@@ -46,6 +46,17 @@ func SearchCatalogSourceJSON(query, source string) string {
 	return jsonString(tracks)
 }
 
+// ResolveZaycevStream obtains the current playback URL for a public track.
+func ResolveZaycevStream(id string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	address, err := online.NewCatalog().ResolveZaycevStream(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return address
+}
+
 func ArtistInfoJSON(name, language string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()

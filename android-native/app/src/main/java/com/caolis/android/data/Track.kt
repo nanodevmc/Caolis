@@ -22,6 +22,9 @@ data class Track(
     val skipCount: Int = 0,
     val audioFeatures: List<Float> = emptyList(),
 ) {
+    val isFullLength: Boolean
+        get() = !preview && durationSeconds !in 1..34
+
     val artistNames: List<String>
         get() = artists.ifEmpty { splitArtists(artist) }
 }

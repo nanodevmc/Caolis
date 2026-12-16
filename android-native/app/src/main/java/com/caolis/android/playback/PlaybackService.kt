@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -33,6 +35,15 @@ class PlaybackService : MediaSessionService() {
     private lateinit var audioSink: DefaultAudioSink
     private lateinit var audioManager: AudioManager
     private var countedMediaId: String? = null
+    private val fade = FadeAudioProcessor()
+    private val handler = Handler(Looper.getMainLooper())
+    private val updateFade = object : Runnable {
+        override fun run() {
+            val player = mediaSession?.player ?: return
+            fade.targetGain = FadeEnvelope.gain(player.currentPosition, player.duration)
+            handler.postDelayed(this, 25L)
+        }
+    }
     private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == SettingsStore.KEY_LIKED) mediaSession?.let(::refreshButtons)
     }
@@ -46,7 +57,7 @@ class PlaybackService : MediaSessionService() {
         )
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         audioSink = DefaultAudioSink.Builder(this)
-            .setAudioProcessors(arrayOf(WaveformAudioProcessor()))
+            .setAudioProcessors(arrayOf(fade, WaveformAudioProcessor()))
             .build()
         val renderers = RoutableRenderersFactory(this, audioSink)
         val player = ExoPlayer.Builder(this, renderers)
@@ -70,6 +81,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                fade.targetGain = 0f
                 countedMediaId = null
                 if (player.isPlaying) countCurrent()
                 mediaSession?.let(::refreshButtons)
@@ -78,16 +90,25 @@ class PlaybackService : MediaSessionService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) countCurrent()
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState != Player.STATE_READY) return
+                if (player.duration in 1 until 35_000L) {
+                    if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.pause()
+                }
+            }
         })
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(AudioRouteSessionCallback(audioManager, audioSink))
             .build()
+        handler.post(updateFade)
         getSharedPreferences("caolis", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferencesListener)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        handler.removeCallbacks(updateFade)
         getSharedPreferences("caolis", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(preferencesListener)
         mediaSession?.run {
             player.release()
@@ -197,7 +218,7 @@ internal class WaveformAudioProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
         val now = System.nanoTime()
-        if (now - lastPublishedNs >= 33_000_000L) {
+        if (now - lastPublishedNs >= 2_500_000L) {
             val source = inputBuffer.duplicate().order(java.nio.ByteOrder.nativeOrder())
             val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
             val bytesPerSample = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) 4 else 2

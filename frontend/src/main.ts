@@ -1,6 +1,7 @@
 import "@fontsource-variable/material-symbols-rounded";
 import { Events } from "@wailsio/runtime";
 import { toDataURL } from "qrcode";
+import { playbackGain } from "./audio-envelope";
 import { AppService } from "../bindings/github.com/nanodevmc/caolis";
 import type { Track as BackendTrack } from "../bindings/github.com/nanodevmc/caolis/internal/domain/models";
 import type { State as BackendPlayerState } from "../bindings/github.com/nanodevmc/caolis/internal/player/models";
@@ -41,6 +42,20 @@ let trackSearchIndex = new Map<string, string>();
 let introStep = 0;
 const audio = new Audio();
 audio.preload = "metadata";
+let gainFrame = 0;
+function updateAudioGain() {
+    audio.volume = Math.max(0, Math.min(1, playerState.volume)) * playbackGain(audio.currentTime, audio.duration);
+}
+function animateAudioGain() {
+    if (audio.paused || audio.ended) { gainFrame = 0; return; }
+    updateAudioGain();
+    gainFrame = requestAnimationFrame(animateAudioGain);
+}
+audio.addEventListener("play", () => {
+    cancelAnimationFrame(gainFrame);
+    animateAudioGain();
+});
+audio.addEventListener("pause", () => { cancelAnimationFrame(gainFrame); gainFrame = 0; });
 
 const t = (key: keyof typeof messages.en) => messages[settings?.language ?? "en"][key] ?? messages.en[key];
 function applyTheme(theme: string) {
@@ -342,12 +357,13 @@ async function setCurrent(track: Track, autoplay = true) {
         audio.removeAttribute("src");
         audio.load();
         try {
-            const openStream = track.streamUrl && !track.preview && (track.source === "Internet Archive" || track.source.startsWith("Wikimedia Commons"));
+            const openStream = track.streamUrl && !track.preview && (track.streamUrl.startsWith("zaycev://") || track.source === "Internet Archive" || track.source.startsWith("Wikimedia Commons"));
             const source = openStream ? `/online-media/${track.id}` : track.streamUrl || await AppService.MediaURL(track.id);
             if (sequence !== audioLoadSequence || currentTrack?.id !== track.id) return;
             audio.src = source;
             audioTrackID = track.id;
             audio.load();
+            updateAudioGain();
             if (playerState.isPlaying && autoplay) void audio.play().catch(() => showToast(t("clickToPlay")));
         } catch (error) {
             if (sequence === audioLoadSequence) console.error("Could not load track", error);
@@ -416,7 +432,7 @@ async function handleAction(action: string, target?: HTMLElement) {
         activeView = "full-player"; renderShell();
         if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
             document.querySelector(".full-player")?.animate(
-                [{ opacity: 0, transform: "translateY(28px)" }, { opacity: 1, transform: "translateY(0)" }],
+                [{ transform: "translateY(28px)" }, { transform: "translateY(0)" }],
                 { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" },
             );
         }
@@ -424,7 +440,7 @@ async function handleAction(action: string, target?: HTMLElement) {
         const player = document.querySelector(".full-player");
         if (player && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
             await player.animate(
-                [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(36px)" }],
+                [{ transform: "translateY(0)" }, { transform: "translateY(36px)" }],
                 { duration: 220, easing: "ease-in", fill: "forwards" },
             ).finished.catch(() => undefined);
         }
@@ -440,7 +456,7 @@ async function handleAction(action: string, target?: HTMLElement) {
         if (!isMini) {
             if (isPlaying && currentTrack && audioTrackID !== currentTrack.id) void setCurrent(currentTrack, true);
             else if (isPlaying && audioTrackID === currentTrack?.id && audio.paused) void audio.play().catch(() => showToast(t("clickToPlay")));
-            else audio.pause();
+            else if (!isPlaying) audio.pause();
         }
         renderPlayer();
     } else if (action === "next") {
@@ -541,7 +557,8 @@ function bindEvents() {
             await AppService.UpdateQuickActions(settings.quickActions);
         } else if (target.id === "volume") {
             const value = Number(target.value);
-            audio.volume = value;
+            playerState.volume = value;
+            updateAudioGain();
             await AppService.SetVolume(value);
         }
     });
@@ -556,7 +573,7 @@ function bindEvents() {
             }
             else renderView();
         }
-        if (target.id === "volume") audio.volume = Number(target.value);
+        if (target.id === "volume") { playerState.volume = Number(target.value); updateAudioGain(); }
         if (target.id === "seek" && audio.duration) audio.currentTime = (Number(target.value) / 1000) * audio.duration;
     });
     audio.addEventListener("timeupdate", () => {
@@ -566,6 +583,12 @@ function bindEvents() {
         if (current) current.textContent = duration(audio.currentTime);
     });
     audio.addEventListener("loadedmetadata", () => {
+        updateAudioGain();
+        if (currentTrack && Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 35) {
+            audio.pause();
+            void AppService.AutoNextTrack().catch(() => undefined);
+            return;
+        }
         const total = document.querySelector("#total-time");
         if (total) total.textContent = duration(audio.duration);
     });
@@ -583,9 +606,9 @@ function bindEvents() {
     Events.On("player:state", event => {
         playerState = event.data as PlayerState;
         if (!isMini) {
-            audio.volume = playerState.volume;
+            updateAudioGain();
             if (playerState.isPlaying && currentTrack && audioTrackID === currentTrack.id && audio.paused) void audio.play().catch(() => undefined);
-            else audio.pause();
+            else if (!playerState.isPlaying) audio.pause();
         }
         renderPlayer();
     });
@@ -637,7 +660,7 @@ async function start() {
         rebuildTrackSearchIndex(tracks);
         const savedPlayerState = await AppService.GetPlayerState();
         playerState = { ...savedPlayerState, queue: savedPlayerState.queue ?? [] };
-        audio.volume = playerState.volume;
+        updateAudioGain();
         currentTrack = tracks.find(track => track.id === playerState.currentId) ?? null;
         bindEvents();
         await refreshAudioOutputs();

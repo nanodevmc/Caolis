@@ -80,6 +80,6 @@ class OpenAudioRepository {
     }
 
     companion object {
-        val SOURCES = listOf("zaycev", "deezer", "audius", "archive", "commons", "itunes")
+        val SOURCES = listOf("zaycev", "audius", "archive", "commons")
     }
 }

@@ -23,8 +23,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateContentSize
@@ -86,6 +84,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
@@ -319,9 +318,9 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, if (SettingsStore(this).language == "ru") "Плеер ещё подключается" else "Player is connecting", Toast.LENGTH_SHORT).show()
             return
         }
-        if (track.mediaUri.isBlank()) return
+        if (track.mediaUri.isBlank() || !track.isFullLength) return
         AppLogger.write(this, "INFO", "playback requested: source=${track.source}, queue_size=${queue.size}, wave=$wave")
-        playQueue = (queue + track).filter { it.mediaUri.isNotBlank() }.distinctBy { it.id }
+        playQueue = (queue + track).filter { it.mediaUri.isNotBlank() && it.isFullLength }.distinctBy { it.id }
         val index = playQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         controller.apply {
             repeatMode = if (wave) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
@@ -741,13 +740,15 @@ private fun CaolisApp(
     }
     AnimatedVisibility(
         visible = fullPlayer,
-        enter = slideInVertically(tween(300)) { it } + fadeIn(tween(220)),
-        exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(220)),
+        enter = slideInVertically(tween(300)) { it },
+        exit = slideOutVertically(tween(260)) { it },
         modifier = Modifier.fillMaxSize(),
     ) {
-        Box(Modifier.fillMaxSize().background(Ink.copy(alpha = .96f)).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Box(Modifier.fillMaxSize().background(Ink).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            CompositionLocalProvider(LocalContentColor provides Color(0xFFEDF2E5)) {
             FullPlayerScreen(PaddingValues(), nowPlaying, isPlaying, playbackPosition, playbackDuration, text,
                 onBack = ::goBack, onSeek = onSeekTo, onPrevious = onPreviousTrack, onToggle = onTogglePlayback, onNext = onNextTrack)
+            }
         }
     }
     if (showOnboarding) {
@@ -878,7 +879,7 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
             else Surface(Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(CaolisIcons.GraphicEq, null, tint = Lime, modifier = Modifier.size(56.dp)) } }
             Waveform(playing, Modifier.fillMaxWidth().height(52.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(track?.title ?: text.myWave, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track?.title ?: text.myWave, color = Color(0xFFEDF2E5), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (track != null) ArtistLinks(track)
                 if (track?.preview == true) {
                     Text(if (ru) "Превью трека" else "Track preview", color = Muted, fontSize = 12.sp)
@@ -952,11 +953,15 @@ private fun parseTimedLyrics(raw: String): List<Pair<Long, String>> = raw.lineSe
 private fun Waveform(playing: Boolean = false, modifier: Modifier = Modifier) {
     var frameTime by remember { mutableLongStateOf(0L) }
     val smoothed = remember { FloatArray(PlaybackWaveform.BAR_COUNT) }
+    val lastFrame = remember { longArrayOf(0L) }
     LaunchedEffect(playing) {
         if (playing) while (true) withFrameNanos { frameTime = it }
     }
     Canvas(modifier) {
         val frame = frameTime
+        val elapsed = if (lastFrame[0] == 0L) 16.0 else ((frame - lastFrame[0]) / 1_000_000.0).coerceIn(1.0, 100.0)
+        val smoothing = (1.0 - kotlin.math.exp(-elapsed / 45.0)).toFloat()
+        lastFrame[0] = frame
         val levels = PlaybackWaveform.snapshot()
         val count = PlaybackWaveform.BAR_COUNT
         val slot = size.width / count
@@ -964,7 +969,7 @@ private fun Waveform(playing: Boolean = false, modifier: Modifier = Modifier) {
         repeat(count) { index ->
             val target = if (playing && frame > 0L) levels[index].coerceIn(0f, 1f)
                 else (0.03f + 0.14f * kotlin.math.abs(kotlin.math.sin(index * 0.26f)))
-            smoothed[index] = if (playing) smoothed[index] + (target - smoothed[index]) * 0.3f else target
+            smoothed[index] = if (playing) smoothed[index] + (target - smoothed[index]) * smoothing else target
             val amplitude = smoothed[index]
             val height = size.height * (.06f + kotlin.math.sqrt(amplitude) * .9f)
             drawRoundRect(Lime.copy(alpha = .26f + amplitude * .74f), topLeft = androidx.compose.ui.geometry.Offset(index * slot + (slot - barWidth) / 2f, (size.height - height) / 2f), size = androidx.compose.ui.geometry.Size(barWidth, height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth))
@@ -1248,7 +1253,7 @@ private fun PlayerDock(track: Track, playing: Boolean, position: LongState, dura
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF22281B).copy(alpha = .92f)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF22281B).copy(alpha = .78f)),
     ) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             TrackArtwork(track, Modifier.size(44.dp))
