@@ -29,26 +29,27 @@ type AppService struct {
 	catalog  *library.Catalog
 	player   *player.Queue
 	history  *listening.Store
-	online   *online.Provider
+	online   *online.Catalog
 	artCache string
 
-	mu           sync.RWMutex
-	mainWindow   application.Window
-	miniWindow   application.Window
-	tray         *application.SystemTray
-	scanCancels  map[string]context.CancelFunc
-	scanTokens   map[string]uint64
-	scanSequence uint64
-	onlineTracks map[string]domain.Track
-	onlineOrder  []string
-	onlineCancel context.CancelFunc
-	waveActive   bool
+	mu            sync.RWMutex
+	mainWindow    application.Window
+	miniWindow    application.Window
+	tray          *application.SystemTray
+	scanCancels   map[string]context.CancelFunc
+	scanTokens    map[string]uint64
+	scanSequence  uint64
+	onlineTracks  map[string]domain.Track
+	onlineArtwork map[string]string
+	onlineOrder   []string
+	onlineCancel  context.CancelFunc
+	waveActive    bool
 }
 
 func NewAppService(settings *preferences.Store, catalog *library.Catalog, queue *player.Queue, history *listening.Store, artworkCache string) *AppService {
 	return &AppService{
-		settings: settings, catalog: catalog, player: queue, history: history, online: online.NewProvider(), artCache: artworkCache,
-		scanCancels: make(map[string]context.CancelFunc), scanTokens: make(map[string]uint64), onlineTracks: make(map[string]domain.Track),
+		settings: settings, catalog: catalog, player: queue, history: history, online: online.NewCatalog(), artCache: artworkCache,
+		scanCancels: make(map[string]context.CancelFunc), scanTokens: make(map[string]uint64), onlineTracks: make(map[string]domain.Track), onlineArtwork: make(map[string]string),
 	}
 }
 
@@ -168,7 +169,12 @@ func (s *AppService) SearchOnline(query string) ([]domain.Track, error) {
 	}
 	s.mu.Lock()
 	order := make([]string, 0, len(results))
-	for _, track := range results {
+	for i, track := range results {
+		if safeProviderURL(track.ArtworkURL) {
+			s.onlineArtwork[track.ID] = track.ArtworkURL
+			track.ArtworkURL = "/online-art/" + track.ID
+			results[i] = track
+		}
 		s.onlineTracks[track.ID] = track
 		order = append(order, track.ID)
 	}
@@ -214,7 +220,7 @@ func (s *AppService) onlineQueue(selected domain.Track) []domain.Track {
 	tracks := make([]domain.Track, 0, len(s.onlineOrder))
 	found := false
 	for _, id := range s.onlineOrder {
-		if track, ok := s.onlineTracks[id]; ok {
+		if track, ok := s.onlineTracks[id]; ok && track.StreamURL != "" {
 			tracks = append(tracks, track)
 			found = found || id == selected.ID
 		}
@@ -345,6 +351,9 @@ func (s *AppService) PlayFromLibrary(id string) (domain.Track, error) {
 	if !ok {
 		selected, ok = s.getOnlineTrack(id)
 		if ok {
+			if selected.StreamURL == "" {
+				return domain.Track{}, errors.New("this catalog entry has no playable stream")
+			}
 			tracks = s.onlineQueue(selected)
 		}
 	}

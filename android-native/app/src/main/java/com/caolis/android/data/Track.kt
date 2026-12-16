@@ -13,6 +13,7 @@ data class Track(
     val durationSeconds: Int = 0,
     val source: String = "Local library",
     val mediaUri: String,
+    val preview: Boolean = false,
     val artworkUri: Uri? = null,
     val pageUri: Uri? = null,
     val licenseUri: Uri? = null,

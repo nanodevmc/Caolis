@@ -19,3 +19,15 @@ func TestLiveLyricsLookup(t *testing.T) {
 	}
 	t.Logf("lyrics source: %s", record.Source)
 }
+
+func TestLiveZaycevLyrics(t *testing.T) {
+	if os.Getenv("CAOLIS_LIVE_TEST") != "1" {
+		t.Skip("set CAOLIS_LIVE_TEST=1 to contact Zaycev")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	record, err := NewProvider().lookupZaycev(ctx, Query{Title: "вредные привычки", Artist: "madk1d"})
+	if err != nil || record == nil || !hasLyrics(*record) {
+		t.Fatalf("published lyrics unavailable: found=%t err=%v", record != nil, err)
+	}
+}

@@ -19,12 +19,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -41,6 +52,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -106,10 +119,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -137,6 +152,7 @@ import com.caolis.android.data.TrackFeatureStore
 import com.caolis.android.data.ProfileTransfer
 import com.caolis.android.data.ProfileTransferCodec
 import com.caolis.android.playback.PlaybackService
+import com.caolis.android.playback.AudioCache
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import com.journeyapps.barcodescanner.ScanContract
@@ -318,6 +334,7 @@ class MainActivity : ComponentActivity() {
     private fun mediaItem(track: Track) = MediaItem.Builder()
         .setMediaId(track.id)
         .setUri(track.mediaUri)
+        .setCustomCacheKey(if (!track.preview && (track.source == "Internet Archive" || track.source.startsWith("Wikimedia Commons"))) AudioCache.key(track.mediaUri) else null)
         .setMediaMetadata(MediaMetadata.Builder()
             .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
             .setArtworkUri(track.artworkUri)
@@ -327,6 +344,8 @@ class MainActivity : ComponentActivity() {
                 putString("genre", track.genre)
                 putString("language", track.language)
                 putInt("durationSeconds", track.durationSeconds)
+                putBoolean("preview", track.preview)
+                putString("pageUri", track.pageUri?.toString())
                 putStringArrayList("artists", ArrayList(track.artistNames))
             }).build())
         .build()
@@ -340,6 +359,8 @@ class MainActivity : ComponentActivity() {
             artists = extras?.getStringArrayList("artists").orEmpty(), album = meta.albumTitle?.toString().orEmpty(),
             genre = extras?.getString("genre").orEmpty(), language = extras?.getString("language").orEmpty(),
             durationSeconds = extras?.getInt("durationSeconds") ?: 0, source = extras?.getString("source").orEmpty(),
+            preview = extras?.getBoolean("preview") ?: false,
+            pageUri = extras?.getString("pageUri")?.let(Uri::parse),
             mediaUri = extras?.getString("mediaUri").orEmpty(), artworkUri = meta.artworkUri,
             liked = item.mediaId in SettingsStore(this).likedIds(),
         )
@@ -348,7 +369,7 @@ class MainActivity : ComponentActivity() {
     private fun recordPlayback(track: Track) {
         lifecycleScope.launch {
             val saved = track.audioFeatures.ifEmpty { withContext(Dispatchers.IO) { trackFeatureStore.get(track.id) } }
-            if (saved.isNotEmpty()) SettingsStore(this@MainActivity).recordAudioFeatures(saved) else analyzeTrack(track)
+            if (saved.isNotEmpty()) SettingsStore(this@MainActivity).recordAudioFeatures(saved) else if (!track.preview) analyzeTrack(track)
         }
     }
 
@@ -470,7 +491,8 @@ private fun CaolisApp(
     val onlineRepository = remember { OpenAudioRepository() }
     var language by remember { mutableStateOf(store.language) }
     val navigation = remember { mutableStateListOf(Destination(Page.HOME)) }
-    val destination = navigation.last()
+    val fullPlayer = navigation.last().page == Page.FULL_PLAYER
+    val destination = if (fullPlayer && navigation.size > 1) navigation[navigation.lastIndex - 1] else navigation.last()
     val page = destination.page
     fun navigate(target: Page, artist: String? = null) {
         val next = Destination(target, artist)
@@ -624,7 +646,7 @@ private fun CaolisApp(
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
-            if (page != Page.FULL_PLAYER) TopAppBar(
+            TopAppBar(
                 title = {
                     if (page == Page.SEARCH) {
                         OutlinedTextField(
@@ -660,7 +682,7 @@ private fun CaolisApp(
         },
         bottomBar = {
             Column {
-                if (nowPlaying != null && page != Page.FULL_PLAYER) PlayerDock(nowPlaying, isPlaying, playbackPosition, playbackDuration, onSeekTo, onPreviousTrack, onTogglePlayback, onNextTrack, onOpen = { navigate(Page.FULL_PLAYER) })
+                if (nowPlaying != null) PlayerDock(nowPlaying, isPlaying, playbackPosition, playbackDuration, onSeekTo, onPreviousTrack, onTogglePlayback, onNextTrack, onOpen = { navigate(Page.FULL_PLAYER) })
                 if (page in listOf(Page.HOME, Page.SEARCH, Page.MY_WAVE)) {
                     NavigationBar(containerColor = SurfaceOne) {
                         listOf(
@@ -697,7 +719,7 @@ private fun CaolisApp(
                 onRetry = if (query.length >= 2 && searchError) ({ searchRevision++ }) else null,
             )
             Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, isPlaying, onPlayTrack = { onPlay(it, visibleLocal, false) }, onLikeTrack = ::like, onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) }, onOpenPlayer = { if (nowPlaying != null) navigate(Page.FULL_PLAYER) })
-            Page.FULL_PLAYER -> FullPlayerScreen(padding, nowPlaying, isPlaying, playbackPosition, playbackDuration, text, onBack = ::goBack, onSeek = onSeekTo, onPrevious = onPreviousTrack, onToggle = onTogglePlayback, onNext = onNextTrack)
+            Page.FULL_PLAYER -> Unit
             Page.ARTIST -> ArtistScreen(padding, destination.artist.orEmpty(), artistInfo, artistResults, artistLoading, text, onPlay = { onPlay(it, artistResults, false) }, onLike = ::like)
             Page.SETTINGS -> SettingsScreen(
                 padding, language, theme, autoplay, text, scanning, selectedFolder != null,
@@ -715,6 +737,17 @@ private fun CaolisApp(
                 onSaveProfile = { name -> store.profileName = name.trim().take(48); profileName = store.profileName },
                 onScanProfile = onScanProfileQr,
             )
+        }
+    }
+    AnimatedVisibility(
+        visible = fullPlayer,
+        enter = slideInVertically(tween(300)) { it } + fadeIn(tween(220)),
+        exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(220)),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Box(Modifier.fillMaxSize().background(Ink.copy(alpha = .96f)).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            FullPlayerScreen(PaddingValues(), nowPlaying, isPlaying, playbackPosition, playbackDuration, text,
+                onBack = ::goBack, onSeek = onSeekTo, onPrevious = onPreviousTrack, onToggle = onTogglePlayback, onNext = onNextTrack)
         }
     }
     if (showOnboarding) {
@@ -788,6 +821,12 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
     val positionMs = position.longValue
     val durationMs = duration.longValue
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val collapseThreshold = with(density) { 72.dp.toPx() }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var draggingPlayer by remember { mutableStateOf(false) }
+    val animatedOffset by animateFloatAsState(dragOffset, if (draggingPlayer) snap() else tween(220), label = "player-collapse")
+    val dragState = rememberDraggableState { delta -> dragOffset = (dragOffset + delta).coerceAtLeast(0f) }
     var showLyrics by remember(track?.id) { mutableStateOf(false) }
     var lyrics by remember(track?.id) { mutableStateOf<String?>(null) }
     var lyricsSource by remember(track?.id) { mutableStateOf("") }
@@ -821,16 +860,14 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
             lyricsLoading = false
         }
     }
-    Column(Modifier.fillMaxSize().padding(padding).pointerInput(onBack) {
-        var distance = 0f
-        detectVerticalDragGestures(
-            onDragStart = { distance = 0f },
-            onDragEnd = { if (distance > 72.dp.toPx()) onBack() },
-        ) { change, amount ->
-            distance = (distance + amount).coerceAtLeast(0f)
-            change.consume()
-        }
-    }.padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().graphicsLayer { translationY = animatedOffset }.draggable(
+        state = dragState, orientation = Orientation.Vertical,
+        onDragStarted = { draggingPlayer = true },
+        onDragStopped = { velocity ->
+            draggingPlayer = false
+            if (dragOffset > collapseThreshold || velocity > 900f) onBack() else dragOffset = 0f
+        },
+    ).padding(padding).padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, text.back) }
             Text(text.nowPlaying.uppercase(), color = Lime, fontSize = 11.sp, letterSpacing = 1.5.sp)
@@ -843,6 +880,15 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(track?.title ?: text.myWave, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (track != null) ArtistLinks(track)
+                if (track?.preview == true) {
+                    Text(if (ru) "Превью трека" else "Track preview", color = Muted, fontSize = 12.sp)
+                    track.pageUri?.let { uri ->
+                        TextButton(onClick = { openExternal(context, uri) }) {
+                            Icon(CaolisIcons.OpenInNew, null); Spacer(Modifier.width(6.dp))
+                            Text(if (ru) "Полный трек на ${track.source}" else "Full track on ${track.source}")
+                        }
+                    }
+                }
             }
             OutlinedButton(onClick = { showLyrics = true }, enabled = track != null) { Icon(CaolisIcons.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.lyricsButton) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -1104,7 +1150,8 @@ private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onLike:
                 Text(track.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (track.artistNames.isEmpty()) Text(text.unknownArtist, color = Muted, style = MaterialTheme.typography.bodySmall)
                 else ArtistLinks(track)
-                if (track.mediaUri.isBlank()) Text(track.source, color = Muted, fontSize = 10.sp, maxLines = 1)
+                if (track.preview) Text(if (SettingsStore(context).language == "ru") "Превью · ${track.source}" else "Preview · ${track.source}", color = Muted, fontSize = 11.sp)
+                else if (track.mediaUri.isBlank()) Text(track.source, color = Muted, fontSize = 10.sp, maxLines = 1)
                 if (track.licenseUri != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         track.pageUri?.let { uri ->
@@ -1148,21 +1195,26 @@ private fun ArtistScreen(
     text: Copy, onPlay: (Track) -> Unit, onLike: (Track) -> Unit,
 ) {
     val context = LocalContext.current
+    val ru = SettingsStore(context).language == "ru"
+    var expanded by remember(name) { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = SurfaceTwo), shape = RoundedCornerShape(24.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = SurfaceTwo.copy(alpha = .92f)), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!info?.artworkUrl.isNullOrBlank()) {
                         AsyncImage(info?.artworkUrl, null, Modifier.size(100.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                     }
                     Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     if (info != null) {
-                        Text(info.summary, color = Muted, maxLines = 7, overflow = TextOverflow.Ellipsis)
+                        if (info.summary.isNotBlank()) {
+                            Text(info.summary, color = Muted, maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) (if (ru) "Свернуть" else "Show less") else (if (ru) "Подробнее" else "Show more")) }
+                        } else Text(if (ru) "Описание недоступно" else "Biography unavailable", color = Muted)
                         if (info.pageUrl.startsWith("https://")) TextButton(onClick = { openExternal(context, Uri.parse(info.pageUrl)) }) {
-                            Icon(CaolisIcons.OpenInNew, null); Spacer(Modifier.width(6.dp)); Text(text.openArticle)
+                            Icon(CaolisIcons.OpenInNew, null); Spacer(Modifier.width(6.dp)); Text(if (info.source == "Wikipedia") text.openArticle else info.source)
                         }
                     } else if (loading) Text("…", color = Muted)
                     else Text(text.artistUnavailable, color = Muted)
@@ -1192,16 +1244,17 @@ private fun TrackArtwork(track: Track, modifier: Modifier = Modifier) {
 
 @Composable
 private fun PlayerDock(track: Track, playing: Boolean, position: LongState, duration: LongState, onSeek: (Long) -> Unit, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onOpen: () -> Unit) {
+    val ru = SettingsStore(LocalContext.current).language == "ru"
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF22281B)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF22281B).copy(alpha = .92f)),
     ) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             TrackArtwork(track, Modifier.size(44.dp))
             Column(Modifier.weight(1f)) {
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, color = Muted)
+                Text(if (track.preview) "${track.artist} · ${if (ru) "Превью" else "Preview"}" else track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, color = Muted)
             }
             IconButton(onClick = onPrevious) { Icon(CaolisIcons.SkipPrevious, null, tint = Muted) }
             IconButton(onClick = onToggle) { Icon(if (playing) CaolisIcons.Pause else Icons.Rounded.PlayArrow, null, tint = Lime) }

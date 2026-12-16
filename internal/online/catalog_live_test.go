@@ -24,3 +24,37 @@ func TestLiveCatalogSources(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveZaycev(t *testing.T) {
+	if os.Getenv("CAOLIS_LIVE_TEST") != "1" {
+		t.Skip("set CAOLIS_LIVE_TEST=1 to contact Zaycev")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	c := NewCatalog()
+	tracks, err := c.SearchSource(ctx, "madk1d", "zaycev")
+	if err != nil || len(tracks) == 0 {
+		t.Fatalf("results=%d err=%v", len(tracks), err)
+	}
+	for _, track := range tracks {
+		text, err := c.ZaycevLyrics(ctx, track.PageURL)
+		if err == nil && text != "" {
+			t.Logf("found %d tracks and a published lyric", len(tracks))
+			return
+		}
+	}
+	t.Fatal("no published lyrics found among search results")
+}
+
+func TestLiveArtistInfo(t *testing.T) {
+	if os.Getenv("CAOLIS_LIVE_TEST") != "1" {
+		t.Skip("set CAOLIS_LIVE_TEST=1 to contact artist sources")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	info, err := NewCatalog().LookupArtist(ctx, "madk1d", "ru")
+	if err != nil || info == nil || (info.Summary == "" && info.ArtworkURL == "") {
+		t.Fatalf("artist details unavailable: found=%t err=%v", info != nil, err)
+	}
+	t.Logf("artist source=%s artwork=%t summary=%t", info.Source, info.ArtworkURL != "", info.Summary != "")
+}

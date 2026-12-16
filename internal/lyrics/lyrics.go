@@ -9,9 +9,13 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/nanodevmc/caolis/internal/netcache"
+	"github.com/nanodevmc/caolis/internal/online"
 )
 
 const defaultBaseURL = "https://lrclib.net"
@@ -37,28 +41,119 @@ type Provider struct {
 	baseURL     string
 	fallbackURL string
 	client      *http.Client
+	zaycev      *online.Catalog
 }
 
 func NewProvider() *Provider {
-	return &Provider{baseURL: defaultBaseURL, fallbackURL: "https://api.lyrics.ovh/v1", client: &http.Client{Timeout: 7 * time.Second}}
+	return &Provider{baseURL: defaultBaseURL, fallbackURL: "https://api.lyrics.ovh/v1", client: netcache.NewClient(7 * time.Second), zaycev: online.NewCatalog()}
 }
 
 func (p *Provider) Lookup(ctx context.Context, query Query) (*Record, error) {
+	query = cleanQuery(query)
+	if strings.TrimSpace(query.Title) == "" {
+		return nil, nil
+	}
+	type result struct {
+		record *Record
+		err    error
+	}
+	var regional chan result
+	if p.zaycev != nil && strings.TrimSpace(query.Artist) != "" {
+		regional = make(chan result, 1)
+		go func() { record, err := p.lookupZaycev(ctx, query); regional <- result{record, err} }()
+	}
+	var plain chan result
+	if p.fallbackURL != "" && strings.TrimSpace(query.Artist) != "" {
+		plain = make(chan result, 1)
+		go func() { record, err := p.lookupPlain(ctx, query); plain <- result{record, err} }()
+	}
 	record, err := p.lookupLRCLIB(ctx, query)
 	if record != nil {
 		record.Source = "LRCLIB"
 		return record, nil
 	}
-	if p.fallbackURL != "" && strings.TrimSpace(query.Title) != "" && strings.TrimSpace(query.Artist) != "" && ctx.Err() == nil {
-		fallback, fallbackErr := p.lookupPlain(ctx, query)
-		if fallback != nil {
-			return fallback, nil
+	for _, ch := range []chan result{regional, plain} {
+		if ch == nil {
+			continue
 		}
-		if err == nil && fallbackErr != nil {
-			return nil, fallbackErr
+		select {
+		case fallback := <-ch:
+			if fallback.record != nil {
+				return fallback.record, nil
+			}
+			if err == nil && fallback.err != nil {
+				err = fallback.err
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
 	return nil, err
+}
+
+// Local file tags sometimes repeat the artist in the title or contain a filename.
+func cleanQuery(q Query) Query {
+	q.Title, q.Artist, q.Album = strings.TrimSpace(q.Title), strings.TrimSpace(q.Artist), strings.TrimSpace(q.Album)
+	for _, ext := range []string{".mp3", ".m4a", ".flac", ".ogg", ".wav", ".opus"} {
+		if strings.HasSuffix(strings.ToLower(q.Title), ext) {
+			q.Title = strings.TrimSpace(q.Title[:len(q.Title)-len(ext)])
+			break
+		}
+	}
+	if q.Artist == "" {
+		for _, sep := range []string{" - ", " – ", " — "} {
+			if parts := strings.SplitN(q.Title, sep, 2); len(parts) == 2 && strings.TrimSpace(parts[0]) != "" && strings.TrimSpace(parts[1]) != "" {
+				q.Artist, q.Title = strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+				break
+			}
+		}
+	} else {
+		for _, artist := range append([]string{q.Artist}, artistSeparator.Split(q.Artist, -1)...) {
+			artist = strings.TrimSpace(artist)
+			if len([]rune(artist)) < 3 {
+				continue
+			}
+			for _, sep := range []string{" - ", " – ", " — ", " "} {
+				prefix, suffix := artist+sep, sep+artist
+				if len(q.Title) > len(prefix) && strings.EqualFold(q.Title[:len(prefix)], prefix) {
+					q.Title = strings.TrimSpace(q.Title[len(prefix):])
+					return q
+				}
+				if len(q.Title) > len(suffix) && strings.EqualFold(q.Title[len(q.Title)-len(suffix):], suffix) {
+					q.Title = strings.TrimSpace(q.Title[:len(q.Title)-len(suffix)])
+					return q
+				}
+			}
+		}
+	}
+	return q
+}
+
+func (p *Provider) lookupZaycev(ctx context.Context, query Query) (*Record, error) {
+	tracks, err := p.zaycev.SearchSource(ctx, query.Title, "zaycev")
+	if err != nil {
+		return nil, err
+	}
+	type candidate struct{ index, score int }
+	var matches []candidate
+	for i, track := range tracks {
+		score := matchScore(query, Record{TrackName: track.Title, ArtistName: track.Artist, Duration: float64(track.DurationSeconds)})
+		if score >= 80 {
+			matches = append(matches, candidate{i, score})
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
+	for i, match := range matches {
+		if i >= 3 {
+			break
+		}
+		track := tracks[match.index]
+		text, err := p.zaycev.ZaycevLyrics(ctx, track.PageURL)
+		if err == nil && text != "" {
+			return &Record{TrackName: track.Title, ArtistName: track.Artist, PlainLyrics: text, Source: "Zaycev.net"}, nil
+		}
+	}
+	return nil, nil
 }
 
 func (p *Provider) lookupLRCLIB(ctx context.Context, query Query) (*Record, error) {
@@ -80,9 +175,7 @@ func (p *Provider) lookupLRCLIB(ctx context.Context, query Query) (*Record, erro
 		if err == nil && hasLyrics(exact) {
 			return &exact, nil
 		}
-		if err != nil && !errors.Is(err, errNotFound) {
-			return nil, err
-		}
+		// Exact lookup can fail independently of search. Try the search endpoints too.
 	}
 
 	// Try structured fields first, then a title-only search to recover from
@@ -94,13 +187,15 @@ func (p *Provider) lookupLRCLIB(ctx context.Context, query Query) (*Record, erro
 	searches = append(searches, url.Values{"q": {query.Title}})
 	var best *Record
 	bestScore := 0
+	var lastErr error
 	for _, search := range searches {
 		var candidates []Record
 		if err := p.getJSON(ctx, "/api/search?"+search.Encode(), &candidates); err != nil {
 			if best != nil {
 				return best, nil
 			}
-			return nil, err
+			lastErr = err
+			continue
 		}
 		for i := range candidates {
 			score := matchScore(query, candidates[i])
@@ -113,7 +208,10 @@ func (p *Provider) lookupLRCLIB(ctx context.Context, query Query) (*Record, erro
 			return best, nil
 		}
 	}
-	return best, nil
+	if best != nil {
+		return best, nil
+	}
+	return nil, lastErr
 }
 
 func (p *Provider) lookupPlain(ctx context.Context, query Query) (*Record, error) {

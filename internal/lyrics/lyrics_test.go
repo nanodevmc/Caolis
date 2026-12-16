@@ -66,9 +66,22 @@ func TestMatchScoreRejectsWrongArtistAndTitle(t *testing.T) {
 	}
 }
 
+func TestCleanLocalFilenameQuery(t *testing.T) {
+	for _, input := range []Query{
+		{Title: "Madk1d sexyswag.mp3", Artist: "Madk1d"},
+		{Title: "sexyswag - Madk1d", Artist: "Madk1d"},
+		{Title: "Madk1d - sexyswag.mp3"},
+	} {
+		got := cleanQuery(input)
+		if got.Title != "sexyswag" || got.Artist != "Madk1d" {
+			t.Errorf("%+v -> %+v", input, got)
+		}
+	}
+}
+
 func TestLookupFallsBackWhenLRCLIBIsUnavailable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/get" {
+		if r.URL.Path == "/api/get" || r.URL.Path == "/api/search" {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -82,5 +95,21 @@ func TestLookupFallsBackWhenLRCLIBIsUnavailable(t *testing.T) {
 	got, err := p.Lookup(context.Background(), Query{Title: "Blue Moon", Artist: "Singer"})
 	if err != nil || got == nil || got.Source != "Lyrics.ovh" || got.PlainLyrics == "" {
 		t.Fatalf("fallback failed: got=%+v err=%v", got, err)
+	}
+}
+
+func TestSearchAfterExactLookupFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get" {
+			http.Error(w, "temporary", http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]Record{{TrackName: "Blue Moon", ArtistName: "Singer", PlainLyrics: "Example"}})
+	}))
+	defer server.Close()
+	p := &Provider{baseURL: server.URL, client: server.Client()}
+	got, err := p.Lookup(context.Background(), Query{Title: "Blue Moon", Artist: "Singer"})
+	if err != nil || got == nil || got.PlainLyrics != "Example" {
+		t.Fatalf("got=%+v err=%v", got, err)
 	}
 }

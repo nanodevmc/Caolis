@@ -12,9 +12,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
 
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/internal/netcache"
 )
 
 // Catalog searches independent sources. Entries without StreamURL open their
@@ -26,15 +29,80 @@ type Catalog struct {
 	deezer  string
 	itunes  string
 	audius  string
+	zaycev  string
+}
+
+// Search combines independent providers and keeps usable streams ahead of catalog links.
+func (c *Catalog) Search(ctx context.Context, query string) ([]domain.Track, error) {
+	sources := []string{"zaycev", "deezer", "audius", "archive", "commons", "itunes"}
+	type result struct {
+		tracks []domain.Track
+		err    error
+	}
+	results := make([]result, len(sources))
+	var wg sync.WaitGroup
+	for i, source := range sources {
+		wg.Add(1)
+		go func(i int, source string) {
+			defer wg.Done()
+			results[i].tracks, results[i].err = c.SearchSource(ctx, query, source)
+		}(i, source)
+	}
+	wg.Wait()
+	var all []domain.Track
+	var lastErr error
+	for _, r := range results {
+		all = append(all, r.tracks...)
+		if r.err != nil {
+			lastErr = r.err
+		}
+	}
+	if len(all) == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	sort.SliceStable(all, func(i, j int) bool { return playbackRank(all[i]) > playbackRank(all[j]) })
+	seen := make(map[string]bool)
+	unique := make([]domain.Track, 0, len(all))
+	for _, track := range all {
+		key := catalogKey(track.Title) + "|" + catalogKey(track.Artist)
+		if key == "|" {
+			key = track.ID
+		}
+		if !seen[key] {
+			seen[key] = true
+			unique = append(unique, track)
+		}
+	}
+	return unique, nil
+}
+
+func playbackRank(t domain.Track) int {
+	if t.StreamURL == "" {
+		return 0
+	}
+	if t.Preview {
+		return 1
+	}
+	return 2
+}
+
+func catalogKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
 }
 
 func NewCatalog() *Catalog {
 	return &Catalog{
-		client: &http.Client{Timeout: 10 * time.Second}, archive: NewProvider(),
+		client: netcache.NewClient(10 * time.Second), archive: NewProvider(),
 		commons: "https://commons.wikimedia.org/w/api.php",
 		deezer:  "https://api.deezer.com/search/track",
 		itunes:  "https://itunes.apple.com/search",
 		audius:  "https://api.audius.co/v1",
+		zaycev:  "https://zaycev.net",
 	}
 }
 
@@ -57,6 +125,8 @@ func (c *Catalog) SearchSource(ctx context.Context, query, source string) ([]dom
 		return c.searchITunes(ctx, query)
 	case "audius":
 		return c.searchAudius(ctx, query)
+	case "zaycev":
+		return c.searchZaycev(ctx, query)
 	default:
 		return nil, fmt.Errorf("unknown catalog source %q", source)
 	}
@@ -209,6 +279,7 @@ func (c *Catalog) searchDeezer(ctx context.Context, query string) ([]domain.Trac
 			Title    string `json:"title"`
 			Link     string `json:"link"`
 			Duration int    `json:"duration"`
+			Preview  string `json:"preview"`
 			Artist   struct {
 				Name string `json:"name"`
 			} `json:"artist"`
@@ -229,10 +300,14 @@ func (c *Catalog) searchDeezer(ctx context.Context, query string) ([]domain.Trac
 		if item.ID == 0 || !strings.HasPrefix(item.Link, "https://") {
 			continue
 		}
+		preview := ""
+		if u, err := url.Parse(item.Preview); err == nil && u.Scheme == "https" && u.Host != "" {
+			preview = item.Preview
+		}
 		tracks = append(tracks, domain.Track{
 			ID: "deezer-" + strconv.FormatInt(item.ID, 10), Title: item.Title,
 			Artist: item.Artist.Name, Album: item.Album.Title, DurationSeconds: item.Duration,
-			ArtworkURL: item.Album.Cover, PageURL: item.Link, Source: "Deezer",
+			ArtworkURL: item.Album.Cover, PageURL: item.Link, Source: "Deezer", StreamURL: preview, Preview: preview != "",
 		})
 	}
 	return tracks, nil

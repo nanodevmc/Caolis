@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type ArtistInfo struct {
@@ -11,6 +12,7 @@ type ArtistInfo struct {
 	Summary    string `json:"summary"`
 	PageURL    string `json:"pageUrl"`
 	ArtworkURL string `json:"artworkUrl"`
+	Source     string `json:"source"`
 }
 
 type wikiSummary struct {
@@ -30,6 +32,64 @@ type wikiSummary struct {
 
 // LookupArtist returns a music-related Wikipedia summary when one is available.
 func (c *Catalog) LookupArtist(ctx context.Context, name, language string) (*ArtistInfo, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 120 {
+		return nil, nil
+	}
+	type result struct {
+		info *ArtistInfo
+		err  error
+	}
+	fallback := make(chan result, 1)
+	go func() { info, err := c.deezerArtist(ctx, name); fallback <- result{info, err} }()
+	wikiCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	info, wikiErr := c.lookupWikiArtist(wikiCtx, name, language)
+	if info != nil && info.ArtworkURL != "" {
+		return info, nil
+	}
+	select {
+	case found := <-fallback:
+		if info != nil {
+			if found.info != nil {
+				info.ArtworkURL = found.info.ArtworkURL
+			}
+			return info, nil
+		}
+		if found.info != nil {
+			return found.info, nil
+		}
+		if found.err != nil && wikiErr != nil {
+			return nil, found.err
+		}
+		return nil, nil
+	case <-ctx.Done():
+		return info, ctx.Err()
+	}
+}
+
+func (c *Catalog) deezerArtist(ctx context.Context, name string) (*ArtistInfo, error) {
+	var response struct {
+		Data []struct {
+			Name    string `json:"name"`
+			Link    string `json:"link"`
+			Picture string `json:"picture_medium"`
+		} `json:"data"`
+	}
+	endpoint := strings.TrimSuffix(c.deezer, "/track")
+	endpoint = strings.TrimSuffix(endpoint, "/") + "/artist"
+	if err := c.get(ctx, endpointWithQuery(endpoint, url.Values{"q": {name}, "limit": {"20"}}), &response); err != nil {
+		return nil, err
+	}
+	for _, artist := range response.Data {
+		if strings.EqualFold(strings.TrimSpace(artist.Name), name) && strings.HasPrefix(artist.Link, "https://") {
+			return &ArtistInfo{Name: artist.Name, PageURL: artist.Link, ArtworkURL: artist.Picture, Source: "Deezer"}, nil
+		}
+	}
+	return nil, nil
+}
+
+func (c *Catalog) lookupWikiArtist(ctx context.Context, name, language string) (*ArtistInfo, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 120 {
 		return nil, nil
@@ -98,5 +158,5 @@ func musicSummary(s wikiSummary, name string) bool {
 }
 
 func (s wikiSummary) artistInfo() *ArtistInfo {
-	return &ArtistInfo{Name: s.Title, Summary: s.Extract, PageURL: s.URLs.Desktop.Page, ArtworkURL: s.Thumbnail.Source}
+	return &ArtistInfo{Name: s.Title, Summary: s.Extract, PageURL: s.URLs.Desktop.Page, ArtworkURL: s.Thumbnail.Source, Source: "Wikipedia"}
 }

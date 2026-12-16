@@ -13,10 +13,14 @@ import (
 	"github.com/nanodevmc/caolis/internal/audiofeatures"
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/lyrics"
+	"github.com/nanodevmc/caolis/internal/netcache"
 	"github.com/nanodevmc/caolis/internal/online"
 	"github.com/nanodevmc/caolis/internal/profile"
 	"github.com/nanodevmc/caolis/internal/recommend"
 )
+
+// ConfigureCache enables the shared public-response cache in an app-owned directory.
+func ConfigureCache(directory string) bool { return netcache.Configure(directory) == nil }
 
 // SearchArchiveJSON searches Internet Archive via the same adapter used by PC.
 func SearchArchiveJSON(query string) string {

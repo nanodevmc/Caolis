@@ -13,7 +13,7 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 data class SearchPart(val source: String, val tracks: List<Track>, val failed: Boolean = false)
-data class ArtistInfo(val name: String, val summary: String, val pageUrl: String, val artworkUrl: String)
+data class ArtistInfo(val name: String, val summary: String, val pageUrl: String, val artworkUrl: String, val source: String = "Wikipedia")
 
 class OpenAudioRepository {
     private data class Cached(val time: Long, val tracks: List<Track>)
@@ -46,7 +46,7 @@ class OpenAudioRepository {
         if (response == "null") return@withContext null
         val json = JSONObject(response)
         if (json.has("error")) error(json.optString("error"))
-        ArtistInfo(json.optString("name"), json.optString("summary"), json.optString("pageUrl"), json.optString("artworkUrl"))
+        ArtistInfo(json.optString("name"), json.optString("summary"), json.optString("pageUrl"), json.optString("artworkUrl"), json.optString("source", "Wikipedia"))
     }
 
     internal fun parseTracks(response: String): List<Track> {
@@ -70,6 +70,7 @@ class OpenAudioRepository {
                     album = item.optString("album"), genre = item.optString("genre"),
                     language = item.optString("language"), durationSeconds = item.optInt("durationSeconds"),
                     source = item.optString("source"), mediaUri = stream,
+                    preview = item.optBoolean("preview"),
                     artworkUri = item.optString("artworkUrl").takeIf(String::isNotBlank)?.let(Uri::parse),
                     pageUri = page.takeIf(String::isNotBlank)?.let(Uri::parse),
                     licenseUri = item.optString("licenseUrl").takeIf(String::isNotBlank)?.let(Uri::parse),
@@ -79,6 +80,6 @@ class OpenAudioRepository {
     }
 
     companion object {
-        val SOURCES = listOf("audius", "archive", "commons", "deezer", "itunes")
+        val SOURCES = listOf("zaycev", "deezer", "audius", "archive", "commons", "itunes")
     }
 }

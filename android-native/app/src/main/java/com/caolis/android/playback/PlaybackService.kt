@@ -14,6 +14,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
@@ -49,6 +50,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         val renderers = RoutableRenderersFactory(this, audioSink)
         val player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(AudioCache.factory(this)))
             .setHandleAudioBecomingNoisy(true)
             .build()
         player.setAudioAttributes(

@@ -39,9 +39,10 @@ object TrackSearch {
             val artist = normalize(track.artist)
             (if (title == q) 8 else if (title.startsWith(q) && q.isNotEmpty()) 5 else 0) +
                 (if (artist == q) 4 else 0) +
-                (if (track.mediaUri.startsWith("content:")) 3 else if (track.mediaUri.isNotBlank()) 2 else 0)
+                (if (track.mediaUri.startsWith("content:")) 5 else if (track.mediaUri.isNotBlank() && !track.preview) 4 else if (track.preview) 2 else 0)
         }.filter { track ->
-            val key = "${normalize(track.title)}|${normalize(track.artist)}"
+            val artists = track.artistNames.map(::normalize).filter(String::isNotBlank).sorted().joinToString("|")
+            val key = "${normalize(track.title)}|$artists"
             seen.add(if (key == "|") track.id else key)
         }
     }

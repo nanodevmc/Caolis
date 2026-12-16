@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/internal/netcache"
 )
 
 const defaultBaseURL = "https://archive.org"
@@ -27,7 +28,7 @@ type Provider struct {
 }
 
 func NewProvider() *Provider {
-	return &Provider{baseURL: defaultBaseURL, client: &http.Client{Timeout: 12 * time.Second}}
+	return &Provider{baseURL: defaultBaseURL, client: netcache.NewClient(12 * time.Second)}
 }
 
 type searchResponse struct {

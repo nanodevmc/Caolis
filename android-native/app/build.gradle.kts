@@ -71,4 +71,14 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
+// AGP's built-in Kotlin compiler can expose test discovery directories without
+// placing those same classes on the Gradle test worker's runtime classpath.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    if (name.startsWith("test") && name.endsWith("UnitTest")) {
+        val variant = name.removePrefix("test").removeSuffix("UnitTest")
+        val compiler = "compile${variant}UnitTestKotlin"
+        classpath += files(provider { tasks.named(compiler).get().outputs.files })
+    }
+}
+
 

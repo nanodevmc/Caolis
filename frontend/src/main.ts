@@ -2,7 +2,7 @@ import "@fontsource-variable/material-symbols-rounded";
 import { Events } from "@wailsio/runtime";
 import { toDataURL } from "qrcode";
 import { AppService } from "../bindings/github.com/nanodevmc/caolis";
-import type { Track } from "../bindings/github.com/nanodevmc/caolis/internal/domain/models";
+import type { Track as BackendTrack } from "../bindings/github.com/nanodevmc/caolis/internal/domain/models";
 import type { State as BackendPlayerState } from "../bindings/github.com/nanodevmc/caolis/internal/player/models";
 import type { Settings as BackendSettings } from "../bindings/github.com/nanodevmc/caolis/internal/preferences/models";
 
@@ -13,6 +13,7 @@ type Settings = Omit<BackendSettings, "musicFolders" | "likedTrackIds" | "quickA
     language: "en" | "ru";
 };
 type PlayerState = Omit<BackendPlayerState, "queue"> & { queue: Track[] };
+type Track = BackendTrack & { preview?: boolean };
 
 const messages = {
 en: {home:"Home",library:"Library",liked:"Liked songs",recommendations:"For you",myWave:"My Wave",waveHint:"A continuous mix shaped by your listening",playWave:"Play My Wave",online:"Online",settings:"Settings",personalAudio:"PERSONAL AUDIO",collection:"Your collection",playlists:"All tracks",addFolder:"Add music folder",localFirst:"Your music, your space",localText:"No account needed. Your library and preferences stay on this device.",description:"Caolis — your personal music player.",greeting:"YOUR LISTENING SPACE",homeTitle:"Music that feels like yours.",homeText:"Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.",addFirst:"Add your music",recent:"Recently added",recentHint:"Your local collection, ready to play",recs:"Picked for you",recsHint:"Suggestions shaped by your listening",allTracks:"All music",browse:"Choose a folder",noMatches:"No matches",noMatchesText:"Try another title or artist.",noLikes:"Nothing liked yet",noLikesText:"Tap the heart on any track to keep it close.",emptyLibrary:"Your library is empty",emptyLibraryText:"Add a music folder to scan local tracks. You can keep using the app while the scan runs.",search:"Search your library",searchOnline:"Search open music",onlineTitle:"Open music",onlineHint:"Full tracks shared under Creative Commons licences. Search terms are sent to Internet Archive. No account or key needed.",onlineEmpty:"Search a track, artist, or style.",onlineLoading:"Searching Internet Archive…",onlineNoResults:"No open tracks found. Try another search.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"View licence",onlineError:"Online search is unavailable",language:"Language",english:"English",russian:"Russian",appearance:"Appearance",appearanceText:"Choose how Caolis looks and which language it uses.",playbackText:"Control what keeps running when the main window is hidden.",quickActionsText:"Choose which controls appear in the compact player.",theme:"Colour theme",darkLime:"Dark lime",darkOcean:"Ocean blue",darkViolet:"Soft violet",darkAmber:"Warm amber",autoplay:"Play next track automatically",playback:"Playback",hideTray:"Hide to tray when closing",keepRecs:"Keep recommendation signals active while hidden",quickActions:"Mini-player actions",folders:"Music folders",foldersText:"Only local folders you choose are scanned.",addAnother:"Add folder",remove:"Remove",settingsText:"Personal preferences are stored locally on this device.",like:"Like",queue:"Queue",nowPlaying:"NOW PLAYING",noTrack:"Choose a track",unknownArtist:"Unknown artist",hideMini:"Hide mini-player",openApp:"Open Caolis",openQuickAction:"Open app",searchEmpty:"Nothing here yet",folderAdded:"Folder added. Scanning in the background.",folderRemoved:"Folder removed from your library.",scanError:"Could not scan this folder.",clickToPlay:"Double-click or press play to listen.",close:"Close",noAccount:"No account required",shuffle:"Shuffle",previous:"Previous track",next:"Next track",playPause:"Play or pause",repeat:"Repeat",miniPlayer:"Mini-player",seek:"Seek",volume:"Volume",audioOutput:"Audio output",audioOutputHelp:"Choose a speaker or headset. Caolis follows the system default when that device disconnects.",systemDefault:"System default",unnamedOutput:"Audio device",outputUnsupported:"This Windows audio runtime does not expose device switching. The system default still works.",outputDisconnected:"Saved output is offline; using the system default until it reconnects.",outputChanged:"Audio output changed.",outputUnavailable:"Could not switch to that output.",introTitle:"Your music, on your terms",introLibrary:"Add a music folder and Caolis will scan it in the background. Your library stays on this device.",introDiscoveryTitle:"A soundtrack that fits you",introDiscovery:"Play and like tracks. Recommendations learn locally from artists, styles and languages in your listening history.",introControlTitle:"Everything within reach",introControl:"Use the player, queue, system tray and audio output settings. You can change speakers while Caolis stays open.",nextIntro:"Next",skipIntro:"Skip tour",profileTitle:"Personal profile",profileHelp:"Give your local profile a name. Scan its QR on Android to move your recommendation preferences.",profileName:"Profile name",saveProfile:"Save profile",showProfileQr:"Show pairing QR",profileSaved:"Profile saved on this device.",qrError:"Could not create the profile QR.",scanOnPhone:"Scan this code in Caolis on Android.",pairCode:"One-time access code",lyrics:"Lyrics",lyricsLoading:"Looking up lyrics…",lyricsUnavailable:"No lyrics were found for this track.",finishIntro:"Start listening",startupError:"Caolis could not start"},
@@ -24,6 +25,7 @@ let settings: Settings;
 let tracks: Track[] = [];
 let recommendations: Track[] = [];
 let onlineTracks: Track[] = [];
+let previousPlayerView = "my-wave";
 let onlineSearchSequence = 0;
 let onlineSearchTimer = 0;
 let audioTrackID = "";
@@ -167,7 +169,7 @@ function renderView() {
 
 function renderGrid(list: Track[]) {
     const shown = list.slice(0, visibleLimit);
-    return `<div class="track-grid">${shown.map(track => `<article class="track-card" data-play="${safe(track.id)}" title="${safe(t("clickToPlay"))}">${cover(track)}<div class="track-title">${safe(track.title)}</div><p class="track-artist">${safe(track.artist || t("unknownArtist"))}</p>${track.source === "Internet Archive" && track.pageUrl ? `<div class="track-attribution"><a class="track-source" href="${safe(track.pageUrl)}" target="_blank" rel="noreferrer">${safe(t("onlineSource"))}${icon("open_in_new")}</a>${track.licenseUrl ? `<a class="license-source" href="${safe(track.licenseUrl)}" target="_blank" rel="noreferrer">${safe(t("trackLicense"))}</a>` : ""}</div>` : ""}<button class="cover-play" data-play="${safe(track.id)}" aria-label="${safe(t("playPause"))}: ${safe(track.title)}">${icon("play_arrow")}</button></article>`).join("")}</div>${renderMore(list.length - shown.length)}`;
+    return `<div class="track-grid">${shown.map(track => `<article class="track-card" data-play="${safe(track.id)}" title="${safe(t("clickToPlay"))}">${cover(track)}<div class="track-title">${safe(track.title)}</div><p class="track-artist">${safe(track.artist || t("unknownArtist"))}</p>${track.preview ? `<p class="track-artist">${settings.language === "ru" ? "Превью" : "Preview"} · ${safe(track.source)}</p>` : !track.streamUrl && track.pageUrl ? `<p class="track-artist">${safe(track.source)}</p>` : ""}${track.source === "Internet Archive" && track.pageUrl ? `<div class="track-attribution"><a class="track-source" href="${safe(track.pageUrl)}" target="_blank" rel="noreferrer">${safe(t("onlineSource"))}${icon("open_in_new")}</a>${track.licenseUrl ? `<a class="license-source" href="${safe(track.licenseUrl)}" target="_blank" rel="noreferrer">${safe(t("trackLicense"))}</a>` : ""}</div>` : ""}<button class="cover-play" data-play="${safe(track.id)}" aria-label="${safe(!track.streamUrl && track.pageUrl ? (settings.language === "ru" ? "Открыть источник" : "Open source") : t("playPause"))}: ${safe(track.title)}">${icon(!track.streamUrl && track.pageUrl ? "open_in_new" : "play_arrow")}</button></article>`).join("")}</div>${renderMore(list.length - shown.length)}`;
 }
 
 function renderList(list: Track[]) {
@@ -340,7 +342,8 @@ async function setCurrent(track: Track, autoplay = true) {
         audio.removeAttribute("src");
         audio.load();
         try {
-            const source = track.streamUrl || await AppService.MediaURL(track.id);
+            const openStream = track.streamUrl && !track.preview && (track.source === "Internet Archive" || track.source.startsWith("Wikimedia Commons"));
+            const source = openStream ? `/online-media/${track.id}` : track.streamUrl || await AppService.MediaURL(track.id);
             if (sequence !== audioLoadSequence || currentTrack?.id !== track.id) return;
             audio.src = source;
             audioTrackID = track.id;
@@ -381,6 +384,11 @@ function renderMini() {
 }
 
 async function playTrack(id: string) {
+    const entry = onlineTracks.find(track => track.id === id);
+    if (entry && !entry.streamUrl) {
+        if (entry.pageUrl?.startsWith("https://")) window.open(entry.pageUrl, "_blank", "noopener,noreferrer");
+        return;
+    }
     try { await AppService.PlayFromLibrary(id); }
     catch { showToast(genericError("playback")); }
 }
@@ -404,9 +412,23 @@ async function handleAction(action: string, target?: HTMLElement) {
         try { playerState.repeat = true; await AppService.SetPlaybackOptions(true, playerState.shuffle); await AppService.PlayWave(wave.map(track => track.id)); }
         catch { showToast(genericError("playback")); }
     } else if (action === "fullscreen-player") {
+        previousPlayerView = activeView;
         activeView = "full-player"; renderShell();
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            document.querySelector(".full-player")?.animate(
+                [{ opacity: 0, transform: "translateY(28px)" }, { opacity: 1, transform: "translateY(0)" }],
+                { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" },
+            );
+        }
     } else if (action === "close-fullscreen") {
-        activeView = "my-wave"; renderShell();
+        const player = document.querySelector(".full-player");
+        if (player && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            await player.animate(
+                [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(36px)" }],
+                { duration: 220, easing: "ease-in", fill: "forwards" },
+            ).finished.catch(() => undefined);
+        }
+        activeView = previousPlayerView; renderShell();
     } else if (action === "lyrics") {
         void showLyrics();
     } else if (action === "add-folder") {

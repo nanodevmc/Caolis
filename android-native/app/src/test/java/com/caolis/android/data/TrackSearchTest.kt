@@ -22,6 +22,14 @@ class TrackSearchTest {
         assertEquals(listOf(local), TrackSearch.merge(listOf(local), listOf(remote), "blue moon"))
     }
 
+    @Test fun prefersPreviewOverLinkAndFullTrackOverPreview() {
+        val link = track("link", "Blue Moon", "Singer")
+        val preview = track("preview", "Blue Moon", "Singer", "https://example.org/preview").copy(preview = true)
+        val full = track("full", "Blue Moon", "Singer", "https://example.org/audio")
+        assertEquals(listOf(preview), TrackSearch.merge(emptyList(), listOf(link, preview), "blue moon"))
+        assertEquals(listOf(full), TrackSearch.merge(emptyList(), listOf(link, preview, full), "blue moon"))
+    }
+
     @Test fun artistsCanBeSelectedIndividually() {
         val song = track("1", "Song", "Villian feat. madk1d")
         assertEquals(listOf("Villian", "madk1d"), song.artistNames)

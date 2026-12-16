@@ -10,6 +10,7 @@ import (
 	"github.com/nanodevmc/caolis/internal/library"
 	"github.com/nanodevmc/caolis/internal/listening"
 	"github.com/nanodevmc/caolis/internal/logging"
+	"github.com/nanodevmc/caolis/internal/netcache"
 	"github.com/nanodevmc/caolis/internal/player"
 	"github.com/nanodevmc/caolis/internal/preferences"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -26,6 +27,9 @@ func main() {
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		log.Fatal(err)
+	}
+	if err := netcache.Configure(filepath.Join(configDir, "Caolis", "cache", "http")); err != nil {
+		log.Printf("HTTP cache unavailable: %v", err)
 	}
 	fileLog, err := logging.Open(filepath.Join(configDir, "Caolis", "logs", "caolis.log"))
 	if err != nil {
@@ -58,7 +62,7 @@ func main() {
 		Icon:        appIcon,
 		Services:    []application.Service{application.NewService(service)},
 		Assets: application.AssetOptions{
-			Handler: library.NewMediaHandler(http.Handler(fallback), catalog),
+			Handler: service.onlineHTTP(library.NewMediaHandler(http.Handler(fallback), catalog)),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
