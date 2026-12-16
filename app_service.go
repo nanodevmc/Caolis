@@ -47,10 +47,12 @@ type AppService struct {
 }
 
 func NewAppService(settings *preferences.Store, catalog *library.Catalog, queue *player.Queue, history *listening.Store, artworkCache string) *AppService {
-	return &AppService{
+	s := &AppService{
 		settings: settings, catalog: catalog, player: queue, history: history, online: online.NewCatalog(), artCache: artworkCache,
 		scanCancels: make(map[string]context.CancelFunc), scanTokens: make(map[string]uint64), onlineTracks: make(map[string]domain.Track), onlineArtwork: make(map[string]string),
 	}
+	s.registerOnline(settings.Snapshot().SavedOnlineTracks)
+	return s
 }
 
 func (s *AppService) attachApp(app *application.App) { s.app = app }
@@ -98,6 +100,12 @@ func (s *AppService) ExportProfileBundle() (string, error) {
 		}
 	}
 	signals := s.history.Signals(time.Now())
+	imported := importedSignals(settings.ImportedProfile)
+	mergeCounts(signals.ArtistPlays, imported.ArtistPlays)
+	mergeCounts(signals.GenrePlays, imported.GenrePlays)
+	mergeCounts(signals.LanguagePlays, imported.LanguagePlays)
+	preferredArtists = append(preferredArtists, imported.PreferredArtists...)
+	preferredGenres = append(preferredGenres, imported.PreferredGenres...)
 	return (profile.Bundle{
 		ProfileName:      settings.ProfileName,
 		PreferredArtists: preferredArtists,
@@ -105,6 +113,7 @@ func (s *AppService) ExportProfileBundle() (string, error) {
 		ArtistPlays:      signals.ArtistPlays,
 		GenrePlays:       signals.GenrePlays,
 		LanguagePlays:    signals.LanguagePlays,
+		AudioFeatures:    effectiveAudioProfile(settings, imported),
 	}).Marshal()
 }
 
@@ -175,20 +184,7 @@ func (s *AppService) SearchOnline(query string) ([]domain.Track, error) {
 		stats := s.history.Stats(results[i].ID)
 		results[i].PlayCount, results[i].SkipCount = stats.PlayCount, stats.SkipCount
 	}
-	s.mu.Lock()
-	order := make([]string, 0, len(results))
-	for i, track := range results {
-		if safeProviderURL(track.ArtworkURL) {
-			s.onlineArtwork[track.ID] = track.ArtworkURL
-			track.ArtworkURL = "/online-art/" + track.ID
-			results[i] = track
-		}
-		s.onlineTracks[track.ID] = track
-		order = append(order, track.ID)
-	}
-	s.onlineOrder = order
-	s.mu.Unlock()
-	return results, nil
+	return s.registerOnline(results), nil
 }
 
 func (s *AppService) GetPlayerState() player.State { return s.player.Snapshot() }
@@ -242,9 +238,6 @@ func (s *AppService) onlineQueue(selected domain.Track) []domain.Track {
 
 func (s *AppService) GetRecommendations() []recommend.RankedTrack {
 	settings := s.settings.Snapshot()
-	if !settings.KeepRecommendations {
-		return []recommend.RankedTrack{}
-	}
 	likedArtists := make(map[string]bool)
 	likedGenres := make(map[string]bool)
 	for _, id := range settings.LikedTrackIDs {
@@ -255,6 +248,16 @@ func (s *AppService) GetRecommendations() []recommend.RankedTrack {
 	}
 	current := s.player.Snapshot().CurrentID
 	history := s.history.Signals(time.Now())
+	imported := importedSignals(settings.ImportedProfile)
+	mergeCounts(history.ArtistPlays, imported.ArtistPlays)
+	mergeCounts(history.GenrePlays, imported.GenrePlays)
+	mergeCounts(history.LanguagePlays, imported.LanguagePlays)
+	for _, artist := range imported.PreferredArtists {
+		likedArtists[strings.ToLower(artist)] = true
+	}
+	for _, genre := range imported.PreferredGenres {
+		likedGenres[strings.ToLower(genre)] = true
+	}
 	return recommend.Rank(s.allTracks(), recommend.Signals{
 		PreferredArtists:   likedArtists,
 		PreferredGenres:    likedGenres,
@@ -265,6 +268,7 @@ func (s *AppService) GetRecommendations() []recommend.RankedTrack {
 		TrackSkipCounts:    history.TrackSkips,
 		RecentlyPlayed:     history.RecentTracks,
 		CurrentTrack:       current,
+		AudioProfile:       effectiveAudioProfile(settings, imported),
 	})
 }
 
@@ -504,19 +508,32 @@ func (s *AppService) ToggleLike(id string) (bool, error) {
 	if !ok {
 		return false, errors.New("track was not found in the library")
 	}
-	liked := !track.Liked
-	if _, ok := s.catalog.Update(id, func(track *domain.Track) { track.Liked = liked }); !ok {
-		track.Liked = liked
-		s.updateOnlineTrack(track)
-	}
+	_, local := s.catalog.Get(id)
+	liked := !slices.Contains(s.settings.Snapshot().LikedTrackIDs, id)
 	if err := s.settings.Update(func(settings *preferences.Settings) {
 		if liked {
 			settings.LikedTrackIDs = append(settings.LikedTrackIDs, id)
 		} else {
 			settings.LikedTrackIDs = slices.DeleteFunc(settings.LikedTrackIDs, func(current string) bool { return current == id })
 		}
+		if !local {
+			settings.SavedOnlineTracks = slices.DeleteFunc(settings.SavedOnlineTracks, func(current domain.Track) bool { return current.ID == id })
+			if liked {
+				track.Liked = true
+				s.mu.RLock()
+				track.ArtworkURL = s.onlineArtwork[id]
+				s.mu.RUnlock()
+				settings.SavedOnlineTracks = append(settings.SavedOnlineTracks, track)
+			}
+		}
 	}); err != nil {
 		return false, err
+	}
+	if local {
+		s.catalog.Update(id, func(track *domain.Track) { track.Liked = liked })
+	} else {
+		track.Liked = liked
+		s.updateOnlineTrack(track)
 	}
 	s.publish("library:updated", s.GetLibrary())
 	return liked, nil
@@ -711,12 +728,14 @@ func (s *AppService) startScan(root string) {
 			}
 			return
 		}
+		settings := s.settings.Snapshot()
 		liked := make(map[string]bool)
-		for _, id := range s.settings.Snapshot().LikedTrackIDs {
+		for _, id := range settings.LikedTrackIDs {
 			liked[id] = true
 		}
 		for i := range tracks {
 			tracks[i].Liked = liked[tracks[i].ID]
+			tracks[i].AudioFeatures = settings.TrackFeatures[tracks[i].ID]
 			stats := s.history.Stats(tracks[i].ID)
 			tracks[i].PlayCount = stats.PlayCount
 			tracks[i].SkipCount = stats.SkipCount

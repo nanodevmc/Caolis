@@ -3,27 +3,35 @@ package preferences
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/nanodevmc/caolis/internal/domain"
 )
 
 var allowedQuickActions = []string{"like", "queue", "open-app", "settings", "previous", "next", "shuffle"}
 var allowedThemes = []string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"}
 
 type Settings struct {
-	MusicFolders        []string `json:"musicFolders"`
-	LikedTrackIDs       []string `json:"likedTrackIds"`
-	QuickActions        []string `json:"quickActions"`
-	Theme               string   `json:"theme"`
-	Language            string   `json:"language"`
-	ProfileName         string   `json:"profileName"`
-	HideToTrayOnClose   bool     `json:"hideToTrayOnClose"`
-	KeepRecommendations bool     `json:"keepRecommendationsInTray"`
-	Autoplay            bool     `json:"autoplay"`
-	Volume              float64  `json:"volume"`
+	MusicFolders        []string             `json:"musicFolders"`
+	LikedTrackIDs       []string             `json:"likedTrackIds"`
+	QuickActions        []string             `json:"quickActions"`
+	Theme               string               `json:"theme"`
+	Language            string               `json:"language"`
+	ProfileName         string               `json:"profileName"`
+	HideToTrayOnClose   bool                 `json:"hideToTrayOnClose"`
+	KeepRecommendations bool                 `json:"keepRecommendationsInTray"`
+	Autoplay            bool                 `json:"autoplay"`
+	Volume              float64              `json:"volume"`
+	SavedOnlineTracks   []domain.Track       `json:"savedOnlineTracks,omitempty"`
+	ImportedProfile     string               `json:"importedProfile,omitempty"`
+	TrackFeatures       map[string][]float32 `json:"trackFeatures,omitempty"`
+	AudioProfile        []float32            `json:"audioProfile,omitempty"`
+	AudioProfileSamples int                  `json:"audioProfileSamples,omitempty"`
 }
 
 func Default() Settings {
@@ -158,6 +166,10 @@ func uniqueStrings(values []string) []string {
 
 func clone(s Settings) Settings {
 	s.MusicFolders = slices.Clone(s.MusicFolders)
+	s.LikedTrackIDs = slices.Clone(s.LikedTrackIDs)
 	s.QuickActions = slices.Clone(s.QuickActions)
+	s.SavedOnlineTracks = slices.Clone(s.SavedOnlineTracks)
+	s.TrackFeatures = maps.Clone(s.TrackFeatures)
+	s.AudioProfile = slices.Clone(s.AudioProfile)
 	return s
 }
