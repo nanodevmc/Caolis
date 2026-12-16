@@ -3,6 +3,7 @@ import { Call, Events } from "@wailsio/runtime";
 import { toDataURL } from "qrcode";
 import jsQR from "jsqr";
 import { playbackGain } from "./audio-envelope";
+import { playFromGesture, trackMediaUrl } from "./playback-source";
 import { artistNames, httpsUrl, mergeResults } from "./discovery";
 import { AudioVisualizer } from "./visualizer";
 import { AppService } from "../bindings/github.com/nanodevmc/caolis";
@@ -36,6 +37,7 @@ let audioTrackID = "";
 let loadingTrackID = "";
 let audioLoadSequence = 0;
 let playbackFailures = 0;
+let selectionSequence = 0;
 let onlineSearchLoading = false;
 let profileStats: { languagePlays: Record<string, number | undefined> } = { languagePlays: {} };
 let currentTrack: Track | null = null;
@@ -68,13 +70,17 @@ async function fadeForTransition() {
     const started = performance.now();
     const initial = transitionGain;
     await new Promise<void>(resolve => {
+        const fallback = window.setTimeout(() => {
+            if (sequence === transitionSequence) { transitionGain = 0; updateAudioGain(); }
+            resolve();
+        }, 240);
         const step = (now: number) => {
-            if (sequence !== transitionSequence) { resolve(); return; }
+            if (sequence !== transitionSequence) { window.clearTimeout(fallback); resolve(); return; }
             const progress = Math.min(1, (now - started) / 180);
             transitionGain = initial * (1 - progress);
             updateAudioGain();
             if (progress < 1) requestAnimationFrame(step);
-            else resolve();
+            else { window.clearTimeout(fallback); resolve(); }
         };
         requestAnimationFrame(step);
     });
@@ -95,7 +101,9 @@ audio.addEventListener("play", () => {
 });
 audio.addEventListener("pause", () => { cancelAnimationFrame(gainFrame); gainFrame = 0; });
 
-const t = (key: keyof typeof messages.en) => messages[settings?.language ?? "en"][key] ?? messages.en[key];
+const t = (key: keyof typeof messages.en) => key === "clickToPlay"
+    ? (settings?.language === "ru" ? "Нажми воспроизведение" : "Press play to listen")
+    : messages[settings?.language ?? "en"][key] ?? messages.en[key];
 function applyTheme(theme: string) {
     document.documentElement.dataset.theme = ["dark-lime", "dark-ocean", "dark-violet", "dark-amber"].includes(theme) ? theme : "dark-lime";
 }
@@ -271,7 +279,7 @@ function renderProfile() {
 function renderList(list: Track[]) {
     const shown = list.slice(0, visibleLimit);
     return `<div class="track-list">${shown.map(track => `<div class="track-row ${playerState.currentId === track.id ? "playing" : ""}" data-play="${safe(track.id)}">
-      ${cover(track, "row-cover")}<div class="row-meta"><div class="row-title">${safe(track.title)}</div><div class="row-artist">${artistLinks(track)}</div></div>
+      ${cover(track, "row-cover")}<div class="row-meta"><button class="row-title track-title-button" data-play="${safe(track.id)}">${safe(track.title)}</button><div class="row-artist">${artistLinks(track)}</div></div>
       <span class="row-duration">${duration(track.durationSeconds)}</span>
       <button class="like-button ${track.liked ? "liked" : ""}" data-like="${safe(track.id)}" aria-label="${safe(t("like"))}">${icon(track.liked ? "favorite" : "favorite_border")}</button>
       <button class="icon-button row-play" data-play="${safe(track.id)}" aria-label="${safe(t("playPause"))}">${icon(playerState.currentId === track.id && playerState.isPlaying ? "equalizer" : "play_arrow")}</button>
@@ -525,30 +533,37 @@ async function selectAudioOutput(deviceId: string) {
 }
 
 async function setCurrent(track: Track, autoplay = true) {
-    resetTransition();
+    const previousId = currentTrack?.id;
     currentTrack = track;
-    visualizer.setTrack(track.id, (track.audioFeatures?.length ?? 0) === 128);
+    if (audioTrackID === track.id && previousId !== track.id) {
+        ++audioLoadSequence;
+        loadingTrackID = "";
+        resetTransition();
+    }
     if (!isMini && audioTrackID !== track.id && loadingTrackID !== track.id) {
         const sequence = ++audioLoadSequence;
         loadingTrackID = track.id;
-        audioTrackID = "";
-        audio.pause();
-        audio.removeAttribute("src");
-        audio.load();
         try {
-            const source = track.streamUrl ? `/online-media/${encodeURIComponent(track.id)}` : await AppService.MediaURL(track.id);
+            if (audioTrackID && !audio.paused) await fadeForTransition();
             if (sequence !== audioLoadSequence || currentTrack?.id !== track.id) return;
-            audio.src = source;
+            audio.pause();
+            audioTrackID = "";
+            resetTransition();
+            visualizer.setTrack(track.id, (track.audioFeatures?.length ?? 0) === 128);
+            audio.src = trackMediaUrl(track.id, !!track.streamUrl);
             audioTrackID = track.id;
             audio.load();
             updateAudioGain();
-            if (playerState.isPlaying && autoplay) void audio.play().catch(() => showToast(t("clickToPlay")));
+            if (playerState.isPlaying && playerState.currentId === track.id && autoplay) {
+                void audio.play().catch(() => showToast(t("clickToPlay")));
+            }
         } catch (error) {
             if (sequence === audioLoadSequence) console.error("Could not load track", error);
         } finally {
             if (sequence === audioLoadSequence) loadingTrackID = "";
         }
     }
+    if (isMini || audioTrackID === track.id) visualizer.setTrack(track.id, (track.audioFeatures?.length ?? 0) === 128);
     renderPlayer();
     renderView();
 }
@@ -582,10 +597,38 @@ function renderMini() {
 }
 
 async function playTrack(id: string) {
+    const track = displayedTracks.find(item => item.id === id);
+    if (!track) return;
+    const sequence = ++selectionSequence;
+    const previous = currentTrack;
+    const prime = !isMini && (audio.paused || audio.ended);
     playbackFailures = 0;
     void visualizer.prepare();
-    try { await fadeForTransition(); await AppService.PlaySelection(id, displayedTracks.map(track => track.id)); }
-    catch { resetTransition(); showToast(genericError("playback")); }
+    if (prime) {
+        ++audioLoadSequence;
+        loadingTrackID = "";
+        const reuse = audioTrackID === id;
+        currentTrack = track;
+        audioTrackID = id;
+        visualizer.setTrack(id, (track.audioFeatures?.length ?? 0) === 128);
+        resetTransition();
+        void playFromGesture(audio, id, !!track.streamUrl, reuse).catch(() => {
+            if (sequence === selectionSequence) showToast(t("clickToPlay"));
+        });
+    }
+    try { await AppService.PlaySelection(id, displayedTracks.map(item => item.id)); }
+    catch {
+        if (sequence !== selectionSequence) return;
+        if (prime) {
+            audio.pause();
+            audioTrackID = "";
+            currentTrack = previous;
+        }
+        resetTransition();
+        renderPlayer();
+        renderView();
+        showToast(genericError("playback"));
+    }
 }
 
 async function handleAction(action: string, target?: HTMLElement) {
@@ -650,9 +693,9 @@ async function handleAction(action: string, target?: HTMLElement) {
         }
         renderPlayer();
     } else if (action === "next") {
-        try { await fadeForTransition(); await AppService.NextTrack(); } catch { resetTransition(); showToast(genericError("playback")); }
+        try { await AppService.NextTrack(); } catch { resetTransition(); showToast(genericError("playback")); }
     } else if (action === "previous") {
-        try { await fadeForTransition(); await AppService.PreviousTrack(); } catch { resetTransition(); showToast(genericError("playback")); }
+        try { await AppService.PreviousTrack(); } catch { resetTransition(); showToast(genericError("playback")); }
     } else if (action === "shuffle" || action === "repeat") {
         if (action === "shuffle") playerState.shuffle = !playerState.shuffle;
         else playerState.repeat = !playerState.repeat;
@@ -827,7 +870,7 @@ function bindEvents() {
         playerState = event.data as PlayerState;
         if (!isMini) {
             updateAudioGain();
-            if (playerState.isPlaying && currentTrack && audioTrackID === currentTrack.id && audio.paused) void audio.play().catch(() => undefined);
+            if (playerState.isPlaying && currentTrack && audioTrackID === playerState.currentId && audioTrackID === currentTrack.id && audio.paused) void audio.play().catch(() => undefined);
             else if (!playerState.isPlaying) audio.pause();
         }
         renderPlayer();

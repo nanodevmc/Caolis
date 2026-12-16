@@ -285,6 +285,8 @@ body:has(.mini-shell) { background: transparent; }
 .row-cover { width: 52px; height: 52px; border-radius: 12px; }
 .row-meta { min-width: 0; }
 .row-title { font-size: 15px; }
+.track-title-button { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.track-title-button:hover { color: var(--lime); }
 .row-artist { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 3px; white-space: normal; }
 .artist-link { max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
 .artist-link:hover, .artist-link:focus-visible { color: var(--lime); text-decoration: underline; }

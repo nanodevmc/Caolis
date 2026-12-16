@@ -43,6 +43,7 @@ export class AudioVisualizer {
     }
 
     setTrack(id: string, analyzed: boolean) {
+        if (this.trackId === id && this.analyzed === analyzed) return;
         this.trackId = id;
         this.analyzed = analyzed;
         this.collector?.port.postMessage({ type: "cancel" });
