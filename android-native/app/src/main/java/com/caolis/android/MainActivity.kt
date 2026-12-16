@@ -48,29 +48,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Recommend
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
@@ -536,10 +522,10 @@ private fun CaolisApp(
                     NavigationBar(containerColor = SurfaceOne) {
                         listOf(
                             Triple(Page.HOME, text.home, Icons.Rounded.Home),
-                            Triple(Page.LIBRARY, text.library, Icons.Rounded.LibraryMusic),
-                            Triple(Page.ONLINE, text.online, Icons.Rounded.Public),
-                Triple(Page.FOR_YOU, text.forYou, Icons.Rounded.Recommend),
-                Triple(Page.MY_WAVE, text.myWave, Icons.Rounded.GraphicEq),
+                            Triple(Page.LIBRARY, text.library, CaolisIcons.LibraryMusic),
+                            Triple(Page.ONLINE, text.online, CaolisIcons.Public),
+                Triple(Page.FOR_YOU, text.forYou, CaolisIcons.Recommend),
+                Triple(Page.MY_WAVE, text.myWave, CaolisIcons.GraphicEq),
                         ).forEach { (target, label, icon) ->
                             NavigationBarItem(
                                 selected = page == target,
@@ -684,21 +670,21 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (track != null) TrackArtwork(track, Modifier.fillMaxWidth().widthIn(max = 260.dp).aspectRatio(1f))
-            else Surface(Modifier.fillMaxWidth().widthIn(max = 260.dp).aspectRatio(1f), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.GraphicEq, null, tint = Lime, modifier = Modifier.size(56.dp)) } }
+            else Surface(Modifier.fillMaxWidth().widthIn(max = 260.dp).aspectRatio(1f), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(CaolisIcons.GraphicEq, null, tint = Lime, modifier = Modifier.size(56.dp)) } }
             Waveform(waveformLevels, Modifier.fillMaxWidth().height(52.dp))
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(track?.title ?: text.myWave, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track?.artist.orEmpty(), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(onClick = { showLyrics = true }, enabled = track != null) { Icon(Icons.Rounded.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.lyricsButton) }
+            OutlinedButton(onClick = { showLyrics = true }, enabled = track != null) { Icon(CaolisIcons.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.lyricsButton) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                IconButton(onClick = onPrevious) { Icon(Icons.Rounded.SkipPrevious, text.back, tint = Muted, modifier = Modifier.size(32.dp)) }
-                Button(onClick = onToggle, modifier = Modifier.size(68.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, text.play, modifier = Modifier.size(34.dp)) }
-                IconButton(onClick = onNext) { Icon(Icons.Rounded.SkipNext, text.play, tint = Muted, modifier = Modifier.size(32.dp)) }
+                IconButton(onClick = onPrevious) { Icon(CaolisIcons.SkipPrevious, text.back, tint = Muted, modifier = Modifier.size(32.dp)) }
+                Button(onClick = onToggle, modifier = Modifier.size(68.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Icon(if (playing) CaolisIcons.Pause else Icons.Rounded.PlayArrow, text.play, modifier = Modifier.size(34.dp)) }
+                IconButton(onClick = onNext) { Icon(CaolisIcons.SkipNext, text.play, tint = Muted, modifier = Modifier.size(32.dp)) }
             }
             SeekControl(positionMs, durationMs, text, onSeek)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Rounded.Tune, null, tint = Muted, modifier = Modifier.size(18.dp))
+                Icon(CaolisIcons.Tune, null, tint = Muted, modifier = Modifier.size(18.dp))
                 Slider(value = volume, onValueChange = onVolume, modifier = Modifier.weight(1f))
             }
         }
@@ -827,7 +813,7 @@ private fun HomeScreen(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Rounded.Audiotrack, null, tint = Lime, modifier = Modifier.size(16.dp))
+                            Icon(CaolisIcons.Audiotrack, null, tint = Lime, modifier = Modifier.size(16.dp))
                             Text(text.noAccount, color = Lime, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.4.sp)
                         }
                         Text(text.heroTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -880,7 +866,7 @@ private fun TrackScreen(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = SurfaceOne), shape = RoundedCornerShape(22.dp)) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Rounded.LibraryMusic, null, tint = Lime, modifier = Modifier.size(34.dp))
+                        Icon(CaolisIcons.LibraryMusic, null, tint = Lime, modifier = Modifier.size(34.dp))
                         Text(emptyMessage, color = Muted)
                         if (showFolderAction) OutlinedButton(onClick = onPickFolder) { Text(actionLabel) }
                         if (!showFolderAction && onRetry != null) OutlinedButton(onClick = onRetry) { Text(text.retrySearch) }
@@ -897,7 +883,7 @@ private fun EmptyLibraryCard(text: Copy, scanning: Boolean) {
     Card(colors = CardDefaults.cardColors(containerColor = Color(0x00181C14)), shape = RoundedCornerShape(22.dp)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Surface(shape = RoundedCornerShape(14.dp), color = Color(0x1FC9F276), modifier = Modifier.size(46.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.LibraryMusic, null, tint = Lime) }
+                Box(contentAlignment = Alignment.Center) { Icon(CaolisIcons.LibraryMusic, null, tint = Lime) }
             }
             Column {
                 Text(if (scanning) text.scanning else text.emptyLibrary, fontWeight = FontWeight.SemiBold)
@@ -946,7 +932,7 @@ private fun TrackArtwork(track: Track, modifier: Modifier = Modifier) {
         )
     } else {
         Surface(modifier = modifier, shape = shape, color = Color(0xFF293021)) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Album, null, tint = Lime, modifier = Modifier.size(25.dp)) }
+            Box(contentAlignment = Alignment.Center) { Icon(CaolisIcons.Album, null, tint = Lime, modifier = Modifier.size(25.dp)) }
         }
     }
 }
@@ -964,9 +950,9 @@ private fun PlayerDock(track: Track, playing: Boolean, positionMs: Long, duratio
                 Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, color = Muted)
             }
-            IconButton(onClick = onPrevious) { Icon(Icons.Rounded.SkipPrevious, null, tint = Muted) }
-            IconButton(onClick = onToggle) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Lime) }
-            IconButton(onClick = onNext) { Icon(Icons.Rounded.SkipNext, null, tint = Muted) }
+            IconButton(onClick = onPrevious) { Icon(CaolisIcons.SkipPrevious, null, tint = Muted) }
+            IconButton(onClick = onToggle) { Icon(if (playing) CaolisIcons.Pause else Icons.Rounded.PlayArrow, null, tint = Lime) }
+            IconButton(onClick = onNext) { Icon(CaolisIcons.SkipNext, null, tint = Muted) }
         }
         SeekControl(positionMs, durationMs, null, onSeek, Modifier.padding(horizontal = 10.dp))
     }
@@ -1028,7 +1014,7 @@ private fun SettingsScreen(
         }
         item {
             SettingsCard(text.folders, text.foldersBody) {
-                SettingHint(Icons.Rounded.FolderOpen, if (scanning) text.scanning else if (hasFolder) text.folderSelected else text.emptyLibrary)
+                SettingHint(CaolisIcons.FolderOpen, if (scanning) text.scanning else if (hasFolder) text.folderSelected else text.emptyLibrary)
                 Button(onClick = onPickFolder, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) {
                     Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(text.addMusic)
                 }
@@ -1036,8 +1022,8 @@ private fun SettingsScreen(
         }
         item {
             SettingsCard(text.recommendations, text.recommendationHint) {
-                SettingHint(Icons.Rounded.Language, languageStats.ifBlank { text.languageStats })
-                SettingHint(Icons.Rounded.Tune, if (audioFeatureCount >= AudioFeatureAnalyzer.FEATURE_COUNT) text.profileLearned.format(audioFeatureCount, audioFeatureSamples) else text.profileLearning)
+                SettingHint(CaolisIcons.Language, languageStats.ifBlank { text.languageStats })
+                SettingHint(CaolisIcons.Tune, if (audioFeatureCount >= AudioFeatureAnalyzer.FEATURE_COUNT) text.profileLearned.format(audioFeatureCount, audioFeatureSamples) else text.profileLearning)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(text.autoplay, modifier = Modifier.weight(1f))
                     Switch(checked = autoplay, onCheckedChange = onAutoplay)
@@ -1058,7 +1044,7 @@ private fun ThemePicker(theme: String, text: Copy, onSelect: (String) -> Unit) {
     )
     Box {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.Tune, null, tint = Lime)
+            Icon(CaolisIcons.Tune, null, tint = Lime)
             Spacer(Modifier.width(8.dp))
             Text(options.firstOrNull { it.first == theme }?.second ?: text.darkLime, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Start)
         }
@@ -1081,7 +1067,7 @@ private fun AudioOutputPicker(
     val selected = outputs.firstOrNull { it.key == selectedKey }?.label ?: systemOutput
     Box {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.Audiotrack, null, tint = Lime)
+            Icon(CaolisIcons.Audiotrack, null, tint = Lime)
             Spacer(Modifier.width(8.dp))
             Text(selected, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1141,9 +1127,9 @@ private fun ProfileScreen(
                 OutlinedTextField(value = name, onValueChange = { name = it.take(48); saved = false }, label = { Text(text.profileNameField) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { onSaveProfile(name); saved = true }, enabled = name.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Text(text.signIn) }
                 if (saved) Text(text.profileSaved, color = Lime, style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = onScanProfile, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Language, null); Spacer(Modifier.width(8.dp)); Text(text.scanQr) }
+                OutlinedButton(onClick = onScanProfile, modifier = Modifier.fillMaxWidth()) { Icon(CaolisIcons.Language, null); Spacer(Modifier.width(8.dp)); Text(text.scanQr) }
                 if (profileName.isNotBlank()) {
-                    OutlinedButton(onClick = { showQr = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.showProfileQr) }
+                    OutlinedButton(onClick = { showQr = true }, modifier = Modifier.fillMaxWidth()) { Icon(CaolisIcons.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.showProfileQr) }
                 } else {
                     Text(text.profileQrHelp, color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
