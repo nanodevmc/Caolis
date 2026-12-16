@@ -74,7 +74,7 @@ go test ./...
 wails3 build
 ```
 
-The project is still being scaffolded; exact development scripts will be added with the first runnable application milestone.
+Build the Android bridge with `powershell -ExecutionPolicy Bypass -File android-native/build-core.ps1`, then run `android-native\gradlew.bat testDebugUnitTest assembleDebug` from an ASCII path on Windows. For a temporary release APK, run `gradlew.bat assembleRelease -PcaolisTemporarySigning=true` in `android-native`. This uses the local debug key; production builds need a private release key.
 
 ## Tests
 

@@ -53,6 +53,8 @@ cd android-native
 .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon
 ```
 
+На Windows запускай Gradle из пути без кириллицы: тестовый runner может не загрузить классы из такого пути. Для временного APK выполни в `android-native` команду `gradlew.bat assembleRelease -PcaolisTemporarySigning=true`. Она использует локальный отладочный ключ; для постоянных выпусков нужен закрытый ключ релиза.
+
 Запуск проверок Go и интерфейса:
 
 ```powershell
