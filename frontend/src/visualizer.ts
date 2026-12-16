@@ -34,7 +34,7 @@ export class AudioVisualizer {
                 void this.attachCollector(context, analyser);
                 const sink = context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
                 const preferred = localStorage.getItem("caolis:audio-output");
-                if (preferred && sink.setSinkId) await sink.setSinkId(preferred);
+                if (localStorage.getItem("caolis:audio-output-mode") === "manual" && preferred && sink.setSinkId) await sink.setSinkId(preferred);
             }
             if (this.context.state === "suspended") await this.context.resume();
         } catch (error) {

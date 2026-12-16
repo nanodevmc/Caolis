@@ -78,8 +78,9 @@ func LyricsJSON(title, artist, album string, duration int) string {
 }
 
 type rankingInput struct {
-	Tracks  []domain.Track `json:"tracks"`
-	Signals struct {
+	Tracks         []domain.Track `json:"tracks"`
+	DislikedTracks []domain.Track `json:"dislikedTracks"`
+	Signals        struct {
 		PreferredArtists []string       `json:"preferredArtists"`
 		PreferredGenres  []string       `json:"preferredGenres"`
 		ArtistPlayCounts map[string]int `json:"artistPlayCounts"`
@@ -99,7 +100,7 @@ func RankTracksJSON(inputJSON string) string {
 	if err := json.Unmarshal([]byte(inputJSON), &input); err != nil {
 		return errorJSON(err)
 	}
-	signals := recommend.Signals{
+	signals := (recommend.Signals{
 		PreferredArtists:   stringSet(input.Signals.PreferredArtists),
 		PreferredGenres:    stringSet(input.Signals.PreferredGenres),
 		ArtistPlayCounts:   input.Signals.ArtistPlayCounts,
@@ -110,7 +111,7 @@ func RankTracksJSON(inputJSON string) string {
 		RecentlyPlayed:     stringSet(input.Signals.RecentlyPlayed),
 		CurrentTrack:       input.Signals.CurrentTrack,
 		AudioProfile:       input.Signals.AudioProfile,
-	}
+	}).WithDislikes(input.DislikedTracks)
 	ranked := recommend.Rank(input.Tracks, signals)
 	tracks := make([]domain.Track, len(ranked))
 	for i := range ranked {

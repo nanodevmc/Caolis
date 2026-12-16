@@ -26,6 +26,7 @@ type Track struct {
 	ArtworkType     string    `json:"-"`
 	ArtworkPath     string    `json:"-"`
 	Liked           bool      `json:"liked"`
+	Disliked        bool      `json:"disliked,omitempty"`
 	PlayCount       int       `json:"playCount"`
 	SkipCount       int       `json:"skipCount"`
 	AudioFeatures   []float32 `json:"audioFeatures,omitempty"`

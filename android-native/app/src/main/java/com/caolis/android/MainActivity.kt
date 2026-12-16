@@ -151,6 +151,7 @@ import com.caolis.android.data.TrackFeatureStore
 import com.caolis.android.data.ProfileTransfer
 import com.caolis.android.data.ProfileTransferCodec
 import com.caolis.android.playback.PlaybackService
+import com.caolis.android.playback.AudioRoutePolicy
 import com.caolis.android.playback.AudioCache
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
@@ -176,6 +177,7 @@ private val Muted = Color(0xFFA7B09C)
 
 private data class AudioOutput(val id: Int, val key: String, val label: String)
 private val LocalArtistClick = compositionLocalOf<(String) -> Unit> { {} }
+private val LocalFeedback = compositionLocalOf<Pair<Set<String>, (Track) -> Unit>?> { null }
 
 class MainActivity : ComponentActivity() {
     private var theme by mutableStateOf("dark-lime")
@@ -196,7 +198,7 @@ class MainActivity : ComponentActivity() {
     private var profileImportRevision by mutableIntStateOf(0)
     private var likesRevision by mutableIntStateOf(0)
     private val likesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == SettingsStore.KEY_LIKED) {
+        if (key == SettingsStore.KEY_LIKED || key == SettingsStore.KEY_DISLIKED) {
             likesRevision++
             nowPlaying = nowPlaying?.let { it.copy(liked = it.id in SettingsStore(this).likedIds()) }
         }
@@ -415,15 +417,23 @@ class MainActivity : ComponentActivity() {
         }
         audioOutputs = outputs
         val preferred = settings.audioOutputKey
-        selectedAudioOutput = preferred.takeIf { key -> key.isNotBlank() && outputs.any { it.key == key } }.orEmpty()
-        val id = outputs.firstOrNull { it.key == selectedAudioOutput }?.id ?: PlaybackService.DEFAULT_AUDIO_DEVICE_ID
+        selectedAudioOutput = preferred.takeIf { key -> key == AudioRoutePolicy.SYSTEM || outputs.any { it.key == key } }.orEmpty()
+        val id = when {
+            preferred.isBlank() -> PlaybackService.AUTO_AUDIO_DEVICE_ID
+            preferred == AudioRoutePolicy.SYSTEM -> PlaybackService.DEFAULT_AUDIO_DEVICE_ID
+            else -> outputs.firstOrNull { it.key == preferred }?.id ?: PlaybackService.DEFAULT_AUDIO_DEVICE_ID
+        }
         sendAudioOutputCommand(id)
     }
 
     private fun selectAudioOutput(key: String) {
         selectedAudioOutput = key
         SettingsStore(this).audioOutputKey = key
-        val id = audioOutputs.firstOrNull { it.key == key }?.id ?: PlaybackService.DEFAULT_AUDIO_DEVICE_ID
+        val id = when (key) {
+            "" -> PlaybackService.AUTO_AUDIO_DEVICE_ID
+            AudioRoutePolicy.SYSTEM -> PlaybackService.DEFAULT_AUDIO_DEVICE_ID
+            else -> audioOutputs.firstOrNull { it.key == key }?.id ?: PlaybackService.DEFAULT_AUDIO_DEVICE_ID
+        }
         sendAudioOutputCommand(id)
     }
 
@@ -523,7 +533,9 @@ private fun CaolisApp(
     val text = copy(language)
 
     LaunchedEffect(profileImportRevision) { profileName = store.profileName }
-    LaunchedEffect(likesRevision) {
+    var feedbackRevision by remember { mutableIntStateOf(0) }
+    val dislikedTracks = remember(likesRevision, feedbackRevision) { store.dislikedTracks() }
+    LaunchedEffect(likesRevision, feedbackRevision) {
         val liked = store.likedIds()
         fun updated(tracks: List<Track>) = tracks.map { if (it.liked == (it.id in liked)) it else it.copy(liked = it.id in liked) }
         library = updated(library)
@@ -598,7 +610,7 @@ private fun CaolisApp(
         artistLoading = false
     }
 
-    val visibleLocal by produceState(library, library, page, nowPlaying?.id, analyzedFeatures) {
+    val visibleLocal by produceState(library, library, page, nowPlaying?.id, analyzedFeatures, dislikedTracks, likesRevision) {
         value = if (page == Page.HOME || page == Page.MY_WAVE) withContext(Dispatchers.Default) {
             RecommendationEngine.rank(
                 tracks = library,
@@ -609,6 +621,7 @@ private fun CaolisApp(
                 languagePlays = mergeCounts(store.languagePlays(), countsForTracks(library) { it.language }),
                 trackPlays = store.playCounts(), recentlyPlayed = emptySet(), currentTrackId = nowPlaying?.id,
                 audioProfile = store.audioProfile(),
+                dislikedTracks = dislikedTracks,
             )
         } else library
     }
@@ -640,7 +653,13 @@ private fun CaolisApp(
             showOnboarding = false
         } else goBack()
     }
-    CompositionLocalProvider(LocalArtistClick provides { name -> navigate(Page.ARTIST, name) }) {
+    CompositionLocalProvider(
+        LocalArtistClick provides { name -> navigate(Page.ARTIST, name) },
+        LocalFeedback provides (dislikedTracks.mapTo(mutableSetOf(), Track::id) to { track: Track ->
+            store.setDisliked(track, dislikedTracks.none { it.id == track.id })
+            feedbackRevision++
+        }),
+    ) {
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
@@ -717,7 +736,7 @@ private fun CaolisApp(
                 onPlay = { onPlay(it, searchResults, false) }, onLike = ::like, searching = searching,
                 onRetry = if (query.length >= 2 && searchError) ({ searchRevision++ }) else null,
             )
-            Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, isPlaying, onPlayTrack = { onPlay(it, visibleLocal, false) }, onLikeTrack = ::like, onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) }, onOpenPlayer = { if (nowPlaying != null) navigate(Page.FULL_PLAYER) })
+            Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, isPlaying, onPlayTrack = { onPlay(it, visibleLocal, true) }, onLikeTrack = ::like, onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) }, onOpenPlayer = { if (nowPlaying != null) navigate(Page.FULL_PLAYER) })
             Page.FULL_PLAYER -> Unit
             Page.ARTIST -> ArtistScreen(padding, destination.artist.orEmpty(), artistInfo, artistResults, artistLoading, text, onPlay = { onPlay(it, artistResults, false) }, onLike = ::like)
             Page.SETTINGS -> SettingsScreen(
@@ -1141,6 +1160,7 @@ private fun SectionTitle(title: String, subtitle: String) {
 @Composable
 private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onLike: () -> Unit) {
     val context = LocalContext.current
+    val feedback = LocalFeedback.current
     Card(
         modifier = Modifier.fillMaxWidth().clickable {
             if (track.mediaUri.isNotBlank()) onPlay(track)
@@ -1167,6 +1187,13 @@ private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onLike:
                 }
             }
             IconButton(onClick = onLike) { Icon(if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, text.like, tint = if (track.liked) Lime else Muted) }
+            if (feedback != null) {
+                val disliked = track.id in feedback.first
+                IconButton(onClick = { feedback.second(track) }) {
+                    Icon(CaolisIcons.ThumbDown, if (SettingsStore(context).language == "ru") "Дизлайк" else "Dislike",
+                        tint = if (disliked) Lime else Muted)
+                }
+            }
             if (track.mediaUri.isNotBlank()) Icon(Icons.Rounded.PlayArrow, text.play, tint = Lime)
             else Icon(CaolisIcons.OpenInNew, text.openSource, tint = Lime)
         }
@@ -1380,7 +1407,12 @@ private fun AudioOutputPicker(
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selected = outputs.firstOrNull { it.key == selectedKey }?.label ?: systemOutput
+    val automatic = if (SettingsStore(LocalContext.current).language == "ru") "Автоматически" else "Automatic"
+    val selected = when (selectedKey) {
+        "" -> automatic
+        AudioRoutePolicy.SYSTEM -> systemOutput
+        else -> outputs.firstOrNull { it.key == selectedKey }?.label ?: automatic
+    }
     Box {
         OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(CaolisIcons.Audiotrack, null, tint = Lime)
@@ -1388,7 +1420,8 @@ private fun AudioOutputPicker(
             Text(selected, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text(systemOutput) }, onClick = { expanded = false; onSelect("") })
+            DropdownMenuItem(text = { Text(automatic) }, onClick = { expanded = false; onSelect("") })
+            DropdownMenuItem(text = { Text(systemOutput) }, onClick = { expanded = false; onSelect(AudioRoutePolicy.SYSTEM) })
             outputs.forEach { output ->
                 DropdownMenuItem(
                     text = { Text(output.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },

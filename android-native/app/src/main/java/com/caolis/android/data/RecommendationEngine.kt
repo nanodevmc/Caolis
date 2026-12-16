@@ -16,10 +16,13 @@ object RecommendationEngine {
         recentlyPlayed: Set<String>,
         currentTrackId: String?,
         audioProfile: List<Float> = emptyList(),
+        dislikedTracks: List<Track> = emptyList(),
     ): List<Track> {
-        if (tracks.isEmpty()) return emptyList()
+        val dislikedIds = dislikedTracks.mapTo(mutableSetOf(), Track::id)
+        val candidates = tracks.filterNot { it.id in dislikedIds }
+        if (candidates.isEmpty()) return emptyList()
         val trackJSON = JSONArray().apply {
-            tracks.forEach { track ->
+            candidates.forEach { track ->
                 put(
                     JSONObject()
                         .put("id", track.id)
@@ -39,6 +42,12 @@ object RecommendationEngine {
         }
         val input = JSONObject()
             .put("tracks", trackJSON)
+            .put("dislikedTracks", JSONArray().apply {
+                dislikedTracks.forEach { track ->
+                    put(JSONObject().put("id", track.id).put("artist", track.artist)
+                        .put("genre", track.genre).put("language", track.language))
+                }
+            })
             .put(
                 "signals",
                 JSONObject()
@@ -57,7 +66,7 @@ object RecommendationEngine {
             val error = JSONObject(response).optString("error", "Recommendation ranking failed")
             throw IllegalStateException(error)
         }
-        val byId = tracks.associateBy(Track::id)
+        val byId = candidates.associateBy(Track::id)
         val order = JSONArray(response)
         return buildList(order.length()) {
             for (index in 0 until order.length()) {

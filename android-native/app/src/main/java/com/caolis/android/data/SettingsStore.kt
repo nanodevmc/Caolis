@@ -66,8 +66,37 @@ class SettingsStore(context: Context) {
     fun setLiked(id: String, liked: Boolean) {
         val next = likedIds().toMutableSet()
         if (liked) next.add(id) else next.remove(id)
-        prefs.edit().putStringSet(KEY_LIKED, next).apply()
+        val editor = prefs.edit().putStringSet(KEY_LIKED, next)
+        if (liked) editor.putString(KEY_DISLIKED, encodeDislikes(dislikedTracks().filterNot { it.id == id }))
+        editor.apply()
     }
+
+    fun dislikedTracks(): List<Track> = runCatching {
+        val array = JSONArray(prefs.getString(KEY_DISLIKED, "[]"))
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val id = item.optString("id").takeIf(String::isNotBlank) ?: continue
+                add(Track(id = id, title = "", artist = item.optString("artist"),
+                    genre = item.optString("genre"), language = item.optString("language"), mediaUri = ""))
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun setDisliked(track: Track, disliked: Boolean) {
+        val next = dislikedTracks().filterNot { it.id == track.id }.toMutableList()
+        if (disliked) next.add(track)
+        val editor = prefs.edit().putString(KEY_DISLIKED, encodeDislikes(next))
+        if (disliked) editor.putStringSet(KEY_LIKED, likedIds() - track.id)
+        editor.apply()
+    }
+
+    private fun encodeDislikes(tracks: List<Track>): String = JSONArray().apply {
+        tracks.forEach { track ->
+            put(JSONObject().put("id", track.id).put("artist", track.artist)
+                .put("genre", track.genre).put("language", track.language))
+        }
+    }.toString()
 
     fun playCounts(): Map<String, Int> {
         return prefs.all.filterKeys { it.startsWith(KEY_PLAY_PREFIX) }
@@ -124,6 +153,7 @@ class SettingsStore(context: Context) {
         private const val KEY_GENRE_PLAYS = "profileGenrePlays"
         private const val KEY_LANGUAGE_PLAYS = "profileLanguagePlays"
         const val KEY_LIKED = "likedIds"
+        const val KEY_DISLIKED = "dislikedTracks"
         private const val KEY_PLAY_PREFIX = "plays:"
         private const val KEY_AUDIO_PROFILE = "audioFeatureProfile"
         private const val KEY_PROFILE_SAMPLES = "audioFeatureSamples"

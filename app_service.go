@@ -32,18 +32,21 @@ type AppService struct {
 	online   *online.Catalog
 	artCache string
 
-	mu            sync.RWMutex
-	mainWindow    application.Window
-	miniWindow    application.Window
-	tray          *application.SystemTray
-	scanCancels   map[string]context.CancelFunc
-	scanTokens    map[string]uint64
-	scanSequence  uint64
-	onlineTracks  map[string]domain.Track
-	onlineArtwork map[string]string
-	onlineOrder   []string
-	onlineCancel  context.CancelFunc
-	waveActive    bool
+	mu             sync.RWMutex
+	mainWindow     application.Window
+	miniWindow     application.Window
+	tray           *application.SystemTray
+	scanCancels    map[string]context.CancelFunc
+	scanTokens     map[string]uint64
+	scanSequence   uint64
+	onlineTracks   map[string]domain.Track
+	onlineArtwork  map[string]string
+	onlineOrder    []string
+	onlineCancel   context.CancelFunc
+	waveActive     bool
+	sessionStore   *player.SessionStore
+	sessionMu      sync.Mutex
+	pendingSession player.Session
 }
 
 func NewAppService(settings *preferences.Store, catalog *library.Catalog, queue *player.Queue, history *listening.Store, artworkCache string) *AppService {
@@ -258,7 +261,8 @@ func (s *AppService) GetRecommendations() []recommend.RankedTrack {
 	for _, genre := range imported.PreferredGenres {
 		likedGenres[strings.ToLower(genre)] = true
 	}
-	return recommend.Rank(s.allTracks(), recommend.Signals{
+	candidates := slices.DeleteFunc(s.allTracks(), func(track domain.Track) bool { return historyTrackDisliked(s.history, track.ID) })
+	return recommend.Rank(candidates, (recommend.Signals{
 		PreferredArtists:   likedArtists,
 		PreferredGenres:    likedGenres,
 		ArtistPlayCounts:   history.ArtistPlays,
@@ -269,13 +273,24 @@ func (s *AppService) GetRecommendations() []recommend.RankedTrack {
 		RecentlyPlayed:     history.RecentTracks,
 		CurrentTrack:       current,
 		AudioProfile:       effectiveAudioProfile(settings, imported),
-	})
+	}).WithDislikes(history.Disliked))
+}
+
+func historyTrackDisliked(history *listening.Store, id string) bool {
+	return history.Stats(id).Disliked
 }
 
 func (s *AppService) RestoreLibraries() {
+	var scans []<-chan struct{}
 	for _, root := range s.settings.Snapshot().MusicFolders {
-		s.startScan(root)
+		scans = append(scans, s.startScan(root))
 	}
+	go func() {
+		for _, scan := range scans {
+			<-scan
+		}
+		s.restorePlaybackSession()
+	}()
 }
 
 func (s *AppService) SelectMusicFolder(language string) (string, error) {
@@ -410,7 +425,7 @@ func (s *AppService) PlayWave(trackIDs []string) (domain.Track, error) {
 			continue
 		}
 		track, ok := s.getTrack(id)
-		if !ok || !fullTrack(track) {
+		if !ok || !fullTrack(track) || s.history.Stats(id).Disliked {
 			continue
 		}
 		seen[id] = struct{}{}
@@ -529,14 +544,75 @@ func (s *AppService) ToggleLike(id string) (bool, error) {
 	}); err != nil {
 		return false, err
 	}
+	if liked && s.history.Stats(id).Disliked {
+		if err := s.history.SetDisliked(track, false); err != nil {
+			log.Printf("clear dislike: %v", err)
+		}
+		track.Disliked = false
+	}
 	if local {
-		s.catalog.Update(id, func(track *domain.Track) { track.Liked = liked })
+		s.catalog.Update(id, func(track *domain.Track) {
+			track.Liked = liked
+			if liked {
+				track.Disliked = false
+			}
+		})
 	} else {
 		track.Liked = liked
 		s.updateOnlineTrack(track)
 	}
 	s.publish("library:updated", s.GetLibrary())
 	return liked, nil
+}
+
+// SetTrackDisliked records explicit feedback used by My Wave.
+func (s *AppService) SetTrackDisliked(id string, disliked bool) error {
+	track, ok := s.getTrack(id)
+	if !ok {
+		return errors.New("track was not found in the library")
+	}
+	if disliked && track.Liked {
+		if _, err := s.ToggleLike(id); err != nil {
+			return err
+		}
+		track.Liked = false
+	}
+	if err := s.history.SetDisliked(track, disliked); err != nil {
+		return err
+	}
+	track.Disliked = disliked
+	if _, local := s.catalog.Get(id); local {
+		s.catalog.Update(id, func(t *domain.Track) { t.Disliked = disliked })
+	} else {
+		s.updateOnlineTrack(track)
+	}
+	if disliked {
+		s.mu.RLock()
+		wave := s.waveActive
+		s.mu.RUnlock()
+		if wave {
+			next, changed := s.player.Remove(id)
+			state := s.player.Snapshot()
+			if len(state.Queue) == 0 {
+				s.mu.Lock()
+				s.waveActive = false
+				s.mu.Unlock()
+			}
+			if changed {
+				if next.ID == "" {
+					s.publish("player:track", nil)
+				} else {
+					if state.IsPlaying {
+						_ = s.history.RecordPlay(next, time.Now())
+					}
+					s.publish("player:track", next)
+				}
+			}
+			s.publish("player:state", state)
+		}
+	}
+	s.publish("library:updated", s.GetLibrary())
+	return nil
 }
 
 func (s *AppService) SetVolume(volume float64) error {
@@ -697,11 +773,13 @@ func (s *AppService) Quit() {
 	}
 }
 
-func (s *AppService) startScan(root string) {
+func (s *AppService) startScan(root string) <-chan struct{} {
+	done := make(chan struct{})
 	root, err := filepath.Abs(filepath.Clean(root))
 	if err != nil {
 		s.publish("library:error", err.Error())
-		return
+		close(done)
+		return done
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
@@ -715,6 +793,7 @@ func (s *AppService) startScan(root string) {
 	s.mu.Unlock()
 	s.publish("library:scan", root)
 	go func() {
+		defer close(done)
 		tracks, err := library.Scan(ctx, root)
 		s.mu.Lock()
 		if s.scanTokens[root] == token {
@@ -737,6 +816,7 @@ func (s *AppService) startScan(root string) {
 			tracks[i].Liked = liked[tracks[i].ID]
 			tracks[i].AudioFeatures = settings.TrackFeatures[tracks[i].ID]
 			stats := s.history.Stats(tracks[i].ID)
+			tracks[i].Disliked = stats.Disliked
 			tracks[i].PlayCount = stats.PlayCount
 			tracks[i].SkipCount = stats.SkipCount
 			s.cacheArtwork(&tracks[i])
@@ -747,6 +827,7 @@ func (s *AppService) startScan(root string) {
 		s.catalog.Merge(tracks)
 		s.publish("library:updated", s.GetLibrary())
 	}()
+	return done
 }
 
 func (s *AppService) cacheArtwork(track *domain.Track) {
@@ -782,6 +863,9 @@ func (s *AppService) cacheArtwork(track *domain.Track) {
 }
 
 func (s *AppService) publish(name string, data any) {
+	if name == "player:state" {
+		s.persistPlaybackSession()
+	}
 	s.mu.RLock()
 	mainWindow, miniWindow := s.mainWindow, s.miniWindow
 	s.mu.RUnlock()

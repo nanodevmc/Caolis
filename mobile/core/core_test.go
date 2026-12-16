@@ -21,6 +21,19 @@ func TestRankTracksJSONUsesSharedRecommendationEngine(t *testing.T) {
 	}
 }
 
+func TestRankTracksJSONAppliesExplicitFeedback(t *testing.T) {
+	input := `{"tracks":[{"id":"a","title":"A","artist":"Nova"},{"id":"b","title":"B","artist":"Other"}],"dislikedTracks":[{"id":"a","artist":"Nova"}],"signals":{}}`
+	var got []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(RankTracksJSON(input)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "b" {
+		t.Fatalf("unexpected ranking: %+v", got)
+	}
+}
+
 func TestAnalyzePCMReturnsShared128FeatureVector(t *testing.T) {
 	const rate = 48_000
 	pcm := make([]byte, rate/4*4)

@@ -42,6 +42,7 @@ func (s *AppService) registerOnline(tracks []domain.Track) []domain.Track {
 		track.Liked = liked[track.ID]
 		track.AudioFeatures = settings.TrackFeatures[track.ID]
 		stats := s.history.Stats(track.ID)
+		track.Disliked = stats.Disliked
 		track.PlayCount, track.SkipCount = stats.PlayCount, stats.SkipCount
 		if safeProviderURL(track.ArtworkURL) {
 			s.onlineArtwork[track.ID] = track.ArtworkURL

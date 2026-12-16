@@ -47,3 +47,31 @@ func TestRecordPlayRequiresTrackIdentity(t *testing.T) {
 		t.Fatal("expected an empty track ID to be rejected")
 	}
 }
+
+func TestDislikePersistsWithoutRewritingHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	track := domain.Track{ID: "a", Artist: "Artist", Genre: "Rock", Language: "Russian"}
+	if err := store.RecordPlay(track, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetDisliked(track, true); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Signals(time.Now()); len(got.Disliked) != 1 || got.TrackPlays["a"] != 1 {
+		t.Fatalf("unexpected feedback: %+v", got)
+	}
+	if err := store.SetDisliked(track, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Signals(time.Now()); len(got.Disliked) != 0 || got.TrackPlays["a"] != 1 {
+		t.Fatalf("feedback was not reversible: %+v", got)
+	}
+}

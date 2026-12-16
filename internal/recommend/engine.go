@@ -19,6 +19,34 @@ type Signals struct {
 	RecentlyPlayed     map[string]bool
 	CurrentTrack       string
 	AudioProfile       []float32
+	DislikedTracks     map[string]bool
+	DislikedArtists    map[string]int
+	DislikedGenres     map[string]int
+	DislikedLanguages  map[string]int
+}
+
+// WithDislikes adds reversible, explicit feedback to the ranking signals.
+// Each track contributes once, even if it appears in the input more than once.
+func (s Signals) WithDislikes(tracks []domain.Track) Signals {
+	s.DislikedTracks = make(map[string]bool)
+	s.DislikedArtists = make(map[string]int)
+	s.DislikedGenres = make(map[string]int)
+	s.DislikedLanguages = make(map[string]int)
+	for _, track := range tracks {
+		if track.ID == "" || s.DislikedTracks[track.ID] {
+			continue
+		}
+		s.DislikedTracks[track.ID] = true
+		add := func(value string, counts map[string]int) {
+			if key := strings.ToLower(strings.TrimSpace(value)); key != "" {
+				counts[key]++
+			}
+		}
+		add(track.Artist, s.DislikedArtists)
+		add(track.Genre, s.DislikedGenres)
+		add(track.Language, s.DislikedLanguages)
+	}
+	return s
 }
 
 type RankedTrack struct {
@@ -33,6 +61,12 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 	for _, track := range candidates {
 		score := boundedCount(max(track.PlayCount, signals.TrackPlayCounts[track.ID]), 2, 14)
 		score -= boundedCount(max(track.SkipCount, signals.TrackSkipCounts[track.ID]), 4, 24)
+		if track.Disliked || signals.DislikedTracks[track.ID] {
+			score -= 100
+		}
+		score -= boundedCount(signals.DislikedArtists[strings.ToLower(strings.TrimSpace(track.Artist))], 4, 16)
+		score -= boundedCount(signals.DislikedGenres[strings.ToLower(strings.TrimSpace(track.Genre))], 2, 8)
+		score -= boundedCount(signals.DislikedLanguages[strings.ToLower(strings.TrimSpace(track.Language))], 1, 4)
 		if track.Liked {
 			score += 20
 		}

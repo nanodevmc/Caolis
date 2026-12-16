@@ -54,6 +54,7 @@ func main() {
 		log.Fatal(err)
 	}
 	service := NewAppService(settings, catalog, queue, history, filepath.Join(configDir, "Caolis", "cache", "artwork"))
+	service.enablePlaybackSession(filepath.Join(configDir, "Caolis", "playback-session.json"))
 	fallback := application.AssetFileServerFS(frontend)
 
 	app := application.New(application.Options{

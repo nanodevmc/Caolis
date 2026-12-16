@@ -18,6 +18,7 @@ type TrackStats struct {
 	Language   string    `json:"language,omitempty"`
 	PlayCount  int       `json:"playCount"`
 	SkipCount  int       `json:"skipCount"`
+	Disliked   bool      `json:"disliked,omitempty"`
 	LastPlayed time.Time `json:"lastPlayed,omitempty"`
 }
 
@@ -28,6 +29,7 @@ type Signals struct {
 	TrackPlays    map[string]int
 	TrackSkips    map[string]int
 	RecentTracks  map[string]bool
+	Disliked      []domain.Track
 }
 
 type Store struct {
@@ -65,6 +67,11 @@ func (s *Store) RecordSkip(track domain.Track) error {
 	return s.update(track, func(stats *TrackStats) { stats.SkipCount++ })
 }
 
+// SetDisliked changes explicit feedback without altering listening history.
+func (s *Store) SetDisliked(track domain.Track, disliked bool) error {
+	return s.update(track, func(stats *TrackStats) { stats.Disliked = disliked })
+}
+
 func (s *Store) Stats(trackID string) TrackStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -83,6 +90,9 @@ func (s *Store) Signals(now time.Time) Signals {
 		RecentTracks:  make(map[string]bool),
 	}
 	for id, stats := range s.tracks {
+		if stats.Disliked {
+			result.Disliked = append(result.Disliked, domain.Track{ID: id, Artist: stats.Artist, Genre: stats.Genre, Language: stats.Language})
+		}
 		result.TrackPlays[id] = stats.PlayCount
 		result.TrackSkips[id] = stats.SkipCount
 		if stats.PlayCount > 0 {

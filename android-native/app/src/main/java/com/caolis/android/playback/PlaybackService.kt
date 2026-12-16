@@ -3,10 +3,13 @@ package com.caolis.android.playback
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioDeviceInfo
+import android.media.AudioDeviceCallback
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import androidx.media3.common.Timeline
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -34,18 +37,42 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var audioSink: DefaultAudioSink
     private lateinit var audioManager: AudioManager
+    private var automaticDeviceId: Int? = null
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+            routePreferredOutput(addedDevices.toList())
+        }
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            routePreferredOutput()
+        }
+    }
     private var countedMediaId: String? = null
+    private lateinit var sessionStore: PlaybackSessionStore
+    private var lastSessionSave = 0L
     private val fade = FadeAudioProcessor()
     private val handler = Handler(Looper.getMainLooper())
     private val updateFade = object : Runnable {
         override fun run() {
             val player = mediaSession?.player ?: return
             fade.targetGain = FadeEnvelope.gain(player.currentPosition, player.duration)
+            if (player.isPlaying && SystemClock.elapsedRealtime() - lastSessionSave >= 4000L) {
+                sessionStore.save(player, false)
+                lastSessionSave = SystemClock.elapsedRealtime()
+            }
             handler.postDelayed(this, 25L)
         }
     }
     private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == SettingsStore.KEY_LIKED) mediaSession?.let(::refreshButtons)
+        if (key == SettingsStore.KEY_DISLIKED) {
+            val player = mediaSession?.player
+            if (player != null && player.repeatMode == Player.REPEAT_MODE_ALL) {
+                val disliked = SettingsStore(this).dislikedTracks().mapTo(mutableSetOf()) { it.id }
+                for (index in player.mediaItemCount - 1 downTo 0) {
+                    if (player.getMediaItemAt(index).mediaId in disliked) player.removeMediaItem(index)
+                }
+            }
+        }
     }
 
     override fun onCreate() {
@@ -59,11 +86,15 @@ class PlaybackService : MediaSessionService() {
         audioSink = DefaultAudioSink.Builder(this)
             .setAudioProcessors(arrayOf(fade, WaveformAudioProcessor()))
             .build()
+        audioManager.registerAudioDeviceCallback(deviceCallback, handler)
+        routePreferredOutput()
         val renderers = RoutableRenderersFactory(this, audioSink)
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(AudioCache.factory(this)))
             .setHandleAudioBecomingNoisy(true)
             .build()
+        sessionStore = PlaybackSessionStore(this)
+        sessionStore.restore(player)
         player.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -72,6 +103,16 @@ class PlaybackService : MediaSessionService() {
             true,
         )
         player.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                sessionStore.save(player, true)
+            }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                sessionStore.save(player, false)
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) { sessionStore.save(player, false) }
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { sessionStore.save(player, false) }
             private fun countCurrent() {
                 val id = player.currentMediaItem?.mediaId?.takeIf(String::isNotBlank) ?: return
                 if (id != countedMediaId) {
@@ -81,6 +122,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                sessionStore.save(player, false)
                 fade.targetGain = 0f
                 countedMediaId = null
                 if (player.isPlaying) countCurrent()
@@ -89,6 +131,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) countCurrent()
+                else sessionStore.save(player, false)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -108,6 +151,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        mediaSession?.player?.let { sessionStore.save(it, true) }
+        audioManager.unregisterAudioDeviceCallback(deviceCallback)
         handler.removeCallbacks(updateFade)
         getSharedPreferences("caolis", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(preferencesListener)
         mediaSession?.run {
@@ -116,6 +161,18 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         super.onDestroy()
+    }
+
+    private fun routePreferredOutput(added: List<AudioDeviceInfo> = emptyList()) {
+        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        val preferred = SettingsStore(this).audioOutputKey
+        val device = when {
+            preferred == AudioRoutePolicy.SYSTEM -> null
+            preferred.isNotBlank() -> devices.firstOrNull { audioDeviceKey(it) == preferred }
+            else -> AudioRoutePolicy.choose(devices, added, automaticDeviceId)
+        }
+        automaticDeviceId = if (preferred.isBlank()) device?.id else null
+        audioSink.setPreferredDevice(device)
     }
 
     private fun refreshButtons(session: MediaSession) {
@@ -174,6 +231,10 @@ class PlaybackService : MediaSessionService() {
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
             }
             val id = args.getInt(EXTRA_AUDIO_DEVICE_ID, DEFAULT_AUDIO_DEVICE_ID)
+            if (id == AUTO_AUDIO_DEVICE_ID) {
+                routePreferredOutput()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
             val device = if (id == DEFAULT_AUDIO_DEVICE_ID) null else {
                 audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == id }
             }
@@ -197,6 +258,7 @@ class PlaybackService : MediaSessionService() {
         const val SELECT_AUDIO_OUTPUT_ACTION = "com.caolis.action.SELECT_AUDIO_OUTPUT"
         const val EXTRA_AUDIO_DEVICE_ID = "audioDeviceId"
         const val DEFAULT_AUDIO_DEVICE_ID = -1
+        const val AUTO_AUDIO_DEVICE_ID = -2
         val SELECT_AUDIO_OUTPUT = SessionCommand(SELECT_AUDIO_OUTPUT_ACTION, Bundle.EMPTY)
         val TOGGLE_LIKE = SessionCommand("com.caolis.action.TOGGLE_LIKE", Bundle.EMPTY)
 

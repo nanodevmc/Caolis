@@ -3,6 +3,7 @@ import { Call, Events } from "@wailsio/runtime";
 import { toDataURL } from "qrcode";
 import jsQR from "jsqr";
 import { playbackGain } from "./audio-envelope";
+import { automaticOutput } from "./audio-output";
 import { playFromGesture, trackMediaUrl } from "./playback-source";
 import { artistNames, httpsUrl, mergeResults } from "./discovery";
 import { AudioVisualizer } from "./visualizer";
@@ -18,7 +19,7 @@ type Settings = Omit<BackendSettings, "musicFolders" | "likedTrackIds" | "quickA
     language: "en" | "ru";
 };
 type PlayerState = Omit<BackendPlayerState, "queue"> & { queue: Track[] };
-type Track = BackendTrack & { preview?: boolean };
+type Track = BackendTrack & { preview?: boolean; disliked?: boolean };
 
 const messages = {
 en: {home:"Home",library:"Library",liked:"Liked songs",recommendations:"For you",myWave:"My Wave",waveHint:"A continuous mix shaped by your listening",playWave:"Play My Wave",online:"Online",settings:"Settings",personalAudio:"PERSONAL AUDIO",collection:"Your collection",playlists:"All tracks",addFolder:"Add music folder",localFirst:"Your music, your space",localText:"No account needed. Your library and preferences stay on this device.",description:"Caolis — your personal music player.",greeting:"YOUR LISTENING SPACE",homeTitle:"Music that feels like yours.",homeText:"Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.",addFirst:"Add your music",recent:"Recently added",recentHint:"Your local collection, ready to play",recs:"Picked for you",recsHint:"Suggestions shaped by your listening",allTracks:"All music",browse:"Choose a folder",noMatches:"No matches",noMatchesText:"Try another title or artist.",noLikes:"Nothing liked yet",noLikesText:"Tap the heart on any track to keep it close.",emptyLibrary:"Your library is empty",emptyLibraryText:"Add a music folder to scan local tracks. You can keep using the app while the scan runs.",search:"Search your library",searchOnline:"Search open music",onlineTitle:"Open music",onlineHint:"Full tracks shared under Creative Commons licences. Search terms are sent to Internet Archive. No account or key needed.",onlineEmpty:"Search a track, artist, or style.",onlineLoading:"Searching Internet Archive…",onlineNoResults:"No open tracks found. Try another search.",onlineSource:"Internet Archive · Creative Commons",trackLicense:"View licence",onlineError:"Online search is unavailable",language:"Language",english:"English",russian:"Russian",appearance:"Appearance",appearanceText:"Choose how Caolis looks and which language it uses.",playbackText:"Control what keeps running when the main window is hidden.",quickActionsText:"Choose which controls appear in the compact player.",theme:"Colour theme",darkLime:"Dark lime",darkOcean:"Ocean blue",darkViolet:"Soft violet",darkAmber:"Warm amber",autoplay:"Play next track automatically",playback:"Playback",hideTray:"Hide to tray when closing",keepRecs:"Keep recommendation signals active while hidden",quickActions:"Mini-player actions",folders:"Music folders",foldersText:"Only local folders you choose are scanned.",addAnother:"Add folder",remove:"Remove",settingsText:"Personal preferences are stored locally on this device.",like:"Like",queue:"Queue",nowPlaying:"NOW PLAYING",noTrack:"Choose a track",unknownArtist:"Unknown artist",hideMini:"Hide mini-player",openApp:"Open Caolis",openQuickAction:"Open app",searchEmpty:"Nothing here yet",folderAdded:"Folder added. Scanning in the background.",folderRemoved:"Folder removed from your library.",scanError:"Could not scan this folder.",clickToPlay:"Double-click or press play to listen.",close:"Close",noAccount:"No account required",shuffle:"Shuffle",previous:"Previous track",next:"Next track",playPause:"Play or pause",repeat:"Repeat",miniPlayer:"Mini-player",seek:"Seek",volume:"Volume",audioOutput:"Audio output",audioOutputHelp:"Choose a speaker or headset. Caolis follows the system default when that device disconnects.",systemDefault:"System default",unnamedOutput:"Audio device",outputUnsupported:"This Windows audio runtime does not expose device switching. The system default still works.",outputDisconnected:"Saved output is offline; using the system default until it reconnects.",outputChanged:"Audio output changed.",outputUnavailable:"Could not switch to that output.",introTitle:"Your music, on your terms",introLibrary:"Add a music folder and Caolis will scan it in the background. Your library stays on this device.",introDiscoveryTitle:"A soundtrack that fits you",introDiscovery:"Play and like tracks. Recommendations learn locally from artists, styles and languages in your listening history.",introControlTitle:"Everything within reach",introControl:"Use the player, queue, system tray and audio output settings. You can change speakers while Caolis stays open.",nextIntro:"Next",skipIntro:"Skip tour",profileTitle:"Personal profile",profileHelp:"Give your local profile a name. Scan its QR on Android to move your recommendation preferences.",profileName:"Profile name",saveProfile:"Save profile",showProfileQr:"Show pairing QR",profileSaved:"Profile saved on this device.",qrError:"Could not create the profile QR.",scanOnPhone:"Scan this code in Caolis on Android.",pairCode:"One-time access code",lyrics:"Lyrics",lyricsLoading:"Looking up lyrics…",lyricsUnavailable:"No lyrics were found for this track.",finishIntro:"Start listening",startupError:"Caolis could not start"},
@@ -38,10 +39,15 @@ let loadingTrackID = "";
 let audioLoadSequence = 0;
 let playbackFailures = 0;
 let selectionSequence = 0;
+let knownOutputs = new Set<string>();
+let automaticOutputId = "";
+let outputRefreshSequence = 0;
+let pendingResume: { id: string; seconds: number } | null = null;
+let lastPositionSave = 0;
 let onlineSearchLoading = false;
 let profileStats: { languagePlays: Record<string, number | undefined> } = { languagePlays: {} };
 let currentTrack: Track | null = null;
-let playerState: PlayerState = { queue: [], currentId: "", isPlaying: false, repeat: false, shuffle: false, volume: 0.75 };
+let playerState: PlayerState = { queue: [], currentId: "", isPlaying: false, repeat: false, shuffle: false, volume: 0.75, positionSeconds: 0 };
 let activeView = "home";
 let query = "";
 let visibleLimit = 120;
@@ -220,7 +226,7 @@ function renderView() {
       <button class="button-secondary" data-action="fullscreen-player" ${currentTrack ? "" : "disabled"}>${safe(t("nowPlaying"))}</button></div>
     </section>`;
     if (activeView === "home" || activeView === "my-wave") {
-        displayedTracks = recommendations.length ? recommendations : tracks;
+        displayedTracks = recommendations.length ? recommendations : tracks.filter(track => !track.disliked);
         content.innerHTML = `${activeView === "home" ? heading(t("homeTitle"), t("homeText")) : ""}${hero()}
           <div class="section-head"><div><h2>${safe(t("recs"))}</h2><p>${safe(t("recsHint"))}</p></div></div>
           ${displayedTracks.length ? renderList(activeView === "home" ? displayedTracks.slice(0, 12) : displayedTracks) : renderEmpty(t("emptyLibrary"), t("emptyLibraryText"), "library_music", "add-folder")}`;
@@ -242,7 +248,7 @@ function renderView() {
 function renderFullPlayer() {
     if (!currentTrack) return renderEmpty(t("noTrack"), t("clickToPlay"), "graphic_eq");
     return `<section class="full-player" aria-label="${safe(t("nowPlaying"))}">
-      <header class="full-header"><button class="icon-button" data-action="close-fullscreen" aria-label="${safe(t("close"))}">${icon("arrow_back")}</button><span>${safe(t("nowPlaying"))}</span><button class="like-button ${currentTrack.liked ? "liked" : ""}" data-action="like-current" aria-label="${safe(t("like"))}">${icon(currentTrack.liked ? "favorite" : "favorite_border")}</button></header>
+      <header class="full-header"><button class="icon-button" data-action="close-fullscreen" aria-label="${safe(t("close"))}">${icon("arrow_back")}</button><span>${safe(t("nowPlaying"))}</span><div class="feedback-actions"><button class="dislike-button ${currentTrack.disliked ? "disliked" : ""}" data-dislike="${safe(currentTrack.id)}" aria-label="${safe(label("Dislike", "Дизлайк"))}" aria-pressed="${!!currentTrack.disliked}">${icon("thumb_down")}</button><button class="like-button ${currentTrack.liked ? "liked" : ""}" data-action="like-current" aria-label="${safe(t("like"))}">${icon(currentTrack.liked ? "favorite" : "favorite_border")}</button></div></header>
       <div class="full-body">${cover(currentTrack, "full-cover")}<div class="full-details">${waveVisual("large")}
         <div class="full-track"><h1>${safe(currentTrack.title)}</h1><p>${artistLinks(currentTrack)}</p></div>
         <button class="button-secondary lyrics-trigger" data-action="lyrics">${icon("lyrics")} ${safe(t("lyrics"))}</button>
@@ -282,6 +288,7 @@ function renderList(list: Track[]) {
       ${cover(track, "row-cover")}<div class="row-meta"><button class="row-title track-title-button" data-play="${safe(track.id)}">${safe(track.title)}</button><div class="row-artist">${artistLinks(track)}</div></div>
       <span class="row-duration">${duration(track.durationSeconds)}</span>
       <button class="like-button ${track.liked ? "liked" : ""}" data-like="${safe(track.id)}" aria-label="${safe(t("like"))}">${icon(track.liked ? "favorite" : "favorite_border")}</button>
+      <button class="dislike-button ${track.disliked ? "disliked" : ""}" data-dislike="${safe(track.id)}" aria-label="${safe(label("Dislike", "Дизлайк"))}" aria-pressed="${!!track.disliked}">${icon("thumb_down")}</button>
       <button class="icon-button row-play" data-play="${safe(track.id)}" aria-label="${safe(t("playPause"))}">${icon(playerState.currentId === track.id && playerState.isPlaying ? "equalizer" : "play_arrow")}</button>
     </div>`).join("")}</div>${renderMore(list.length - shown.length)}`;
 }
@@ -295,7 +302,7 @@ function renderSettings() {
     return `<p class="greeting">${safe(t("localFirst"))}</p><h1 class="page-title">${safe(t("settings"))}</h1><div class="settings-grid">
       <section class="settings-card"><h3>${safe(t("appearance"))}</h3><p>${safe(t("appearanceText"))}</p><div class="setting-row"><label>${safe(t("language"))}</label><select id="language"><option value="en" ${settings.language === "en" ? "selected" : ""}>${safe(t("english"))}</option><option value="ru" ${settings.language === "ru" ? "selected" : ""}>${safe(t("russian"))}</option></select></div><div class="setting-row"><label for="theme">${safe(t("theme"))}</label><select id="theme"><option value="dark-lime" ${settings.theme === "dark-lime" ? "selected" : ""}>${safe(t("darkLime"))}</option><option value="dark-ocean" ${settings.theme === "dark-ocean" ? "selected" : ""}>${safe(t("darkOcean"))}</option><option value="dark-violet" ${settings.theme === "dark-violet" ? "selected" : ""}>${safe(t("darkViolet"))}</option><option value="dark-amber" ${settings.theme === "dark-amber" ? "selected" : ""}>${safe(t("darkAmber"))}</option></select></div></section>
       <section class="settings-card"><h3>${safe(t("profileTitle"))}</h3><p>${safe(t("profileHelp"))}</p><div class="setting-row"><label for="profile-name">${safe(t("profileName"))}</label><input id="profile-name" maxlength="48" value="${safe(settings.profileName ?? "")}" placeholder="Caolis"></div><button class="button-secondary" data-action="save-profile">${icon("check")} ${safe(t("saveProfile"))}</button><button class="button-primary" data-action="profile-qr" ${settings.profileName?.trim() ? "" : "disabled"}>${icon("qr_code_2")} ${safe(t("showProfileQr"))}</button></section>
-      <section class="settings-card"><h3>${safe(t("audioOutput"))}</h3><p>${safe(t("audioOutputHelp"))}</p><div class="setting-row"><label for="audio-output">${safe(t("audioOutput"))}</label><select id="audio-output"><option value="">${safe(t("systemDefault"))}</option></select></div><p id="audio-output-status" class="setting-note" aria-live="polite"></p></section>
+      <section class="settings-card"><h3>${safe(t("audioOutput"))}</h3><p>${safe(label("Automatically use connected headphones, or choose an output.", "Автоматически подключать наушники или выбрать выход вручную."))}</p><div class="setting-row"><label for="audio-output">${safe(t("audioOutput"))}</label><select id="audio-output"><option value="auto">${safe(label("Automatic", "Автоматически"))}</option></select></div><p id="audio-output-status" class="setting-note" aria-live="polite"></p></section>
       <section class="settings-card"><h3>${safe(t("playback"))}</h3><p>${safe(t("playbackText"))}</p><div class="setting-row"><label>${safe(t("autoplay"))}</label><input class="switch" type="checkbox" data-pref="autoplay" ${settings.autoplay ? "checked" : ""}></div><div class="setting-row"><label>${safe(t("hideTray"))}</label><input class="switch" type="checkbox" data-pref="hideToTrayOnClose" ${settings.hideToTrayOnClose ? "checked" : ""}></div><div class="setting-row"><label>${safe(t("keepRecs"))}</label><input class="switch" type="checkbox" data-pref="keepRecommendationsInTray" ${settings.keepRecommendationsInTray ? "checked" : ""}></div></section>
       <section class="settings-card"><h3>${safe(t("folders"))}</h3><p>${safe(t("foldersText"))}</p><div class="folder-list">${settings.musicFolders.length ? settings.musicFolders.map(folder => `<div class="folder-chip">${icon("folder_open")}<span title="${safe(folder)}">${safe(folder)}</span><button data-remove-folder="${safe(folder)}" aria-label="${safe(t("remove"))}">${icon("close")}</button></div>`).join("") : `<div class="folder-chip">${icon("folder_off")}<span>${safe(t("emptyLibrary"))}</span></div>`}</div><button class="button-secondary" data-action="add-folder">${icon("add")} ${safe(t("addAnother"))}</button></section>
       <section class="settings-card"><h3>${safe(t("quickActions"))}</h3><p>${safe(t("quickActionsText"))}</p>${[["like", "favorite"],["queue", "queue_music"],["open-app", "open_in_new"],["settings", "settings"],["previous", "skip_previous"],["next", "skip_next"],["shuffle", "shuffle"]].map(([key, glyph]) => `<div class="setting-row"><label>${icon(glyph)} ${safe(t((key === "open-app" ? "openQuickAction" : key) as keyof typeof messages.en))}</label><input class="switch" type="checkbox" data-quick="${key}" ${settings.quickActions.includes(key) ? "checked" : ""}></div>`).join("")}</section>
@@ -479,50 +486,67 @@ function showToast(message: string) {
     window.setTimeout(() => { if (toast.textContent === message) toast.hidden = true; }, 2600);
 }
 
+async function prepareAudio() {
+    await visualizer.prepare();
+    await refreshAudioOutputs();
+}
+
 async function refreshAudioOutputs() {
     const select = document.querySelector<HTMLSelectElement>("#audio-output");
     const status = document.querySelector<HTMLParagraphElement>("#audio-output-status");
-    const sinkAudio = audio as HTMLAudioElement & { setSinkId?: (sinkId: string) => Promise<void> };
+    const sequence = ++outputRefreshSequence;
     if (!navigator.mediaDevices?.enumerateDevices) {
-        if (select) select.disabled = true;
         if (status) status.textContent = t("outputUnsupported");
         return;
     }
     try {
         const devices = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === "audiooutput" && device.deviceId !== "default" && device.deviceId !== "communications");
+        if (sequence !== outputRefreshSequence) return;
         const preferred = localStorage.getItem("caolis:audio-output") ?? "";
+        const mode = localStorage.getItem("caolis:audio-output-mode") ?? (preferred ? "manual" : "auto");
         const available = devices.some(device => device.deviceId === preferred);
-        const selected = available ? preferred : "";
+        automaticOutputId = automaticOutput(devices, knownOutputs, automaticOutputId);
+        knownOutputs = new Set(devices.map(device => device.deviceId));
+        const selected = mode === "auto" ? automaticOutputId : mode === "manual" && available ? preferred : "";
         if (select) {
-            select.innerHTML = `<option value="">${safe(t("systemDefault"))}</option>${devices.map(device => `<option value="${safe(device.deviceId)}">${safe(device.label || t("unnamedOutput"))}</option>`).join("")}`;
-            select.value = selected;
-            select.disabled = typeof sinkAudio.setSinkId !== "function";
+            select.innerHTML = `<option value="auto">${safe(label("Automatic", "Автоматически"))}</option><option value="system">${safe(t("systemDefault"))}</option>${devices.map(device => `<option value="${safe(device.deviceId)}">${safe(device.label || t("unnamedOutput"))}</option>`).join("")}`;
+            select.value = mode === "manual" && available ? preferred : mode === "system" ? "system" : "auto";
         }
-        const contextSelected = await visualizer.setSink(selected);
-        if (!contextSelected && sinkAudio.setSinkId && !visualizer.hasContext) await sinkAudio.setSinkId(selected);
-        const supported = contextSelected || (!visualizer.hasContext && !!sinkAudio.setSinkId);
-        if (select) select.disabled = !supported;
-        if (status) status.textContent = !supported ? t("outputUnsupported") : preferred && !available ? t("outputDisconnected") : "";
+        let supported = false;
+        try { supported = await applyAudioOutput(selected); }
+        catch (error) {
+            if (mode !== "auto" || !selected) throw error;
+            console.warn("Automatic output unavailable; using system default", error);
+            automaticOutputId = "";
+            supported = await applyAudioOutput("");
+        }
+        if (select) select.disabled = !supported && devices.length === 0;
+        if (status) status.textContent = !supported ? t("outputUnsupported") : mode === "manual" && !available ? t("outputDisconnected") : "";
     } catch (error) {
         console.warn("Audio output discovery failed", error);
-        if (select) select.disabled = true;
         if (status) status.textContent = t("outputUnsupported");
     }
 }
 
-async function selectAudioOutput(deviceId: string) {
+async function applyAudioOutput(deviceId: string): Promise<boolean> {
     const sinkAudio = audio as HTMLAudioElement & { setSinkId?: (sinkId: string) => Promise<void> };
-    if (!sinkAudio.setSinkId && !visualizer.hasContext) {
-        showToast(t("outputUnsupported"));
-        return;
-    }
+    if (await visualizer.setSink(deviceId)) return true;
+    if (!visualizer.hasContext && sinkAudio.setSinkId) { await sinkAudio.setSinkId(deviceId); return true; }
+    return false;
+}
+
+async function selectAudioOutput(choice: string) {
     try {
-        const contextSelected = await visualizer.setSink(deviceId);
-        if (!contextSelected) {
-            if (visualizer.hasContext || !sinkAudio.setSinkId) { showToast(t("outputUnsupported")); return; }
-            await sinkAudio.setSinkId(deviceId);
+        const mode = choice === "auto" ? "auto" : choice === "system" ? "system" : "manual";
+        const deviceId = mode === "manual" ? choice : mode === "auto" ? automaticOutputId : "";
+        const supported = await applyAudioOutput(deviceId);
+        if (!supported && mode === "manual") {
+            showToast(t("outputUnsupported"));
+            await refreshAudioOutputs();
+            return;
         }
-        localStorage.setItem("caolis:audio-output", deviceId);
+        localStorage.setItem("caolis:audio-output-mode", mode);
+        localStorage.setItem("caolis:audio-output", mode === "manual" ? choice : "");
         const status = document.querySelector<HTMLParagraphElement>("#audio-output-status");
         if (status) status.textContent = t("outputChanged");
     } catch (error) {
@@ -552,6 +576,8 @@ async function setCurrent(track: Track, autoplay = true) {
             visualizer.setTrack(track.id, (track.audioFeatures?.length ?? 0) === 128);
             audio.src = trackMediaUrl(track.id, !!track.streamUrl);
             audioTrackID = track.id;
+            pendingResume = !playerState.isPlaying && playerState.currentId === track.id && playerState.positionSeconds > 0
+                ? { id: track.id, seconds: playerState.positionSeconds } : null;
             audio.load();
             updateAudioGain();
             if (playerState.isPlaying && playerState.currentId === track.id && autoplay) {
@@ -603,7 +629,7 @@ async function playTrack(id: string) {
     const previous = currentTrack;
     const prime = !isMini && (audio.paused || audio.ended);
     playbackFailures = 0;
-    void visualizer.prepare();
+    void prepareAudio();
     if (prime) {
         ++audioLoadSequence;
         loadingTrackID = "";
@@ -653,10 +679,10 @@ async function handleAction(action: string, target?: HTMLElement) {
     } else if (action === "profile-qr") {
         if (settings.profileName?.trim()) await showProfileQr();
     } else if (action === "play-wave") {
-        const wave = recommendations.length ? recommendations : tracks;
+        const wave = recommendations.length ? recommendations : tracks.filter(track => !track.disliked);
         if (!wave.length) return;
         playbackFailures = 0;
-        void visualizer.prepare();
+        void prepareAudio();
         try { playerState.repeat = true; await AppService.SetPlaybackOptions(true, playerState.shuffle); await AppService.PlayWave(wave.map(track => track.id)); }
         catch { showToast(genericError("playback")); }
     } else if (action === "fullscreen-player") {
@@ -683,8 +709,16 @@ async function handleAction(action: string, target?: HTMLElement) {
         try { const folder = await AppService.SelectMusicFolder(settings.language); if (folder) showToast(t("folderAdded")); }
         catch { showToast(genericError("folder")); }
     } else if (action === "toggle-play") {
-        if (!isMini) void visualizer.prepare();
-        const isPlaying = await AppService.TogglePlayback();
+        if (!isMini) void prepareAudio();
+        const resume = !isMini && !playerState.isPlaying && !!currentTrack && audioTrackID === currentTrack.id && audio.paused;
+        if (resume) void audio.play().catch(() => showToast(t("clickToPlay")));
+        let isPlaying: boolean;
+        try { isPlaying = await AppService.TogglePlayback(); }
+        catch {
+            if (resume) audio.pause();
+            showToast(genericError("playback"));
+            return;
+        }
         playerState.isPlaying = isPlaying;
         if (!isMini) {
             if (isPlaying && currentTrack && audioTrackID !== currentTrack.id) void setCurrent(currentTrack, true);
@@ -720,13 +754,33 @@ async function handleAction(action: string, target?: HTMLElement) {
 async function toggleLike(id: string) {
     try {
         const liked = await AppService.ToggleLike(id);
-        tracks = tracks.map(track => track.id === id ? { ...track, liked } : track);
-        onlineTracks = onlineTracks.map(track => track.id === id ? { ...track, liked } : track);
-        artistTracks = artistTracks.map(track => track.id === id ? { ...track, liked } : track);
-        if (currentTrack?.id === id) currentTrack = { ...currentTrack, liked };
+        const update = (track: Track) => track.id === id ? { ...track, liked, disliked: liked ? false : track.disliked } : track;
+        tracks = tracks.map(update);
+        onlineTracks = onlineTracks.map(update);
+        artistTracks = artistTracks.map(update);
+        if (currentTrack?.id === id) currentTrack = update(currentTrack);
         await refreshSavedLikes();
+        await refreshRecommendations();
         if (isMini) renderMini();
         else renderShell();
+    } catch { showToast(genericError("action")); }
+}
+
+async function toggleDislike(id: string) {
+    const track = displayedTracks.find(item => item.id === id) ?? (currentTrack?.id === id ? currentTrack : undefined);
+    if (!track) return;
+    const disliked = !track.disliked;
+    try {
+        await AppService.SetTrackDisliked(id, disliked);
+        const update = (item: Track) => item.id === id ? { ...item, disliked, liked: disliked ? false : item.liked } : item;
+        tracks = tracks.map(update);
+        onlineTracks = onlineTracks.map(update);
+        artistTracks = artistTracks.map(update);
+        if (currentTrack?.id === id) currentTrack = update(currentTrack);
+        await refreshSavedLikes();
+        await refreshRecommendations();
+        renderPlayer();
+        renderView();
     } catch { showToast(genericError("action")); }
 }
 
@@ -740,7 +794,7 @@ function bindEvents() {
     }, true);
     app.addEventListener("click", async event => {
         if ((event.target as HTMLElement).closest("a")) return;
-        const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action],[data-view],[data-play],[data-like],[data-remove-folder],[data-intro],[data-artist]");
+        const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action],[data-view],[data-play],[data-like],[data-dislike],[data-remove-folder],[data-intro],[data-artist]");
         if (!target) return;
         if (target.dataset.intro) {
             if (target.dataset.intro === "skip" || introStep === 2) finishOnboarding();
@@ -748,6 +802,7 @@ function bindEvents() {
             return;
         }
         if (target.dataset.artist) { await openArtist(target.dataset.artist); return; }
+        if (target.dataset.dislike) { await toggleDislike(target.dataset.dislike); return; }
         if (target.dataset.play) { await playTrack(target.dataset.play); return; }
         if (target.dataset.like) { await toggleLike(target.dataset.like); return; }
         if (target.dataset.removeFolder) {
@@ -828,15 +883,30 @@ function bindEvents() {
         if (target.id === "volume") { playerState.volume = Number(target.value); updateAudioGain(); }
         if (target.hasAttribute("data-seek") && Number.isFinite(audio.duration) && audio.duration > 0) audio.currentTime = (Number(target.value) / 1000) * audio.duration;
     });
+    const savePosition = () => {
+        if (isMini || pendingResume || audioTrackID !== playerState.currentId || !audioTrackID ||
+            !Number.isFinite(audio.currentTime) || audio.ended) return;
+        lastPositionSave = performance.now();
+        void AppService.SavePlaybackPosition(audioTrackID, audio.currentTime).catch(() => undefined);
+    };
     audio.addEventListener("timeupdate", () => {
         updateAudioGain();
+        if (!audio.paused && performance.now() - lastPositionSave >= 4000) savePosition();
         document.querySelectorAll<HTMLInputElement>("[data-seek]").forEach(seek => {
             if (Number.isFinite(audio.duration) && audio.duration > 0) seek.value = String(Math.round(audio.currentTime / audio.duration * 1000));
         });
         document.querySelectorAll<HTMLElement>("[data-current-time]").forEach(current => { current.textContent = duration(audio.currentTime); });
     });
+    audio.addEventListener("seeked", savePosition);
+    audio.addEventListener("pause", savePosition);
+    window.addEventListener("pagehide", savePosition);
     audio.addEventListener("loadedmetadata", () => {
         updateAudioGain();
+        if (pendingResume && pendingResume.id === audioTrackID) {
+            const seconds = pendingResume.seconds;
+            pendingResume = null;
+            if (Number.isFinite(audio.duration) && seconds < audio.duration) audio.currentTime = seconds;
+        }
         if (currentTrack && Number.isFinite(audio.duration) && audio.duration > 0 && audio.duration < 35) {
             audio.pause();
             void AppService.AutoNextTrack().catch(() => undefined);
@@ -865,7 +935,18 @@ function bindEvents() {
 
     Events.On("library:updated", event => { tracks = event.data as Track[]; visibleLimit = 120; void refreshRecommendations(); void refreshSavedLikes(); renderView(); });
     Events.On("library:error", () => showToast(t("scanError")));
-    Events.On("player:track", event => { void setCurrent(event.data as Track); });
+    Events.On("player:track", event => {
+        if (event.data) { void setCurrent(event.data as Track); return; }
+        ++audioLoadSequence;
+        loadingTrackID = audioTrackID = "";
+        currentTrack = null;
+        pendingResume = null;
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+        renderPlayer();
+        renderView();
+    });
     Events.On("player:state", event => {
         playerState = event.data as PlayerState;
         if (!isMini) {

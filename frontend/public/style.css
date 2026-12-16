@@ -287,6 +287,11 @@ body:has(.mini-shell) { background: transparent; }
 .row-title { font-size: 15px; }
 .track-title-button { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; }
 .track-title-button:hover { color: var(--lime); }
+.dislike-button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.dislike-button:hover, .dislike-button.disliked { color: var(--lime); background: color-mix(in srgb, var(--lime) 12%, transparent); }
+.feedback-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.full-header { grid-template-columns: 88px 1fr 88px; }
+.track-row:has(.dislike-button) { grid-template-columns: 52px minmax(0, 1fr) 52px 40px 36px 40px; }
 .row-artist { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 3px; white-space: normal; }
 .artist-link { max-width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
 .artist-link:hover, .artist-link:focus-visible { color: var(--lime); text-decoration: underline; }
@@ -325,6 +330,7 @@ body:has(.mini-shell) { background: transparent; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 .playerbar { background: color-mix(in srgb, var(--surface-2) 92%, transparent); }
 @media (max-width: 740px), (max-height: 570px) {
+  .track-row:has(.dislike-button) { grid-template-columns: 44px minmax(0, 1fr) 32px 32px 32px; }
   .full-body { grid-template-columns: 1fr; gap: 14px; justify-items: center; }
   .full-cover { width: min(50vh, 260px); }
   .full-details { width: min(100%, 460px); text-align: center; }

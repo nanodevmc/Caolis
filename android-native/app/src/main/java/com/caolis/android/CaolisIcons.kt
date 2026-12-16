@@ -6,6 +6,8 @@ import androidx.compose.ui.res.vectorResource
 
 // Google Material Icons (rounded), Apache 2.0. See licenses/material-design-icons-LICENSE.txt.
 internal object CaolisIcons {
+    val ThumbDown: ImageVector
+        @Composable get() = ImageVector.vectorResource(R.drawable.ic_thumb_down)
     val Album: ImageVector
         @Composable get() = ImageVector.vectorResource(R.drawable.ic_album)
     val Audiotrack: ImageVector

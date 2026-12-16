@@ -57,3 +57,15 @@ func TestRankUsesSharedAcousticProfile(t *testing.T) {
 		t.Fatalf("expected acoustic similarity to lead ranking: %+v", got)
 	}
 }
+
+func TestDislikesLowerRelatedPreferenceSignals(t *testing.T) {
+	disliked := domain.Track{ID: "a", Artist: "Artist", Genre: "Rock", Language: "Russian"}
+	signals := (Signals{}).WithDislikes([]domain.Track{disliked, disliked})
+	if signals.DislikedArtists["artist"] != 1 || signals.DislikedGenres["rock"] != 1 || signals.DislikedLanguages["russian"] != 1 {
+		t.Fatalf("incorrect feedback counts: %+v", signals)
+	}
+	got := Rank([]domain.Track{disliked, {ID: "b", Artist: "Artist", Genre: "Rock", Language: "Russian"}, {ID: "c", Artist: "Other"}}, signals)
+	if got[0].Track.ID != "c" || got[2].Track.ID != "a" {
+		t.Fatalf("unexpected ranking: %+v", got)
+	}
+}

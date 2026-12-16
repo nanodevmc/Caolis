@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -71,13 +73,46 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// AGP's built-in Kotlin compiler can expose test discovery directories without
-// placing those same classes on the Gradle test worker's runtime classpath.
+// Include AGP's compiled Kotlin tests in the test worker classpath.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     if (name.startsWith("test") && name.endsWith("UnitTest")) {
         val variant = name.removePrefix("test").removeSuffix("UnitTest")
         val compiler = "compile${variant}UnitTestKotlin"
         classpath += files(provider { tasks.named(compiler).get().outputs.files })
+    }
+}
+
+// Gradle's Windows test worker can lose classpath entries containing Cyrillic
+// characters. Stage the project classes in an ASCII-path JAR in that case.
+val testStage = File(
+    System.getProperty("java.io.tmpdir"),
+    "caolis-tests-${projectDir.absolutePath.hashCode().toUInt().toString(16)}",
+)
+if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true) &&
+    projectDir.absolutePath.any { it.code > 127 } &&
+    testStage.absolutePath.all { it.code <= 127 }
+) {
+    androidComponents.onVariants { variant ->
+        val component = variant.name
+        val name = component.replaceFirstChar { it.uppercaseChar() }
+        val build = layout.buildDirectory
+        val stagedClasses = tasks.register<org.gradle.api.tasks.bundling.Jar>("stage${name}UnitTestClasses") {
+            dependsOn("compile${name}UnitTestKotlin", "compile${name}UnitTestJavaWithJavac", "bundle${name}ClassesToRuntimeJar")
+            from(build.dir("intermediates/built_in_kotlinc/${component}UnitTest/compile${name}UnitTestKotlin/classes"))
+            from(build.dir("intermediates/javac/${component}UnitTest/compile${name}UnitTestJavaWithJavac/classes"))
+            from(zipTree(build.file("intermediates/runtime_app_classes_jar/${component}/bundle${name}ClassesToRuntimeJar/classes.jar")))
+            duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.EXCLUDE
+            destinationDirectory.set(testStage)
+            archiveFileName.set("${component}-classes.jar")
+        }
+        gradle.projectsEvaluated {
+            tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+                if (this.name == "test${name}UnitTest") {
+                    dependsOn(stagedClasses)
+                    classpath += files(stagedClasses.flatMap { it.archiveFile })
+                }
+            }
+        }
     }
 }
 
