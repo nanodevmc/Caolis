@@ -25,6 +25,7 @@ type scene struct {
 	items                    []element
 	width, height, maxScroll int
 	search, scrollArea       rect
+	volume                   float64
 }
 
 func (s *scene) add(e element) {
@@ -152,7 +153,7 @@ func clockText(t float64) string {
 }
 
 func buildScene(v view, w, h int) scene {
-	s := scene{width: w, height: h}
+	s := scene{width: w, height: h, volume: v.volume}
 	if w < 100 || h < 100 {
 		return s
 	}
@@ -163,11 +164,15 @@ func buildScene(v view, w, h int) scene {
 		if v.hasCurrent {
 			s.add(element{kind: "art", box: rect{18, 20, 64, 64}, text: v.current.ID, background: "surface2", radius: 12})
 			s.label(rect{94, 20, w - 140, 30}, v.current.Title, "text", 17, true, false)
-			s.label(rect{94, 50, w - 140, 28}, v.current.Artist, "muted", 13, false, false)
+			artist := v.current.Artist
+			if v.loading {
+				artist = t("loading")
+			}
+			s.label(rect{94, 50, w - 140, 28}, artist, "muted", 13, false, false)
 		}
 		s.flatButton(rect{w - 43, 16, 28, 32}, "close", "close-mini", false)
 		type control struct{ icon, action string }
-		controls := []control{{"skip_previous", "previous"}, {playIcon(v.playing), "toggle"}, {"skip_next", "next"}}
+		controls := []control{{"skip_previous", "previous"}, {playIcon(v.playing, v.loading), "toggle"}, {"skip_next", "next"}}
 		quick := map[string]control{
 			"like": {"favorite_border", "like-current"}, "queue": {"queue_music", "queue"},
 			"open-app": {"open_in_full", "full"}, "settings": {"settings", "settings"},
@@ -247,6 +252,9 @@ func buildScene(v view, w, h int) scene {
 	if v.page == "full" || v.page == "qr" {
 		s.flatButton(rect{22, 22, 44, 44}, "arrow_back", "back", false)
 		title := t("now")
+		if v.page == "full" && v.loading {
+			title = t("loading")
+		}
 		if v.page == "qr" || v.page == "import" || v.page == "profile-edit" {
 			title = t("profile")
 		}
@@ -287,7 +295,7 @@ func buildScene(v view, w, h int) scene {
 				ry += 40
 				cx := rx + rw/2
 				s.flatButton(rect{cx - 78, ry + 2, 36, 40}, "skip_previous", "previous", false)
-				s.button(rect{cx - 22, ry, 44, 44}, "", playIcon(v.playing), "toggle", true)
+				s.button(rect{cx - 22, ry, 44, 44}, "", playIcon(v.playing, v.loading), "toggle", true)
 				s.flatButton(rect{cx + 42, ry + 2, 36, 40}, "skip_next", "next", false)
 				ry += 52
 				addTimedSeek(&s, v, rect{rx, ry, rw, 18})
@@ -316,7 +324,7 @@ func buildScene(v view, w, h int) scene {
 			ry += 54
 			cx := rx + rw/2
 			s.flatButton(rect{cx - 100, ry + 8, 42, 44}, "skip_previous", "previous", false)
-			s.button(rect{cx - 32, ry, 64, 64}, "", playIcon(v.playing), "toggle", true)
+			s.button(rect{cx - 32, ry, 64, 64}, "", playIcon(v.playing, v.loading), "toggle", true)
 			s.flatButton(rect{cx + 58, ry + 8, 42, 44}, "skip_next", "next", false)
 			ry += 76
 			addTimedSeek(&s, v, rect{rx, ry, rw, 20})
@@ -416,6 +424,15 @@ func buildScene(v view, w, h int) scene {
 	sub := map[string]string{"home": t("homeSub"), "search": t("searchSub"), "wave": t("forYouSub")}[v.page]
 	if v.page == "search" && v.query != "" && len(v.tracks) > 0 {
 		sub += " · " + fmt.Sprintf(t("trackCount"), len(v.tracks))
+	}
+	if v.page == "search" && v.searching {
+		sub += " · " + t("searching")
+	}
+	if v.scanning && contains([]string{"home", "library", "wave"}, v.page) {
+		if sub != "" {
+			sub += " · "
+		}
+		sub += t("scan")
 	}
 	if v.page == "queue" {
 		sub = fmt.Sprintf(t("trackCount"), len(v.tracks))
@@ -598,22 +615,28 @@ func buildScene(v view, w, h int) scene {
 			}
 			cy += 126
 		}
-		if len(v.tracks) > 0 && !v.artistLoading {
+		if len(v.tracks) > 0 {
 			bh := 38
 			if compact {
 				bh = 30
 			}
 			s.button(rect{content.X, cy, 150, bh}, t("playAll"), "play_arrow", "play-artist", true)
-			s.label(rect{content.X + 166, cy, max(0, content.W-166), bh}, fmt.Sprintf(t("trackCount"), len(v.tracks)), "muted", 14, false, false)
+			count := fmt.Sprintf(t("trackCount"), len(v.tracks))
+			if v.artistLoading {
+				count += " · " + t("loading")
+			}
+			s.label(rect{content.X + 166, cy, max(0, content.W-166), bh}, count, "muted", 14, false, false)
 			cy += bh + 6
 		}
 	}
-	if v.searching || v.scanning || v.artistLoading || (v.loading && v.page != "artist" && v.page != "queue") {
+	busy := v.page == "search" && v.searching || v.page == "artist" && v.artistLoading ||
+		v.scanning && contains([]string{"home", "library", "wave"}, v.page)
+	if busy && len(v.tracks) == 0 {
 		status := t("loading")
-		if v.searching {
+		if v.page == "search" && v.searching {
 			status = t("searching")
 		}
-		if v.scanning {
+		if v.scanning && v.page != "artist" && v.page != "search" {
 			status = t("scan")
 		}
 		s.label(rect{content.X, cy, content.W, 26}, status, "muted", 14, false, false)
@@ -703,14 +726,18 @@ func addBottomPlayer(s *scene, v view, w, h, bottom int) {
 	s.add(element{kind: "art", box: rect{r.X + 14, r.Y + 14, 52, 52}, text: v.current.ID, background: "surface3", radius: 10})
 	leftEnd := max(184, min(300, w/5+20))
 	s.label(rect{r.X + 78, r.Y + 13, leftEnd - r.X - 86, 25}, v.current.Title, "text", 15, true, false)
-	s.label(rect{r.X + 78, r.Y + 38, leftEnd - r.X - 86, 22}, v.current.Artist, "muted", 12, false, false)
+	artist := v.current.Artist
+	if v.loading {
+		artist = tr("loading", v.lang)
+	}
+	s.label(rect{r.X + 78, r.Y + 38, leftEnd - r.X - 86, 22}, artist, "muted", 12, false, false)
 	s.add(element{kind: "target", box: rect{r.X + 12, r.Y + 10, leftEnd - r.X - 20, 58}, action: "full"})
 	rightStart := w - 276
 	cx := w / 2
 	if cx-110 < leftEnd+4 || cx+110 > rightStart-8 {
 		cx = (leftEnd + rightStart) / 2
 	}
-	for i, a := range []struct{ icon, action string }{{"shuffle", "shuffle"}, {"skip_previous", "previous"}, {playIcon(v.playing), "toggle"}, {"skip_next", "next"}, {"repeat", "repeat"}} {
+	for i, a := range []struct{ icon, action string }{{"shuffle", "shuffle"}, {"skip_previous", "previous"}, {playIcon(v.playing, v.loading), "toggle"}, {"skip_next", "next"}, {"repeat", "repeat"}} {
 		s.button(rect{cx - 110 + i*44, r.Y + 8, 38, 36}, "", a.icon, a.action, i == 2)
 	}
 	// Keep the seek target clear of the adjacent control groups.
@@ -722,7 +749,10 @@ func addBottomPlayer(s *scene, v view, w, h, bottom int) {
 	addSlider(s, rect{w - 138, r.Y + 29, 100, 18}, v.volume, "volume")
 }
 
-func playIcon(playing bool) string {
+func playIcon(playing, loading bool) string {
+	if loading {
+		return "hourglass_empty"
+	}
 	if playing {
 		return "pause"
 	}
@@ -761,8 +791,7 @@ func addSeek(s *scene, v view, r rect) {
 }
 func addSlider(s *scene, r rect, f float64, action string) {
 	f = max(0, min(1, f))
-	s.panel(rect{r.X, r.Y + r.H/2 - 2, r.W, 4}, "surface3", 2)
-	s.panel(rect{r.X, r.Y + r.H/2 - 2, int(float64(r.W) * f), 4}, "accent", 2)
-	s.panel(rect{r.X + int(float64(r.W)*f) - 5, r.Y + r.H/2 - 5, 10, 10}, "accent", 5)
+	s.volume = f
+	s.add(element{kind: "slider", box: r, text: action})
 	s.add(element{kind: "target", box: rect{r.X, r.Y - 5, r.W, r.H + 10}, action: action})
 }

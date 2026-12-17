@@ -257,6 +257,12 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 			r.fill(c, rect{b.X, b.Y + b.H/2 - 2, b.W, 4}, p["surface3"], 2)
 			r.fill(c, rect{b.X, b.Y + b.H/2 - 2, x - b.X, 4}, p["accent"], 2)
 			r.fill(c, rect{x - 5, b.Y + b.H/2 - 5, 10, 10}, p["accent"], 5)
+		case "slider":
+			b := e.box
+			x := b.X + int(float64(b.W)*s.volume)
+			r.fill(c, rect{b.X, b.Y + b.H/2 - 2, b.W, 4}, p["surface3"], 2)
+			r.fill(c, rect{b.X, b.Y + b.H/2 - 2, x - b.X, 4}, p["accent"], 2)
+			r.fill(c, rect{x - 5, b.Y + b.H/2 - 5, 10, 10}, p["accent"], 5)
 		case "scrim":
 			if r.scrim != nil {
 				_ = c.DrawBitmapWithOpacity(r.scrim, wr(e.box), 150)

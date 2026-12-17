@@ -493,18 +493,18 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 						return
 					}
 				}
-				if m.queue.Snapshot().IsPlaying {
-					m.queue.TogglePlayback()
-				}
+				m.pauseAfterFailure()
 				m.fail(err)
 				return
 			}
 			if m.audio == nil {
 				source.decoder.Close()
+				m.pauseAfterFailure()
 				m.fail(errors.New("audio output unavailable"))
 				return
 			}
 			if err = m.audio.start(source, pos, m.settings.Snapshot().Volume, play); err != nil {
+				m.pauseAfterFailure()
 				m.fail(err)
 				return
 			}
@@ -519,6 +519,31 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 			m.changed()
 		})
 	}()
+}
+
+func (m *model) pauseAfterFailure() {
+	if m.queue.Snapshot().IsPlaying {
+		m.queue.TogglePlayback()
+	}
+	m.save()
+}
+
+// Replaying after the queue ends should start at zero, even when autoplay is off.
+func (m *model) finishPlayback() {
+	if m.audio != nil {
+		m.audio.stop()
+	}
+	if m.queue.Snapshot().IsPlaying {
+		m.queue.TogglePlayback()
+	}
+	if t, ok := m.current(); ok {
+		m.queue.SetPosition(t.ID, 0)
+	}
+	m.position = 0
+	m.levels = [64]float64{}
+	m.loading = false
+	m.save()
+	m.changed()
 }
 
 func (m *model) rememberOnline(t domain.Track) {
@@ -571,12 +596,7 @@ func (m *model) step(previous bool) {
 		return
 	}
 	if !m.queue.Snapshot().IsPlaying {
-		if m.audio != nil {
-			m.audio.stop()
-		}
-		m.loading = false
-		m.save()
-		m.changed()
+		m.finishPlayback()
 		return
 	}
 	m.start(t, 0, true)
@@ -598,12 +618,7 @@ func (m *model) tick() {
 	}
 	if done {
 		if !m.settings.Snapshot().Autoplay && !m.wave {
-			m.audio.stop()
-			if m.queue.Snapshot().IsPlaying {
-				m.queue.TogglePlayback()
-			}
-			m.save()
-			m.changed()
+			m.finishPlayback()
 			return
 		}
 		m.step(false)
@@ -680,7 +695,6 @@ func (m *model) setVolume(v float64) {
 	if m.audio != nil {
 		m.audio.setVolume(v)
 	}
-	m.changed()
 }
 
 func (m *model) saveVolume() {

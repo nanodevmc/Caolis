@@ -60,3 +60,24 @@ func TestResponsiveControlHitTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundPlaybackLoadingKeepsTrackList(t *testing.T) {
+	track := domain.Track{ID: "track", Title: "Song", Artist: "Artist", Path: "song.mp3"}
+	for _, page := range []string{"home", "search", "artist", "library", "wave"} {
+		v := view{page: page, lang: "ru", hasCurrent: true, current: track, tracks: []domain.Track{track}, artist: track.Artist}
+		before := buildScene(v, 704, 400)
+		v.loading, v.searching = true, true
+		after := buildScene(v, 704, 400)
+		row := func(s scene) rect {
+			for _, e := range s.items {
+				if e.kind == "row" {
+					return e.box
+				}
+			}
+			return rect{}
+		}
+		if row(before) != row(after) || row(after).H == 0 {
+			t.Errorf("%s: loading displaced the track row: %+v -> %+v", page, row(before), row(after))
+		}
+	}
+}

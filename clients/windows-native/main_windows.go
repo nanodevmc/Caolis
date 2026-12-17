@@ -237,7 +237,7 @@ func (d *desktop) initSurface(s *surface) error {
 		if d.seekDragging {
 			pos = d.pendingSeek * dur
 		}
-		d.r.paint(c, s.scene, update, s.hover, s.palette, d.m.levels, v.playing, d.phase, d.qrPayload, pos, dur)
+		d.r.paint(c, s.scene, update, s.hover, s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
 		if s.focus > 0 {
 			var i int
 			for _, e := range s.scene.items {
@@ -306,6 +306,7 @@ func (d *desktop) initSurface(s *surface) error {
 			if s.drag == "seek" {
 				d.seekDragging = false
 				d.m.seek(d.pendingSeek)
+				d.invalidateSliders("seek", 0)
 			} else if s.drag == "volume" {
 				d.m.saveVolume()
 			}
@@ -497,7 +498,7 @@ func (d *desktop) refresh() {
 	d.refreshSurface(d.main)
 	d.refreshSurface(d.mini)
 	d.updateTrayLanguage()
-	d.playbackActive.Store(d.main.view.playing)
+	d.playbackActive.Store(d.main.view.playing && !d.main.view.loading)
 	if d.edit != nil {
 		b := d.main.scene.search
 		visible := b.W > 0 && b.H > 0
@@ -835,9 +836,33 @@ func (d *desktop) slide(action string, r rect, x int) {
 	if action == "seek" {
 		d.seekDragging = true
 		d.pendingSeek = f
-		d.refresh()
+		d.invalidateSliders("seek", f)
 	} else if action == "volume" {
 		d.m.setVolume(f)
+		d.invalidateSliders("volume", f)
+	}
+}
+
+// Repaint only the controls being dragged. Layout and library data stay intact.
+func (d *desktop) invalidateSliders(action string, value float64) {
+	for _, s := range []*surface{d.main, d.mini} {
+		if s == nil || s.widget == nil {
+			continue
+		}
+		if action == "volume" {
+			s.scene.volume, s.view.volume = value, value
+		}
+		dpi := max(96, s.widget.DPI())
+		for _, e := range s.scene.items {
+			dirty := action == "volume" && e.kind == "slider" && e.text == "volume" ||
+				action == "seek" && (e.kind == "seekbar" || e.kind == "time" && e.text == "elapsed")
+			if !dirty {
+				continue
+			}
+			b := e.box
+			r := win.RECT{Left: int32((b.X - 6) * dpi / 96), Top: int32((b.Y - 4) * dpi / 96), Right: int32((b.X + b.W + 6) * dpi / 96), Bottom: int32((b.Y + b.H + 4) * dpi / 96)}
+			win.InvalidateRect(s.widget.Handle(), &r, false)
+		}
 	}
 }
 func (d *desktop) track(id string) (domain.Track, bool) {
@@ -1072,6 +1097,7 @@ func (d *desktop) action(a string) {
 			m.setVolume(max(0.01, map[bool]float64{true: d.lastVolume, false: 0.75}[d.lastVolume > 0]))
 		}
 		m.saveVolume()
+		d.refresh()
 	case "intro-next":
 		if d.intro < 3 {
 			d.intro++
