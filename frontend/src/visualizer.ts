@@ -1,3 +1,5 @@
+import { updateSpectrum } from "./spectrum";
+
 // The analyser follows the audio element used for playback. Drawing is limited
 // to animation frames while sound is playing.
 export class AudioVisualizer {
@@ -6,6 +8,9 @@ export class AudioVisualizer {
     private frame = 0;
     private levels = new Float32Array(64);
     private bins?: Uint8Array<ArrayBuffer>;
+    private peak = 48;
+    private theme = "";
+    private color = "";
     private collector?: AudioWorkletNode;
     private trackId = "";
     private analyzed = false;
@@ -24,7 +29,7 @@ export class AudioVisualizer {
                 const context = new AudioContext();
                 const analyser = context.createAnalyser();
                 analyser.fftSize = 2048;
-                analyser.smoothingTimeConstant = 0.72;
+                analyser.smoothingTimeConstant = 0.45;
                 const source = context.createMediaElementSource(this.audio);
                 source.connect(analyser);
                 analyser.connect(context.destination);
@@ -91,23 +96,33 @@ export class AudioVisualizer {
             if (this.audio.paused || this.audio.ended) { this.stop(); return; }
             if (this.analyser && this.bins) {
                 this.analyser.getByteFrequencyData(this.bins);
-                const waves = document.querySelectorAll<HTMLElement>("[data-wave]");
-                for (let i = 0; i < this.levels.length; i++) {
-                    const start = Math.floor(2 * Math.pow(256, i / 64));
-                    const end = Math.max(start + 1, Math.floor(2 * Math.pow(256, (i + 1) / 64)));
-                    let value = 0;
-                    for (let j = start; j < end; j++) value = Math.max(value, this.bins[j] || 0);
-                    this.levels[i] += (value / 255 - this.levels[i]) * 0.35;
-                }
-                waves.forEach(wave => {
-                    Array.from(wave.children).forEach((bar, i) => {
-                        (bar as HTMLElement).style.transform = "scaleY(" + (0.12 + Math.sqrt(this.levels[i] || 0) * 0.88) + ")";
-                    });
-                });
+                this.peak = updateSpectrum(this.bins, this.levels, this.peak);
+                document.querySelectorAll<HTMLCanvasElement>("canvas[data-wave]").forEach(wave => this.draw(wave));
             }
             this.frame = requestAnimationFrame(draw);
         };
         this.frame = requestAnimationFrame(draw);
+    }
+
+    private draw(wave: HTMLCanvasElement) {
+        const ctx = wave.getContext("2d");
+        if (!ctx) return;
+        const theme = document.documentElement.dataset.theme ?? "";
+        if (!this.color || this.theme !== theme) {
+            this.theme = theme;
+            this.color = getComputedStyle(wave).color;
+        }
+        if (!wave.classList.contains("is-live")) wave.classList.add("is-live");
+        ctx.clearRect(0, 0, wave.width, wave.height);
+        ctx.fillStyle = this.color;
+        const slot = wave.width / this.levels.length;
+        for (let i = 0; i < this.levels.length; i++) {
+            const height = Math.max(10, this.levels[i] * wave.height * 0.9);
+            const width = slot * 0.53;
+            ctx.beginPath();
+            ctx.roundRect(i * slot + (slot - width) / 2, (wave.height - height) / 2, width, height, width / 2);
+            ctx.fill();
+        }
     }
 
     private stop() {
@@ -115,6 +130,10 @@ export class AudioVisualizer {
         this.frame = 0;
         this.levels.fill(0);
         this.collector?.port.postMessage({ type: "cancel" });
-        document.querySelectorAll<HTMLElement>("[data-wave] i").forEach(bar => { bar.style.transform = ""; });
+        this.peak = 48;
+        document.querySelectorAll<HTMLCanvasElement>("canvas[data-wave]").forEach(wave => {
+            wave.getContext("2d")?.clearRect(0, 0, wave.width, wave.height);
+            wave.classList.remove("is-live");
+        });
     }
 }

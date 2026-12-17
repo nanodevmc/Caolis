@@ -9,7 +9,7 @@
     "build": "vite build --mode production",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "npm run typecheck && node --test tests/audio-envelope.test.mjs tests/discovery.test.mjs tests/pcm-worklet.test.mjs tests/playback-source.test.mjs tests/audio-output.test.mjs"
+    "test": "npm run typecheck && node --test tests/audio-envelope.test.mjs tests/discovery.test.mjs tests/pcm-worklet.test.mjs tests/playback-source.test.mjs tests/audio-output.test.mjs tests/spectrum.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/material-symbols-rounded": "^5.3.13",

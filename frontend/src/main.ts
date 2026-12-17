@@ -2,7 +2,7 @@ import "@fontsource-variable/material-symbols-rounded";
 import { Call, Events } from "@wailsio/runtime";
 import { toDataURL } from "qrcode";
 import jsQR from "jsqr";
-import { playbackGain } from "./audio-envelope";
+import { FADE_SECONDS, playbackGain } from "./audio-envelope";
 import { automaticOutput } from "./audio-output";
 import { playFromGesture, trackMediaUrl } from "./playback-source";
 import { artistNames, httpsUrl, mergeResults } from "./discovery";
@@ -68,7 +68,8 @@ let gainFrame = 0;
 let transitionGain = 1;
 let transitionSequence = 0;
 function updateAudioGain() {
-    audio.volume = Math.max(0, Math.min(1, playerState.volume)) * playbackGain(audio.currentTime, audio.duration) * transitionGain;
+    const volume = Math.max(0, Math.min(1, playerState.volume)) * playbackGain(audio.currentTime, audio.duration) * transitionGain;
+    if (Math.abs(audio.volume - volume) > 0.0005) audio.volume = volume;
 }
 async function fadeForTransition() {
     if (audio.paused || audio.ended) return;
@@ -99,7 +100,9 @@ function resetTransition() {
 function animateAudioGain() {
     if (audio.paused || audio.ended) { gainFrame = 0; return; }
     updateAudioGain();
-    gainFrame = requestAnimationFrame(animateAudioGain);
+    const fading = audio.currentTime < FADE_SECONDS ||
+        (Number.isFinite(audio.duration) && audio.duration - audio.currentTime < FADE_SECONDS + 0.3);
+    gainFrame = fading ? requestAnimationFrame(animateAudioGain) : 0;
 }
 audio.addEventListener("play", () => {
     cancelAnimationFrame(gainFrame);
@@ -107,9 +110,18 @@ audio.addEventListener("play", () => {
 });
 audio.addEventListener("pause", () => { cancelAnimationFrame(gainFrame); gainFrame = 0; });
 
+const translations = {
+    en: messages.en,
+    ru: {
+        ...messages.ru,
+        myWave: "Моя волна",
+        waveHint: "Непрерывная подборка на основе твоих прослушиваний",
+        playWave: "Запустить мою волну",
+    },
+} satisfies Record<"en" | "ru", Record<keyof typeof messages.en, string>>;
 const t = (key: keyof typeof messages.en) => key === "clickToPlay"
     ? (settings?.language === "ru" ? "Нажми воспроизведение" : "Press play to listen")
-    : messages[settings?.language ?? "en"][key] ?? messages.en[key];
+    : translations[settings?.language ?? "en"][key];
 function applyTheme(theme: string) {
     document.documentElement.dataset.theme = ["dark-lime", "dark-ocean", "dark-violet", "dark-amber"].includes(theme) ? theme : "dark-lime";
 }
@@ -123,7 +135,62 @@ const genericError = (kind: "playback" | "folder" | "action" | "online") => {
 const safe = (value: string | undefined) => (value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[char]!);
 const icon = (name: string, extra = "") => `<span class="icon ${extra}" aria-hidden="true">${name}</span>`;
 const duration = (seconds: number) => seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}` : "—:—";
-const cover = (track?: Track | null, className = "cover") => `<div class="${className}">${track?.artworkUrl ? `<img src="${safe(track.artworkUrl)}" alt="">` : icon("graphic_eq")}</div>`;
+const localArtwork = new Map<string, string>();
+const artworkPending = new Set<string>();
+const artworkQueue: string[] = [];
+let artworkWorkers = 0;
+const cover = (track?: Track | null, className = "cover") => {
+    const url = track?.artworkUrl || (track && localArtwork.get(track.id)) || "";
+    const pending = track?.source === "local" && !url && !localArtwork.has(track.id);
+    return `<div class="${className}"${pending ? ` data-local-art="${safe(track.id)}"` : ""}>${url ? `<img src="${safe(url)}" alt="">` : icon("graphic_eq")}</div>`;
+};
+
+function queueLocalArtwork(id: string) {
+    if (localArtwork.has(id) || artworkPending.has(id)) return;
+    artworkPending.add(id);
+    artworkQueue.push(id);
+    const pump = () => {
+        while (artworkWorkers < 3 && artworkQueue.length) {
+            const next = artworkQueue.shift()!;
+            artworkWorkers++;
+            void Call.ByName("main.AppService.FindLocalArtwork", next).then((value: unknown) => {
+                const url = typeof value === "string" && /^\/art\/[a-f0-9]{32}$/.test(value) ? value : "";
+                localArtwork.set(next, url);
+                document.querySelectorAll<HTMLElement>(`[data-local-art="${CSS.escape(next)}"]`).forEach(element => {
+                    element.removeAttribute("data-local-art");
+                    if (url) element.innerHTML = `<img src="${safe(url)}" alt="">`;
+                });
+            }).catch(() => { localArtwork.set(next, ""); }).finally(() => {
+                artworkPending.delete(next);
+                artworkWorkers--;
+                pump();
+            });
+        }
+    };
+    pump();
+}
+
+function observeLocalArtwork() {
+    if (!("IntersectionObserver" in window)) return;
+    const visible = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            visible.unobserve(entry.target);
+            const id = (entry.target as HTMLElement).dataset.localArt;
+            if (id) queueLocalArtwork(id);
+        }
+    }, { rootMargin: "120px" });
+    const observe = (node: Element) => {
+        if (node.matches("[data-local-art]")) visible.observe(node);
+        node.querySelectorAll("[data-local-art]").forEach(element => visible.observe(element));
+    };
+    observe(app);
+    new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) {
+            if (node instanceof Element) observe(node);
+        }
+    }).observe(app, { childList: true, subtree: true });
+}
 function renderMore(remaining: number) {
     if (remaining <= 0) return "";
     const label = settings.language === "ru" ? "Показать ещё" : "Show more";
@@ -142,8 +209,7 @@ let artistPreviousView = "home";
 let searchFailed = false;
 
 function waveVisual(extra = "") {
-    return `<div class="wave-visual ${extra}" data-wave aria-hidden="true">${Array.from({ length: 64 }, (_, i) =>
-        `<i style="--h:${12 + Math.abs(Math.sin(i * .19) * Math.cos(i * .047)) * 80}%"></i>`).join("")}</div>`;
+    return `<canvas class="wave-visual ${extra}" data-wave width="960" height="160" aria-hidden="true"></canvas>`;
 }
 
 function artistLinks(track: Track) {
@@ -152,6 +218,8 @@ function artistLinks(track: Track) {
 }
 
 function renderShell() {
+    const previousScroll = document.querySelector<HTMLElement>(".scroll-area");
+    const scrollTop = previousScroll?.dataset.renderedView === activeView ? previousScroll.scrollTop : 0;
     const navigation = [
         ["home", "home", "home"], ["search", "search", "search"], ["my-wave", "graphic_eq", "myWave"],
         ["liked", "favorite", "liked"], ["library", "library_music", "library"],
@@ -178,6 +246,8 @@ function renderShell() {
       </section>
     </div>${renderPlayerBar()}<div id="toast" class="toast" role="status" hidden></div>`;
     renderView();
+    const scrollArea = document.querySelector<HTMLElement>(".scroll-area");
+    if (scrollArea) scrollArea.scrollTop = scrollTop;
     if (localStorage.getItem("caolis:onboarding:complete") !== "1") app.insertAdjacentHTML("beforeend", renderOnboarding());
     if (activeView === "settings") void refreshAudioOutputs();
 }
@@ -206,13 +276,23 @@ function renderPlayerBar() {
         ${control("next", "skip_next", t("next"))}
         ${control("repeat", "repeat", t("repeat"), playerState.repeat)}
       </div>${progressControl("seek")}</div>
-      <div class="player-extra">${control("queue", "queue_music", t("queue"))}${control("mini", "picture_in_picture_alt", t("miniPlayer"))}
+      <div class="player-extra">${control("lyrics", "lyrics", t("lyrics"))}${control("queue", "queue_music", t("queue"))}${control("mini", "picture_in_picture_alt", t("miniPlayer"))}
         <div class="volume-wrap">${icon("volume_up")}<input id="volume" type="range" min="0" max="1" step="0.01" value="${playerState.volume}" aria-label="${safe(t("volume"))}"></div>
       </div>
     </footer>`;
 }
 
 function renderView() {
+    const area = document.querySelector<HTMLElement>(".scroll-area");
+    const scrollTop = area?.dataset.renderedView === activeView ? area.scrollTop : 0;
+    renderViewContent();
+    if (area) {
+        area.dataset.renderedView = activeView;
+        area.scrollTop = scrollTop;
+    }
+}
+
+function renderViewContent() {
     const content = document.querySelector<HTMLElement>("#content");
     if (!content) return;
     if (activeView === "settings") { content.innerHTML = renderSettings(); return; }
@@ -287,6 +367,7 @@ function renderList(list: Track[]) {
     return `<div class="track-list">${shown.map(track => `<div class="track-row ${playerState.currentId === track.id ? "playing" : ""}" data-play="${safe(track.id)}">
       ${cover(track, "row-cover")}<div class="row-meta"><button class="row-title track-title-button" data-play="${safe(track.id)}">${safe(track.title)}</button><div class="row-artist">${artistLinks(track)}</div></div>
       <span class="row-duration">${duration(track.durationSeconds)}</span>
+      <button class="icon-button row-lyrics" data-lyrics="${safe(track.id)}" aria-label="${safe(t("lyrics"))}" title="${safe(t("lyrics"))}">${icon("lyrics")}</button>
       <button class="like-button ${track.liked ? "liked" : ""}" data-like="${safe(track.id)}" aria-label="${safe(t("like"))}">${icon(track.liked ? "favorite" : "favorite_border")}</button>
       <button class="dislike-button ${track.disliked ? "disliked" : ""}" data-dislike="${safe(track.id)}" aria-label="${safe(label("Dislike", "Дизлайк"))}" aria-pressed="${!!track.disliked}">${icon("thumb_down")}</button>
       <button class="icon-button row-play" data-play="${safe(track.id)}" aria-label="${safe(t("playPause"))}">${icon(playerState.currentId === track.id && playerState.isPlaying ? "equalizer" : "play_arrow")}</button>
@@ -387,10 +468,9 @@ function showImportProfile() {
 
 type LyricsRecord = { plainLyrics?: string; syncedLyrics?: string; trackName?: string; artistName?: string; source?: string };
 
-async function showLyrics() {
-    const track = currentTrack;
+async function showLyrics(track: Track | null | undefined = currentTrack) {
     if (!track) return;
-    let ticker = 0;
+    let stopSync = () => {};
     let request = 0;
     const modal = document.createElement("div");
     modal.className = "dialog-backdrop lyrics-backdrop";
@@ -399,18 +479,18 @@ async function showLyrics() {
       <form class="lyrics-search" hidden><label class="dialog-field">${safe(label("Track title", "Название трека"))}<input name="title" maxlength="160" value="${safe(track.title)}"></label>
       <label class="dialog-field">${safe(label("Artist", "Исполнитель"))}<input name="artist" maxlength="160" value="${safe(track.artist)}"></label>
       <button class="button-primary" type="submit">${safe(label("Find lyrics", "Найти текст"))}</button></form>
-      <div class="lyrics-content" role="region" aria-live="polite"></div><p class="lyrics-source"></p>
+      <div class="lyrics-content" role="region" tabindex="0" aria-label="${safe(t("lyrics"))}"></div><p class="lyrics-source"></p>
       <div class="dialog-actions"><button class="button-secondary" data-edit>${icon("edit")} ${safe(label("Edit search", "Изменить запрос"))}</button>
       <button class="button-secondary" data-close>${safe(t("close"))}</button></div></section>`;
     const body = modal.querySelector<HTMLElement>(".lyrics-content")!;
     const form = modal.querySelector<HTMLFormElement>("form")!;
     const source = modal.querySelector<HTMLElement>(".lyrics-source")!;
-    const close = () => { ++request; window.clearInterval(ticker); modal.remove(); document.removeEventListener("keydown", keydown); };
+    const close = () => { ++request; stopSync(); modal.remove(); document.removeEventListener("keydown", keydown); };
     const keydown = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
     document.addEventListener("keydown", keydown);
     const lookup = async (title: string, artist: string, original: boolean) => {
         const sequence = ++request;
-        window.clearInterval(ticker);
+        stopSync();
         body.textContent = t("lyricsLoading");
         source.textContent = "";
         try {
@@ -426,20 +506,32 @@ async function showLyrics() {
             if (lines.length) {
                 body.innerHTML = lines.map((line, i) => `<div class="lyrics-line" data-line="${i}">${safe(line.text)}</div>`).join("");
                 let active = -1;
+                const elements = Array.from(body.querySelectorAll<HTMLElement>(".lyrics-line"));
                 const sync = () => {
-                    let next = -1;
-                    for (let i = 0; i < lines.length && lines[i].at <= audio.currentTime; i++) next = i;
+                    if (currentTrack?.id !== track.id || isMini) return;
+                    let low = 0, high = lines.length;
+                    while (low < high) {
+                        const mid = (low + high) >>> 1;
+                        if (lines[mid].at <= audio.currentTime) low = mid + 1;
+                        else high = mid;
+                    }
+                    const next = low - 1;
                     if (next === active) return;
+                    if (active >= 0) elements[active].classList.remove("active");
                     active = next;
-                    body.querySelector(".active")?.classList.remove("active");
-                    const line = body.querySelector<HTMLElement>(`[data-line="${next}"]`);
+                    const line = elements[next];
                     if (line) {
                         line.classList.add("active");
-                        body.scrollTo({ top: line.offsetTop - body.offsetTop - (body.clientHeight - line.clientHeight) / 2, behavior: "smooth" });
+                        body.scrollTop = line.offsetTop - (body.clientHeight - line.clientHeight) / 2;
                     }
                 };
                 sync();
-                ticker = window.setInterval(sync, 150);
+                audio.addEventListener("timeupdate", sync);
+                audio.addEventListener("seeked", sync);
+                stopSync = () => {
+                    audio.removeEventListener("timeupdate", sync);
+                    audio.removeEventListener("seeked", sync);
+                };
             } else body.textContent = lyrics || t("lyricsUnavailable");
             source.textContent = record?.source || "";
         } catch {
@@ -619,7 +711,12 @@ function renderMini() {
         const [glyph, action, label] = miniActions[key] ?? miniActions.like;
         return `<button class="icon-button" data-action="${action}" title="${safe(label)}">${icon(glyph)}</button>`;
     }).join("");
-    app.innerHTML = `<main class="mini-shell"><section class="mini-card"><div class="mini-drag-handle">${cover(currentTrack, "mini-cover")}<div class="mini-meta"><h1>${safe(currentTrack?.title ?? t("noTrack"))}</h1><p>${safe(currentTrack?.artist || t("clickToPlay"))}</p></div></div><div class="mini-actions">${actions}<button class="icon-button primary-play" data-action="toggle-play" title="${safe(t("playPause"))}">${icon(playerState.isPlaying ? "pause" : "play_arrow")}</button></div></section><div class="mini-bottom"><span class="mini-drag-handle">${safe(t("nowPlaying"))}</span><span><button data-action="hide-mini" aria-label="${safe(t("hideMini"))}" style="--wails-draggable: no-drag">${icon("close")}</button></span></div></main>`;
+    app.innerHTML = `<main class="mini-shell"><section class="mini-card">
+      <header class="mini-drag-handle">${cover(currentTrack, "mini-cover")}
+        <div class="mini-meta"><h1>${safe(currentTrack?.title ?? t("noTrack"))}</h1><p>${safe(currentTrack?.artist || t("clickToPlay"))}</p></div>
+        <button class="icon-button mini-close" data-action="hide-mini" aria-label="${safe(t("hideMini"))}">${icon("close")}</button>
+      </header><div class="mini-actions">${actions}<button class="icon-button primary-play" data-action="toggle-play" title="${safe(t("playPause"))}" aria-label="${safe(t("playPause"))}">${icon(playerState.isPlaying ? "pause" : "play_arrow")}</button></div>
+    </section></main>`;
 }
 
 async function playTrack(id: string) {
@@ -785,6 +882,7 @@ async function toggleDislike(id: string) {
 }
 
 function bindEvents() {
+    observeLocalArtwork();
     app.addEventListener("error", event => {
         const image = event.target as HTMLImageElement;
         if (!(image instanceof HTMLImageElement) || !image.matches(".cover img, .now-cover img, .row-cover img, .mini-cover img, .full-cover img")) return;
@@ -794,7 +892,7 @@ function bindEvents() {
     }, true);
     app.addEventListener("click", async event => {
         if ((event.target as HTMLElement).closest("a")) return;
-        const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action],[data-view],[data-play],[data-like],[data-dislike],[data-remove-folder],[data-intro],[data-artist]");
+        const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action],[data-view],[data-play],[data-like],[data-dislike],[data-lyrics],[data-remove-folder],[data-intro],[data-artist]");
         if (!target) return;
         if (target.dataset.intro) {
             if (target.dataset.intro === "skip" || introStep === 2) finishOnboarding();
@@ -802,6 +900,12 @@ function bindEvents() {
             return;
         }
         if (target.dataset.artist) { await openArtist(target.dataset.artist); return; }
+        if (target.dataset.lyrics) {
+            const id = target.dataset.lyrics;
+            const track = [...displayedTracks, ...tracks, ...onlineTracks, ...playerState.queue].find(item => item.id === id);
+            if (track) void showLyrics(track);
+            return;
+        }
         if (target.dataset.dislike) { await toggleDislike(target.dataset.dislike); return; }
         if (target.dataset.play) { await playTrack(target.dataset.play); return; }
         if (target.dataset.like) { await toggleLike(target.dataset.like); return; }
@@ -891,6 +995,8 @@ function bindEvents() {
     };
     audio.addEventListener("timeupdate", () => {
         updateAudioGain();
+        if (!gainFrame && !audio.paused && Number.isFinite(audio.duration) &&
+            audio.duration - audio.currentTime < FADE_SECONDS + 0.3) animateAudioGain();
         if (!audio.paused && performance.now() - lastPositionSave >= 4000) savePosition();
         document.querySelectorAll<HTMLInputElement>("[data-seek]").forEach(seek => {
             if (Number.isFinite(audio.duration) && audio.duration > 0) seek.value = String(Math.round(audio.currentTime / audio.duration * 1000));

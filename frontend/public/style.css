@@ -342,3 +342,60 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media (prefers-reduced-motion: reduce) {
   .wave-visual[data-wave] i { transition: none; }
 }
+
+/* The visualizer paints one canvas per view without changing the DOM each frame. */
+canvas.wave-visual[data-wave] {
+  display: block; width: 100%; height: 100px; padding: 0; border: 0;
+  color: var(--lime); opacity: .9;
+  background: repeating-linear-gradient(to right, var(--lime) 0 4px, transparent 4px 12px) center / 100% 20% no-repeat;
+}
+canvas.wave-visual[data-wave].is-live { background: none; }
+canvas.wave-visual.large { height: 72px; }
+.full-details .full-controls { justify-content: center; width: 100%; }
+.full-details .lyrics-trigger { display: flex; margin: 16px auto 0; }
+.full-header { grid-template-columns: 88px minmax(0, 1fr) 88px; }
+
+/* Lyrics keep their own scrolling area without overflowing or blurring the player. */
+.lyrics-backdrop { backdrop-filter: none; background: #070906c9; }
+.lyrics-card { overflow: hidden; display: flex; flex-direction: column; }
+.lyrics-content {
+  position: relative; min-height: 0; overflow-x: hidden; overflow-y: auto;
+  overflow-wrap: anywhere; scrollbar-width: none; scroll-behavior: auto;
+}
+.lyrics-content::-webkit-scrollbar { display: none; }
+.lyrics-line { transform: none; transition: color 140ms ease, opacity 140ms ease; }
+.lyrics-line.active { transform: none; }
+.lyrics-card .dialog-actions, .lyrics-card .lyrics-source { flex-shrink: 0; }
+
+/* Keep the mini-player controls inside one compact, draggable card. */
+.mini-shell { padding: 6px; height: 100%; }
+.mini-card {
+  height: 100%; gap: 8px; padding: 12px; border-radius: 22px;
+  background: radial-gradient(ellipse at 100% 0%, #a7d84b20, transparent 50%), var(--surface);
+}
+.mini-card > .mini-drag-handle {
+  grid-template-columns: 58px minmax(0, 1fr) 30px;
+  min-height: 58px; flex: 1; gap: 12px;
+}
+.mini-cover { width: 58px; height: 58px; border-radius: 12px; }
+.mini-meta h1 { font-size: 15px; }
+.mini-close { align-self: start; width: 30px; height: 30px; }
+.mini-actions { justify-content: space-evenly; gap: 4px; margin: 0; flex: 0 0 42px; }
+.mini-actions .icon-button { width: 36px; height: 36px; }
+.mini-actions .primary-play { width: 42px; height: 42px; }
+.mini-card button { --wails-draggable: no-drag; }
+
+.track-row, .track-row:has(.dislike-button) {
+  grid-template-columns: 52px minmax(0, 1fr) 52px 36px 36px 36px 40px;
+}
+.row-lyrics { color: var(--muted); }
+.row-lyrics:hover { color: var(--lime); }
+@media (max-width: 1000px) {
+  .track-row, .track-row:has(.dislike-button) { gap: 6px; }
+}
+@media (max-width: 740px) {
+  .track-row, .track-row:has(.dislike-button) {
+    grid-template-columns: 44px minmax(0, 1fr) 32px 32px 32px 32px;
+  }
+  .row-duration { display: none; }
+}
