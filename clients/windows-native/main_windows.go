@@ -40,6 +40,8 @@ type desktop struct {
 	main, mini              *surface
 	edit                    *walk.LineEdit
 	tray                    *walk.NotifyIcon
+	trayActions             []*walk.Action
+	trayLanguage            string
 	r                       *renderer
 	icon                    *walk.Icon
 	intro                   int
@@ -103,7 +105,7 @@ func run() error {
 	}
 	defer mw.Dispose()
 	log.Print("main window created")
-	_ = mw.SetTitle("Caolis · Native")
+	_ = mw.SetTitle("Caolis")
 	win.SetMenu(mw.Handle(), 0)
 	mw.StatusBar().SetVisible(false)
 	mw.SetToolBar(nil)
@@ -208,7 +210,8 @@ func run() error {
 				return
 			}
 			if err != nil {
-				d.m.notice = err.Error()
+				log.Printf("audio output: %v", err)
+				d.m.notice = tr("audioUnavailable", d.m.settings.Snapshot().Language)
 			} else {
 				d.m.audio = audio
 				d.refreshOutputs()
@@ -493,6 +496,7 @@ func (d *desktop) refresh() {
 	}
 	d.refreshSurface(d.main)
 	d.refreshSurface(d.mini)
+	d.updateTrayLanguage()
 	d.playbackActive.Store(d.main.view.playing)
 	if d.edit != nil {
 		b := d.main.scene.search
@@ -755,17 +759,39 @@ func (d *desktop) setupTray() {
 			d.toggleMini()
 		}
 	})
-	for _, a := range []struct {
-		text string
-		run  func()
-	}{{"Caolis", func() { d.main.window.Show(); _ = d.main.window.Activate() }}, {"Mini player", d.toggleMini}, {"Play / pause", d.m.toggle}, {"Next", func() { d.m.step(false) }}, {"Exit", func() { d.exiting = true; d.shutdown(); _ = d.main.window.Close() }}} {
-		a := a
+	for _, run := range []func(){func() { d.main.window.Show(); _ = d.main.window.Activate() }, d.toggleMini, d.m.toggle, func() { d.m.step(false) }, func() { d.exiting = true; d.shutdown(); _ = d.main.window.Close() }} {
 		action := walk.NewAction()
-		_ = action.SetText(a.text)
-		action.Triggered().Attach(a.run)
+		action.Triggered().Attach(run)
 		_ = n.ContextMenu().Actions().Add(action)
+		d.trayActions = append(d.trayActions, action)
+	}
+	d.updateTrayLanguage()
+}
+
+func (d *desktop) updateTrayLanguage() {
+	if d.m == nil || len(d.trayActions) == 0 {
+		return
+	}
+	lang := d.m.settings.Snapshot().Language
+	if d.trayLanguage == lang {
+		return
+	}
+	for i, key := range []string{"", "trayMini", "trayToggle", "trayNext", "trayExit"} {
+		if i >= len(d.trayActions) {
+			break
+		}
+		label := "Caolis"
+		if key != "" {
+			label = tr(key, lang)
+		}
+		_ = d.trayActions[i].SetText(label)
+	}
+	d.trayLanguage = lang
+	if d.mini != nil {
+		_ = d.mini.window.SetTitle("Caolis · " + tr("mini", lang))
 	}
 }
+
 func (d *desktop) toggleMini() {
 	if d.mini == nil {
 		w, err := walk.NewMainWindow()
@@ -773,7 +799,7 @@ func (d *desktop) toggleMini() {
 			d.m.fail(err)
 			return
 		}
-		_ = w.SetTitle("Caolis · Mini")
+		_ = w.SetTitle("Caolis · " + tr("mini", d.m.settings.Snapshot().Language))
 		win.SetMenu(w.Handle(), 0)
 		w.StatusBar().SetVisible(false)
 		w.SetToolBar(nil)
@@ -1065,7 +1091,7 @@ func (d *desktop) action(a string) {
 		if err := walk.Clipboard().SetText(d.qrPayload); err != nil {
 			m.fail(err)
 		} else {
-			m.notice = "QR copied"
+			m.notice = tr("qrCopied", m.settings.Snapshot().Language)
 			d.refresh()
 		}
 	}
@@ -1091,7 +1117,7 @@ func (d *desktop) playWave() {
 			return
 		}
 	}
-	m.notice = "Add a music folder or search for a track first."
+	m.notice = tr("addMusicFirst", m.settings.Snapshot().Language)
 	d.refresh()
 }
 
@@ -1196,7 +1222,9 @@ func (d *desktop) importProfile() {
 	}
 	d.m.importProfile(v[0], v[1], func(err error) {
 		if err != nil {
-			d.m.fail(err)
+			log.Printf("profile import: %v", err)
+			d.m.notice = tr("invalidTransfer", lang)
+			d.refresh()
 		} else {
 			d.m.goPage("profile")
 		}

@@ -371,7 +371,8 @@ func (m *model) addFolder(folder string) {
 
 func (m *model) fail(err error) {
 	if err != nil {
-		m.notice = err.Error()
+		log.Printf("operation failed: %v", err)
+		m.notice = tr("operationFailed", m.settings.Snapshot().Language)
 		m.changed()
 	}
 }
@@ -726,7 +727,7 @@ func (m *model) openLyricsFor(t domain.Track) {
 			m.lyricLines = lyricLines(r)
 			m.lyricLoading = false
 			if err != nil {
-				m.notice = err.Error()
+				log.Printf("lyrics lookup: %v", err)
 			}
 			m.changed()
 		})

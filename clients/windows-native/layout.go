@@ -111,12 +111,24 @@ func init() {
 		"quickActions": {"Mini player controls", "Кнопки мини-плеера"},
 		"like":         {"Like", "Нравится"}, "open-app": {"Open player", "Открыть плеер"},
 		"previous": {"Previous track", "Предыдущий трек"}, "next": {"Next track", "Следующий трек"},
-		"shuffle":       {"Shuffle", "Перемешивание"},
-		"searchFailed":  {"Online sources are unavailable. Try again later.", "Онлайн-источники недоступны. Попробуйте позже."},
-		"languageStats": {"Listening languages", "Языки прослушиваний"},
-		"noStats":       {"No listening statistics yet", "Статистики прослушиваний пока нет"},
-		"playAll":       {"Play all", "Слушать всё"},
-		"trackCount":    {"Tracks: %d", "Треков: %d"},
+		"shuffle":          {"Shuffle", "Перемешивание"},
+		"searchFailed":     {"Online sources are unavailable. Try again later.", "Онлайн-источники недоступны. Попробуйте позже."},
+		"languageStats":    {"Listening languages", "Языки прослушиваний"},
+		"noStats":          {"No listening statistics yet", "Статистики прослушиваний пока нет"},
+		"playAll":          {"Play all", "Слушать всё"},
+		"trackCount":       {"Tracks: %d", "Треков: %d"},
+		"transferQR":       {"Transfer QR", "QR переноса"},
+		"wiki":             {"Wikipedia", "Википедия"},
+		"playCompactWave":  {"Play wave", "Запустить волну"},
+		"qrCopied":         {"QR data copied", "Данные QR скопированы"},
+		"addMusicFirst":    {"Add a music folder or search for a track first.", "Сначала добавь папку с музыкой или найди трек."},
+		"operationFailed":  {"The operation failed. See the log for details.", "Не удалось выполнить действие. Подробности в журнале."},
+		"audioUnavailable": {"Audio output is unavailable. See the log for details.", "Аудиовыход недоступен. Подробности в журнале."},
+		"invalidTransfer":  {"Could not import the profile. Check the QR data and transfer code.", "Не удалось импортировать профиль. Проверь данные QR и код переноса."},
+		"trayMini":         {"Mini player", "Мини-плеер"},
+		"trayToggle":       {"Play / pause", "Воспроизведение / пауза"},
+		"trayNext":         {"Next track", "Следующий трек"},
+		"trayExit":         {"Exit", "Выход"},
 	} {
 		words[k] = v
 	}
@@ -253,6 +265,34 @@ func buildScene(v view, w, h int) scene {
 				s.panel(rect{x, y, aw, aw}, "surface2", 22)
 			}
 			rx := x + aw + gap
+			if h < 520 {
+				fontSize := 22
+				lines := titleLineCount(v.current.Title, rw, fontSize)
+				titleH := min(lines*31+6, max(24, h-270))
+				metadataH := 0
+				if v.hasCurrent {
+					metadataH = titleH + 26
+				}
+				total := 30 + metadataH + 40 + 52 + 18
+				ry := max(76, (h+52-total)/2)
+				s.add(element{kind: "wave", box: rect{rx, ry, rw, 24}, text: "player", color: "accent"})
+				ry += 30
+				if v.hasCurrent {
+					s.add(element{kind: "text", box: rect{rx, ry, rw, titleH}, text: v.current.Title, color: "text", size: fontSize, bold: true, wrap: true})
+					ry += titleH
+					s.add(element{kind: "text", box: rect{rx, ry, rw, 22}, text: v.current.Artist, color: "muted", size: 14, action: "artist-current"})
+					ry += 26
+				}
+				s.button(rect{rx + (rw-140)/2, ry, 140, 32}, t("lyrics"), "lyrics", "lyrics", false)
+				ry += 40
+				cx := rx + rw/2
+				s.flatButton(rect{cx - 78, ry + 2, 36, 40}, "skip_previous", "previous", false)
+				s.button(rect{cx - 22, ry, 44, 44}, "", playIcon(v.playing), "toggle", true)
+				s.flatButton(rect{cx + 42, ry + 2, 36, 40}, "skip_next", "next", false)
+				ry += 52
+				addTimedSeek(&s, v, rect{rx, ry, rw, 18})
+				return s
+			}
 			fontSize := 42
 			if rw < 350 {
 				fontSize = 32
@@ -284,8 +324,9 @@ func buildScene(v view, w, h int) scene {
 		}
 		if v.page == "qr" {
 			s.label(rect{40, 78, w - 80, 34}, t("code")+": "+v.qr, "accent", 20, true, true)
-			s.add(element{kind: "qr", box: rect{(w - 300) / 2, 125, 300, 300}, text: "profile", background: "surface2", radius: 12})
-			s.button(rect{(w - 160) / 2, 440, 160, 40}, t("copyQR"), "content_copy", "copy-qr", false)
+			qrSize := min(300, min(w-80, h-185))
+			s.add(element{kind: "qr", box: rect{(w - qrSize) / 2, 120, qrSize, qrSize}, text: "profile", background: "surface2", radius: 12})
+			s.button(rect{(w - 160) / 2, 132 + qrSize, 160, 40}, t("copyQR"), "content_copy", "copy-qr", false)
 		}
 		return s
 	}
@@ -300,11 +341,18 @@ func buildScene(v view, w, h int) scene {
 	s.add(element{kind: "logo", box: rect{margin + 16, 31, 42, 42}, text: "logo", background: "surface2", radius: 12})
 	s.label(rect{margin + 68, 30, side - 80, 24}, "Caolis", "text", 19, true, false)
 	s.label(rect{margin + 68, 54, side - 80, 18}, t("personal"), "muted", 10, false, false)
-	s.label(rect{margin + 18, 91, side - 36, 22}, t("collection"), "muted", 11, true, false)
+	compact := h < 560
+	if !compact || bodyBottom >= 365 {
+		s.label(rect{margin + 18, 91, side - 36, 22}, t("collection"), "muted", 11, true, false)
+	}
 	navTop, navStep, navH := 119, 43, 38
-	if bodyBottom < 430 {
+	if compact && bodyBottom < 365 {
+		navTop = 80
+		navStep = max(24, min(32, (bodyBottom-160)/5))
+		navH = min(30, navStep-2)
+	} else if bodyBottom < 430 {
 		navTop = 109
-		navStep = max(24, min(43, (bodyBottom-205)/5))
+		navStep = max(24, min(43, (bodyBottom-211)/5))
 		navH = min(38, navStep-2)
 	}
 	for i, key := range []string{"home", "search", "wave", "liked", "library"} {
@@ -319,7 +367,10 @@ func buildScene(v view, w, h int) scene {
 	}
 	for i, key := range []string{"settings", "folder"} {
 		r := rect{margin + 14, bodyBottom - 100 + i*40, side - 28, 36}
-		s.add(element{kind: "icon", box: rect{r.X + 10, r.Y + 7, 22, 22}, text: []string{"settings", "create_new_folder"}[i], color: "muted", size: 20})
+		if compact && bodyBottom < 365 {
+			r.Y, r.H = bodyBottom-68+i*32, 30
+		}
+		s.add(element{kind: "icon", box: rect{r.X + 10, r.Y + (r.H-22)/2, 22, 22}, text: []string{"settings", "create_new_folder"}[i], color: "muted", size: 20})
 		s.label(rect{r.X + 42, r.Y, r.W - 44, r.H}, t(key), "text", 14, false, false)
 		s.add(element{kind: "target", box: r, action: key})
 	}
@@ -334,6 +385,10 @@ func buildScene(v view, w, h int) scene {
 		s.button(rect{x + ww - 148 + i*45, 33, 38, 38}, "", a.icon, a.action, false)
 	}
 	content := rect{x + 32, 100, ww - 64, bodyBottom - 114}
+	if compact {
+		content.Y = 84
+		content.H = bodyBottom - 98
+	}
 	if v.hasCurrent {
 		addBottomPlayer(&s, v, w, h, bottom)
 	}
@@ -352,7 +407,12 @@ func buildScene(v view, w, h int) scene {
 	if content.W < 560 {
 		titleSize = 25
 	}
-	s.label(rect{content.X, content.Y, content.W, 52}, title, "text", titleSize, true, false)
+	if compact {
+		titleSize = min(titleSize, 26)
+		s.label(rect{content.X, content.Y, content.W, 34}, title, "text", titleSize, true, false)
+	} else {
+		s.label(rect{content.X, content.Y, content.W, 52}, title, "text", titleSize, true, false)
+	}
 	sub := map[string]string{"home": t("homeSub"), "search": t("searchSub"), "wave": t("forYouSub")}[v.page]
 	if v.page == "search" && v.query != "" && len(v.tracks) > 0 {
 		sub += " · " + fmt.Sprintf(t("trackCount"), len(v.tracks))
@@ -360,31 +420,51 @@ func buildScene(v view, w, h int) scene {
 	if v.page == "queue" {
 		sub = fmt.Sprintf(t("trackCount"), len(v.tracks))
 	}
-	s.label(rect{content.X, content.Y + 55, content.W, 25}, sub, "muted", 15, false, false)
 	cy := content.Y + 92
+	if compact {
+		cy = content.Y + 38
+		if sub != "" && content.H >= 220 {
+			s.label(rect{content.X, content.Y + 34, content.W, 20}, sub, "muted", 13, false, false)
+			cy += 18
+		}
+	} else {
+		s.label(rect{content.X, content.Y + 55, content.W, 25}, sub, "muted", 15, false, false)
+	}
 	if v.page == "home" || v.page == "wave" {
 		if v.page == "home" {
-			heroH := min(240, max(124, content.Y+content.H-cy-16-32-70))
-			hero := rect{content.X, cy, content.W, heroH}
-			s.panel(hero, "hero", 24)
-			if heroH < 220 || hero.W < 560 {
-				s.label(rect{hero.X + 16, hero.Y + 8, hero.W - 32, 18}, strings.ToUpper(t("wave")), "accent", 11, true, false)
-				s.add(element{kind: "text", box: rect{hero.X + 16, hero.Y + 28, hero.W - 32, 42}, text: t("waveTitle"), color: "text", size: 18, bold: true, wrap: true})
-				s.add(element{kind: "wave", box: rect{hero.X + 16, hero.Y + 72, hero.W - 32, min(24, hero.H-114)}, color: "accent"})
-				bw := min(205, (hero.W-42)*3/5)
-				s.button(rect{hero.X + 16, hero.Y + hero.H - 38, bw, 30}, t("playWave"), "play_arrow", "play-wave", true)
-				s.button(rect{hero.X + 24 + bw, hero.Y + hero.H - 38, min(125, hero.W-bw-40), 30}, t("now"), "", "full", false)
+			if compact {
+				hero := rect{content.X, cy, content.W, 64}
+				s.panel(hero, "hero", 16)
+				bw := min(184, hero.W/2)
+				s.label(rect{hero.X + 12, hero.Y + 4, hero.W - bw - 32, 20}, strings.ToUpper(t("wave")), "accent", 11, true, false)
+				s.add(element{kind: "wave", box: rect{hero.X + 12, hero.Y + 25, hero.W - bw - 32, 30}, color: "accent"})
+				s.button(rect{hero.X + hero.W - bw - 10, hero.Y + 15, bw, 34}, t("playCompactWave"), "play_arrow", "play-wave", true)
+				cy += 72
 			} else {
-				s.label(rect{hero.X + 28, hero.Y + 20, hero.W - 56, 22}, strings.ToUpper(t("wave")), "accent", 12, true, false)
-				s.label(rect{hero.X + 28, hero.Y + 48, hero.W - 56, 42}, t("waveTitle"), "text", 26, true, false)
-				s.add(element{kind: "wave", box: rect{hero.X + 28, hero.Y + 96, hero.W - 56, 66}, color: "accent"})
-				s.button(rect{hero.X + 28, hero.Y + 180, 220, 40}, t("playWave"), "play_arrow", "play-wave", true)
-				s.button(rect{hero.X + 260, hero.Y + 180, 130, 40}, t("now"), "", "full", false)
+				heroH := min(240, max(124, content.Y+content.H-cy-16-32-70))
+				hero := rect{content.X, cy, content.W, heroH}
+				s.panel(hero, "hero", 24)
+				if heroH < 220 || hero.W < 560 {
+					s.label(rect{hero.X + 16, hero.Y + 8, hero.W - 32, 18}, strings.ToUpper(t("wave")), "accent", 11, true, false)
+					s.add(element{kind: "text", box: rect{hero.X + 16, hero.Y + 28, hero.W - 32, 42}, text: t("waveTitle"), color: "text", size: 18, bold: true, wrap: true})
+					s.add(element{kind: "wave", box: rect{hero.X + 16, hero.Y + 72, hero.W - 32, min(24, hero.H-114)}, color: "accent"})
+					bw := min(205, (hero.W-42)*3/5)
+					s.button(rect{hero.X + 16, hero.Y + hero.H - 38, bw, 30}, t("playWave"), "play_arrow", "play-wave", true)
+					s.button(rect{hero.X + 24 + bw, hero.Y + hero.H - 38, min(125, hero.W-bw-40), 30}, t("now"), "", "full", false)
+				} else {
+					s.label(rect{hero.X + 28, hero.Y + 20, hero.W - 56, 22}, strings.ToUpper(t("wave")), "accent", 12, true, false)
+					s.label(rect{hero.X + 28, hero.Y + 48, hero.W - 56, 42}, t("waveTitle"), "text", 26, true, false)
+					s.add(element{kind: "wave", box: rect{hero.X + 28, hero.Y + 96, hero.W - 56, 66}, color: "accent"})
+					s.button(rect{hero.X + 28, hero.Y + 180, 220, 40}, t("playWave"), "play_arrow", "play-wave", true)
+					s.button(rect{hero.X + 260, hero.Y + 180, 130, 40}, t("now"), "", "full", false)
+				}
+				cy += heroH + 16
 			}
-			cy += heroH + 16
 		}
-		s.label(rect{content.X, cy, content.W, 28}, t("forYou"), "text", 22, true, false)
-		cy += 32
+		if !compact || content.H >= 240 {
+			s.label(rect{content.X, cy, content.W, 28}, t("forYou"), "text", 22, true, false)
+			cy += 32
+		}
 	}
 	if v.page == "settings" {
 		on := func(b bool) string {
@@ -459,6 +539,28 @@ func buildScene(v view, w, h int) scene {
 		if name == "" {
 			name = t("noProfile")
 		}
+		if compact || h < 650 {
+			s.label(rect{content.X, cy, content.W, 27}, name, "text", 18, true, false)
+			buttons := []struct{ label, action string }{{"name", "profile-edit"}}
+			if v.profile != "" {
+				buttons = append(buttons, struct{ label, action string }{"transferQR", "export"})
+			}
+			buttons = append(buttons, struct{ label, action string }{"import", "import"})
+			bw := min(160, (content.W-8*(len(buttons)-1))/len(buttons))
+			for i, b := range buttons {
+				s.button(rect{content.X + i*(bw+8), cy + 30, bw, 34}, t(b.label), "", b.action, b.action == "export")
+			}
+			s.label(rect{content.X, cy + 70, content.W, 24}, t("languageStats"), "text", 16, true, false)
+			stats := t("noStats")
+			if len(v.profileLanguages) > 0 {
+				stats = strings.Join(v.profileLanguages, "   ·   ")
+			}
+			s.label(rect{content.X, cy + 95, content.W, 22}, stats, "muted", 13, false, false)
+			if v.notice != "" {
+				s.label(rect{content.X, cy + 119, content.W, 22}, v.notice, "muted", 13, false, false)
+			}
+			return s
+		}
 		s.label(rect{content.X, cy, content.W, 36}, name, "text", 20, true, false)
 		s.button(rect{content.X, cy + 48, 190, 40}, t("name"), "edit", "profile-edit", false)
 		if v.profile != "" {
@@ -477,17 +579,33 @@ func buildScene(v view, w, h int) scene {
 		return s
 	}
 	if v.page == "artist" {
-		s.panel(rect{content.X, cy, content.W, 112}, "surface2", 16)
-		s.add(element{kind: "art", box: rect{content.X + 10, cy + 10, 92, 92}, text: "artist:" + v.artist, background: "surface3", radius: 12})
-		s.add(element{kind: "text", box: rect{content.X + 116, cy + 9, content.W - 130, 66}, text: v.artistSummary, color: "text", size: 15, wrap: true})
-		if v.artistURL != "" {
-			s.button(rect{content.X + 116, cy + 76, min(260, content.W-126), 30}, t("openWiki"), "", "artist-link", false)
+		if compact {
+			s.panel(rect{content.X, cy, content.W, 50}, "surface2", 12)
+			s.add(element{kind: "art", box: rect{content.X + 7, cy + 7, 36, 36}, text: "artist:" + v.artist, background: "surface3", radius: 7})
+			linkW := 0
+			if v.artistURL != "" {
+				linkW = 100
+				s.button(rect{content.X + content.W - 106, cy + 9, 100, 32}, t("wiki"), "", "artist-link", false)
+			}
+			s.label(rect{content.X + 50, cy + 8, max(1, content.W-58-linkW), 34}, v.artistSummary, "muted", 13, false, false)
+			cy += 54
+		} else {
+			s.panel(rect{content.X, cy, content.W, 112}, "surface2", 16)
+			s.add(element{kind: "art", box: rect{content.X + 10, cy + 10, 92, 92}, text: "artist:" + v.artist, background: "surface3", radius: 12})
+			s.add(element{kind: "text", box: rect{content.X + 116, cy + 9, content.W - 130, 66}, text: v.artistSummary, color: "text", size: 15, wrap: true})
+			if v.artistURL != "" {
+				s.button(rect{content.X + 116, cy + 76, min(260, content.W-126), 30}, t("openWiki"), "", "artist-link", false)
+			}
+			cy += 126
 		}
-		cy += 126
 		if len(v.tracks) > 0 && !v.artistLoading {
-			s.button(rect{content.X, cy, 150, 38}, t("playAll"), "play_arrow", "play-artist", true)
-			s.label(rect{content.X + 166, cy, max(0, content.W-166), 38}, fmt.Sprintf(t("trackCount"), len(v.tracks)), "muted", 14, false, false)
-			cy += 48
+			bh := 38
+			if compact {
+				bh = 30
+			}
+			s.button(rect{content.X, cy, 150, bh}, t("playAll"), "play_arrow", "play-artist", true)
+			s.label(rect{content.X + 166, cy, max(0, content.W-166), bh}, fmt.Sprintf(t("trackCount"), len(v.tracks)), "muted", 14, false, false)
+			cy += bh + 6
 		}
 	}
 	if v.searching || v.scanning || v.artistLoading || (v.loading && v.page != "artist" && v.page != "queue") {
@@ -508,11 +626,14 @@ func buildScene(v view, w, h int) scene {
 	if len(v.tracks) == 0 {
 		s.label(rect{content.X, cy, content.W, 40}, t("empty"), "muted", 16, false, false)
 	}
-	rowH := 78
+	rowH, rowSize := 78, 70
+	if compact {
+		rowH, rowSize = 62, 56
+	}
 	available := content.Y + content.H - cy
 	visible := 0
-	if available >= 70 {
-		visible = 1 + (available-70)/rowH
+	if available >= rowSize {
+		visible = 1 + (available-rowSize)/rowH
 	}
 	s.maxScroll = max(0, len(v.tracks)-visible)
 	offset := min(max(0, v.scroll), s.maxScroll)
@@ -521,32 +642,45 @@ func buildScene(v view, w, h int) scene {
 	}
 	for i := offset; i < min(len(v.tracks), offset+visible); i++ {
 		z := v.tracks[i]
-		r := rect{content.X, cy + (i-offset)*rowH, content.W, 70}
+		r := rect{content.X, cy + (i-offset)*rowH, content.W, rowSize}
 		s.add(element{kind: "row", box: r, background: "surface2", radius: 18, action: "play:" + z.ID, text: map[bool]string{true: "current", false: ""}[v.hasCurrent && z.ID == v.current.ID]})
-		s.add(element{kind: "art", box: rect{r.X + 9, r.Y + 9, 52, 52}, text: z.ID, background: "surface3", radius: 12})
-		s.label(rect{r.X + 76, r.Y + 9, r.W - 230, 27}, z.Title, "text", 16, true, false)
+		artSize, textX, titleY, titleH, artistY, actionY := 52, 76, 9, 27, 37, 16
+		actionW, actionH, actionStart := 36, 38, r.W-184
+		titleWidth := r.W - textX - 194
+		artistLimit := r.W - 194
+		if compact {
+			artSize, textX, titleY, titleH, artistY, actionY = 42, 62, 3, 24, 29, 27
+			actionW, actionH, actionStart = 28, 28, r.W-136
+			titleWidth, artistLimit = r.W-textX-12, r.W-142
+		}
+		s.add(element{kind: "art", box: rect{r.X + 9, r.Y + (r.H-artSize)/2, artSize, artSize}, text: z.ID, background: "surface3", radius: 10})
+		s.label(rect{r.X + textX, r.Y + titleY, max(0, titleWidth), titleH}, z.Title, "text", 16, true, false)
 		artists := z.Artists
 		if len(artists) == 0 {
 			artists = []string{z.Artist}
 		}
-		ax := r.X + 76
-		limit := r.X + r.W - 180
+		ax := r.X + textX
+		limit := r.X + artistLimit
 		for _, artist := range artists {
 			if artist == "" || ax >= limit {
 				continue
 			}
 			aw := min(limit-ax, max(24, len([]rune(artist))*8+8))
-			s.add(element{kind: "text", box: rect{ax, r.Y + 37, aw, 23}, text: artist, color: "muted", size: 13, action: "artist:" + artist})
+			s.add(element{kind: "text", box: rect{ax, r.Y + artistY, aw, 23}, text: artist, color: "muted", size: 13, action: "artist:" + artist})
 			ax += aw + 8
 		}
-		s.flatButton(rect{r.X + r.W - 184, r.Y + 16, 36, 38}, "lyrics", "lyrics-for:"+z.ID, false)
-		s.flatButton(rect{r.X + r.W - 140, r.Y + 16, 36, 38}, "favorite_border", "like:"+z.ID, z.Liked)
-		s.flatButton(rect{r.X + r.W - 96, r.Y + 16, 36, 38}, "thumb_down_off_alt", "dislike:"+z.ID, false)
+		actionStep := 44
+		if compact {
+			actionStep = 34
+		}
+		s.flatButton(rect{r.X + actionStart, r.Y + actionY, actionW, actionH}, "lyrics", "lyrics-for:"+z.ID, false)
+		s.flatButton(rect{r.X + actionStart + actionStep, r.Y + actionY, actionW, actionH}, "favorite_border", "like:"+z.ID, z.Liked)
+		s.flatButton(rect{r.X + actionStart + 2*actionStep, r.Y + actionY, actionW, actionH}, "thumb_down_off_alt", "dislike:"+z.ID, false)
 		icon := "play_arrow"
 		if z.Path == "" && z.StreamURL == "" {
 			icon = "open_in_new"
 		}
-		s.flatButton(rect{r.X + r.W - 52, r.Y + 16, 38, 38}, icon, "play:"+z.ID, true)
+		s.flatButton(rect{r.X + actionStart + 3*actionStep, r.Y + actionY, actionW, actionH}, icon, "play:"+z.ID, true)
 	}
 	if v.page == "intro" { /* intro is rendered as an overlay by the controller */
 	}
@@ -567,15 +701,20 @@ func addBottomPlayer(s *scene, v view, w, h, bottom int) {
 	r := rect{14, h - bottom - 12, w - 28, bottom}
 	s.panel(r, "surface2", 22)
 	s.add(element{kind: "art", box: rect{r.X + 14, r.Y + 14, 52, 52}, text: v.current.ID, background: "surface3", radius: 10})
-	s.label(rect{r.X + 78, r.Y + 13, max(90, w/5-80), 25}, v.current.Title, "text", 15, true, false)
-	s.label(rect{r.X + 78, r.Y + 38, max(90, w/5-80), 22}, v.current.Artist, "muted", 12, false, false)
-	s.add(element{kind: "target", box: rect{r.X + 12, r.Y + 10, max(100, w/5-10), 58}, action: "full"})
+	leftEnd := max(184, min(300, w/5+20))
+	s.label(rect{r.X + 78, r.Y + 13, leftEnd - r.X - 86, 25}, v.current.Title, "text", 15, true, false)
+	s.label(rect{r.X + 78, r.Y + 38, leftEnd - r.X - 86, 22}, v.current.Artist, "muted", 12, false, false)
+	s.add(element{kind: "target", box: rect{r.X + 12, r.Y + 10, leftEnd - r.X - 20, 58}, action: "full"})
+	rightStart := w - 276
 	cx := w / 2
+	if cx-110 < leftEnd+4 || cx+110 > rightStart-8 {
+		cx = (leftEnd + rightStart) / 2
+	}
 	for i, a := range []struct{ icon, action string }{{"shuffle", "shuffle"}, {"skip_previous", "previous"}, {playIcon(v.playing), "toggle"}, {"skip_next", "next"}, {"repeat", "repeat"}} {
 		s.button(rect{cx - 110 + i*44, r.Y + 8, 38, 36}, "", a.icon, a.action, i == 2)
 	}
-	// Keep the seek target clear of the right-hand controls in narrow windows.
-	seekWidth := min(420, max(100, 2*(cx-(w-276)-10)))
+	// Keep the seek target clear of the adjacent control groups.
+	seekWidth := min(420, max(100, 2*min(cx-leftEnd-8, rightStart-cx-8)))
 	addTimedSeek(s, v, rect{cx - seekWidth/2, r.Y + 51, seekWidth, 20})
 	s.flatButton(rect{w - 276, r.Y + 17, 38, 38}, "queue_music", "queue", false)
 	s.flatButton(rect{w - 230, r.Y + 17, 38, 38}, "picture_in_picture_alt", "mini", false)
