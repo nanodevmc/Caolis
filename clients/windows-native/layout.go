@@ -367,7 +367,7 @@ func buildScene(v view, w, h int) scene {
 			heroH := min(240, max(124, content.Y+content.H-cy-16-32-70))
 			hero := rect{content.X, cy, content.W, heroH}
 			s.panel(hero, "hero", 24)
-			if heroH < 200 || hero.W < 560 {
+			if heroH < 220 || hero.W < 560 {
 				s.label(rect{hero.X + 16, hero.Y + 8, hero.W - 32, 18}, strings.ToUpper(t("wave")), "accent", 11, true, false)
 				s.add(element{kind: "text", box: rect{hero.X + 16, hero.Y + 28, hero.W - 32, 42}, text: t("waveTitle"), color: "text", size: 18, bold: true, wrap: true})
 				s.add(element{kind: "wave", box: rect{hero.X + 16, hero.Y + 72, hero.W - 32, min(24, hero.H-114)}, color: "accent"})

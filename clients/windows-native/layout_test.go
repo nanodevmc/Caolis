@@ -150,6 +150,28 @@ func TestScrollIndicatorTracksPosition(t *testing.T) {
 	}
 }
 
+func TestHomeActionsStayWithinHero(t *testing.T) {
+	for _, width := range []int{800, 900, 1024, 1200} {
+		for height := 560; height <= 900; height += 10 {
+			s := buildScene(view{page: "home", lang: "ru", hasCurrent: true}, width, height)
+			var hero rect
+			for _, e := range s.items {
+				if e.kind == "panel" && e.background == "hero" {
+					hero = e.box
+				}
+			}
+			for _, e := range s.items {
+				if e.action == "play-wave" || (e.action == "full" && e.kind == "button") {
+					b := e.box
+					if b.X < hero.X || b.Y < hero.Y || b.X+b.W > hero.X+hero.W || b.Y+b.H > hero.Y+hero.H {
+						t.Errorf("%dx%d: %s outside hero", width, height, e.action)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestTitleAndOutputSelection(t *testing.T) {
 	if n := titleLineCount("A", 440, 42); n != 1 {
 		t.Fatalf("short title %d", n)
