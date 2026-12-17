@@ -19,6 +19,20 @@ includes:
   android: ./build/android/Taskfile.yml
 
 tasks:
+  native:test:
+    summary: Tests and vets the native Windows client
+    platforms: [windows]
+    dir: clients/windows-native
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1
+
+  native:build:
+    summary: Tests and builds the native Windows client
+    platforms: [windows]
+    dir: clients/windows-native
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1
+
   test:
     summary: Runs the Go unit tests and frontend type check
     cmds:

@@ -21,7 +21,7 @@ Music example: [All I Want for Christmas Is You by Mariah Carey](https://music.a
 
 Caolis brings a personal music library and online discovery into one desktop player, without making an account the price of entry. Playback stays responsive while search, library work, and recommendations run asynchronously in the background.
 
-The app is being built in Go with a native WebView shell. The visual direction uses a dark, lime-toned Material 3 palette, clear typography, and Google Material Symbols instead of emoji.
+The Windows app is available as a [native Go client](clients/windows-native/) using Win32 and miniaudio. The WebView desktop shell remains available. The visual direction uses a dark, lime-toned Material 3 palette, clear typography, and Google Material Symbols.
 
 The interface defaults to English and includes a complete Russian translation; the language can be changed in settings.
 
@@ -69,6 +69,8 @@ Android combines local tracks with five online sources. See [Android search and 
 
 ## Build from source
 
+For the native Windows client, install Go 1.27.3 or newer and a CGO C compiler, then run `powershell -ExecutionPolicy Bypass -File clients/windows-native/scripts/build.ps1`. The executable is written to `clients/windows-native/build/`.
+
 The desktop development environment requires Go 1.26 or newer, Node.js, and the Wails 3 CLI. Android additionally requires JDK 17, the Android SDK, and NDK 27.2.12479018. Windows 10/11 also needs the WebView2 Runtime, which is usually already installed.
 
 ```powershell
@@ -85,6 +87,8 @@ Tests are part of the development workflow. Run the Go test suite from the repos
 ```powershell
 go test ./...
 ```
+
+The native client is a nested module. Run its tests with `task native:test` on Windows.
 
 ## Privacy by default
 

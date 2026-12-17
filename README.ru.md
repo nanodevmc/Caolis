@@ -19,7 +19,7 @@
 
 Caolis объединяет личную музыкальную библиотеку, настройки и поиск музыки в интернете в одном настольном плеере. Аккаунт для локальной медиатеки не нужен: данные пользователя остаются на устройстве.
 
-Приложение написано на Go и использует нативные оболочки для каждой платформы. Интерфейс следует принципам Material 3, а значки Material Symbols включены в проект.
+Нативный клиент Windows на Go находится в [clients/windows-native](clients/windows-native/). Он использует Win32 и miniaudio. Оболочка WebView также остаётся доступной. Интерфейс следует принципам Material 3, а значки Material Symbols включены в проект.
 
 Знак Caolis доступен в форматах [SVG](docs/media/caolis-mark.svg), [PNG](docs/media/caolis-mark.png), [JPG](docs/media/caolis-mark.jpg) и [ICO](docs/media/caolis-mark.ico).
 
@@ -47,6 +47,8 @@ Kotlin отвечает за Android-интерфейс и системные AP
 
 ## Сборка
 
+Для нативного клиента Windows нужны Go 1.27.3 или новее и C-компилятор для CGO. Запусти `powershell -ExecutionPolicy Bypass -File clients/windows-native/scripts/build.ps1`. Файл появится в `clients/windows-native/build/`.
+
 Для настольной версии нужны Go 1.26 или новее, Node.js и CLI Wails 3. Windows 10/11 также требуется WebView2 Runtime.
 
 Для Android дополнительно нужны JDK 17, Android SDK и NDK 27.2.12479018. Перед Gradle-сборкой создай общую библиотеку:
@@ -65,6 +67,8 @@ cd android-native
 go test ./...
 npm --prefix frontend test
 ```
+
+Нативный клиент находится в отдельном Go-модуле. Его проверки на Windows запускаются командой `task native:test`.
 
 Созданный файл `android-native/app/libs/caolis-core.aar` — локальный артефакт. На новом компьютере его нужно собрать указанной командой.
 
