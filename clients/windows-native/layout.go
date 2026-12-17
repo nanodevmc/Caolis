@@ -364,13 +364,13 @@ func buildScene(v view, w, h int) scene {
 	cy := content.Y + 92
 	if v.page == "home" || v.page == "wave" {
 		if v.page == "home" {
-			heroH := min(240, max(144, content.H-70))
+			heroH := min(240, max(124, content.Y+content.H-cy-16-32-70))
 			hero := rect{content.X, cy, content.W, heroH}
 			s.panel(hero, "hero", 24)
 			if heroH < 200 || hero.W < 560 {
 				s.label(rect{hero.X + 16, hero.Y + 8, hero.W - 32, 18}, strings.ToUpper(t("wave")), "accent", 11, true, false)
 				s.add(element{kind: "text", box: rect{hero.X + 16, hero.Y + 28, hero.W - 32, 42}, text: t("waveTitle"), color: "text", size: 18, bold: true, wrap: true})
-				s.add(element{kind: "wave", box: rect{hero.X + 16, hero.Y + 72, hero.W - 32, 24}, color: "accent"})
+				s.add(element{kind: "wave", box: rect{hero.X + 16, hero.Y + 72, hero.W - 32, min(24, hero.H-114)}, color: "accent"})
 				bw := min(205, (hero.W-42)*3/5)
 				s.button(rect{hero.X + 16, hero.Y + hero.H - 38, bw, 30}, t("playWave"), "play_arrow", "play-wave", true)
 				s.button(rect{hero.X + 24 + bw, hero.Y + hero.H - 38, min(125, hero.W-bw-40), 30}, t("now"), "", "full", false)
@@ -510,7 +510,10 @@ func buildScene(v view, w, h int) scene {
 	}
 	rowH := 78
 	available := content.Y + content.H - cy
-	visible := max(0, available/rowH)
+	visible := 0
+	if available >= 70 {
+		visible = 1 + (available-70)/rowH
+	}
 	s.maxScroll = max(0, len(v.tracks)-visible)
 	offset := min(max(0, v.scroll), s.maxScroll)
 	for i := offset; i < min(len(v.tracks), offset+visible); i++ {

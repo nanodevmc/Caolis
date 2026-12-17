@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -64,6 +65,30 @@ func TestLongTitleKeepsPlayerControlsOnScreen(t *testing.T) {
 		for _, e := range buildScene(v, size[0], size[1]).items {
 			if e.action != "" && (e.box.Y < 0 || e.box.Y+e.box.H > size[1]) {
 				t.Errorf("%v: %s outside screen: %+v", size, e.action, e.box)
+			}
+		}
+	}
+}
+
+func TestTrackListsRemainUsableAtMinimumSize(t *testing.T) {
+	tracks := make([]domain.Track, 20)
+	for i := range tracks {
+		tracks[i] = domain.Track{ID: fmt.Sprint(i), Title: "Track", Artist: "Artist", Path: "track.mp3"}
+	}
+	for _, page := range []string{"home", "wave", "search", "artist", "liked", "library", "queue"} {
+		for _, current := range []bool{false, true} {
+			v := view{page: page, lang: "ru", tracks: tracks, hasCurrent: current, current: tracks[0]}
+			s := buildScene(v, 800, 560)
+			first, last := false, false
+			for _, e := range s.items {
+				first = first || e.action == "play:0"
+			}
+			v.scroll = s.maxScroll
+			for _, e := range buildScene(v, 800, 560).items {
+				last = last || e.action == "play:19"
+			}
+			if !first || !last {
+				t.Errorf("%s current=%v: first=%v last=%v", page, current, first, last)
 			}
 		}
 	}
