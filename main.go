@@ -91,6 +91,7 @@ func main() {
 		DisableResize:    true,
 		AlwaysOnTop:      true,
 		Frameless:        true,
+		Windows:          application.WindowsWindow{NonClientRegionSupport: true},
 		BackgroundType:   application.BackgroundTypeTransparent,
 		Hidden:           true,
 		BackgroundColour: application.NewRGB(16, 19, 12),

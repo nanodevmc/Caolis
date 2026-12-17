@@ -384,6 +384,11 @@ canvas.wave-visual.large { height: 72px; }
 .mini-actions .icon-button { width: 36px; height: 36px; }
 .mini-actions .primary-play { width: 42px; height: 42px; }
 .mini-card button { --wails-draggable: no-drag; }
+.mini-drag-handle {
+  -webkit-app-region: drag; app-region: drag;
+  -webkit-user-select: none; user-select: none;
+}
+.mini-drag-handle button { -webkit-app-region: no-drag; app-region: no-drag; }
 
 .track-row, .track-row:has(.dislike-button) {
   grid-template-columns: 52px minmax(0, 1fr) 52px 36px 36px 36px 40px;
