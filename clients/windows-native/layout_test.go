@@ -49,6 +49,14 @@ func TestLyricsModalBlocksBackground(t *testing.T) {
 	}
 }
 
+func TestLyricsPreservesUnderlyingTrackList(t *testing.T) {
+	m := model{page: "lyrics", tracks: []domain.Track{{ID: "search-result"}}}
+	m.refreshTracks()
+	if len(m.tracks) != 1 || m.tracks[0].ID != "search-result" {
+		t.Fatal("lyrics replaced the underlying page")
+	}
+}
+
 func TestSearchShowsTotalTrackCount(t *testing.T) {
 	s := buildScene(view{page: "search", lang: "ru", query: "Artist", tracks: make([]domain.Track, 31)}, 1200, 720)
 	for _, e := range s.items {
@@ -112,6 +120,33 @@ func TestBottomSeekDoesNotOverlapOtherControls(t *testing.T) {
 				t.Errorf("width %d: seek overlaps %s", width, e.action)
 			}
 		}
+	}
+}
+
+func TestSceneElementsStayInsideWindow(t *testing.T) {
+	track := domain.Track{ID: "track", Title: strings.Repeat("Длинное название ", 20), Artist: "Artist", Path: "track.mp3"}
+	for _, size := range [][2]int{{800, 560}, {1024, 640}, {1366, 768}, {1920, 1080}} {
+		for _, lang := range []string{"ru", "en"} {
+			for _, page := range []string{"home", "wave", "search", "artist", "liked", "library", "queue", "settings", "themes", "languages", "quick-actions", "outputs", "profile", "full", "lyrics", "qr", "intro"} {
+				v := view{page: page, lang: lang, current: track, tracks: []domain.Track{track}, hasCurrent: true, overlayPage: "search", lyricLines: []lyricLine{{text: "Lyrics"}}, artistURL: "https://example.com"}
+				for _, e := range buildScene(v, size[0], size[1]).items {
+					b := e.box
+					if b.X < 0 || b.Y < 0 || b.X+b.W > size[0] || b.Y+b.H > size[1] {
+						t.Errorf("%s %s %v: %s %q outside: %+v", page, lang, size, e.kind, e.action, b)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestScrollIndicatorTracksPosition(t *testing.T) {
+	area := rect{100, 20, 4, 200}
+	var top, bottom scene
+	addScrollIndicator(&top, area, 0, 30, 5)
+	addScrollIndicator(&bottom, area, 30, 30, 5)
+	if len(top.items) != 2 || len(bottom.items) != 2 || top.items[1].box.Y != area.Y || bottom.items[1].box.Y+bottom.items[1].box.H != area.Y+area.H {
+		t.Fatal("scroll indicator does not reach both ends")
 	}
 }
 

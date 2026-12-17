@@ -221,6 +221,11 @@ func matches(t domain.Track, q string) bool {
 }
 
 func (m *model) refreshTracks() {
+	// The lyrics dialog draws over the previous page. Preserve that page's
+	// tracks until navigation returns to it.
+	if m.page == "lyrics" {
+		return
+	}
 	all := m.local.All()
 	cfg := m.settings.Snapshot()
 	liked := make(map[string]bool, len(cfg.LikedTrackIDs))

@@ -516,6 +516,9 @@ func buildScene(v view, w, h int) scene {
 	}
 	s.maxScroll = max(0, len(v.tracks)-visible)
 	offset := min(max(0, v.scroll), s.maxScroll)
+	if s.maxScroll > 0 && visible > 0 {
+		addScrollIndicator(&s, rect{content.X + content.W + 6, cy, 4, available}, offset, s.maxScroll, visible)
+	}
 	for i := offset; i < min(len(v.tracks), offset+visible); i++ {
 		z := v.tracks[i]
 		r := rect{content.X, cy + (i-offset)*rowH, content.W, 70}
@@ -548,6 +551,16 @@ func buildScene(v view, w, h int) scene {
 	if v.page == "intro" { /* intro is rendered as an overlay by the controller */
 	}
 	return s
+}
+
+func addScrollIndicator(s *scene, area rect, offset, maximum, visible int) {
+	if area.H < 20 || maximum <= 0 || visible <= 0 {
+		return
+	}
+	s.panel(area, "surface3", 2)
+	height := min(area.H, max(20, area.H*visible/(visible+maximum)))
+	y := area.Y + (area.H-height)*min(max(offset, 0), maximum)/maximum
+	s.panel(rect{area.X, y, area.W, height}, "muted", 2)
 }
 
 func addBottomPlayer(s *scene, v view, w, h, bottom int) {
