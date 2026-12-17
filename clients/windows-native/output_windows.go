@@ -134,7 +134,8 @@ func (a *audioOutput) fill(out []byte) {
 
 // Measure samples sent to the device so the waveform follows playback.
 func (a *audioOutput) measure(pcm []byte) {
-	const framesPerLevel = sampleRate / 32
+	// Keep the waveform history short enough to follow individual beats.
+	const framesPerLevel = sampleRate / 240
 	for i := 0; i+3 < len(pcm); i += 16 {
 		l := int(int16(binary.LittleEndian.Uint16(pcm[i:])))
 		r := int(int16(binary.LittleEndian.Uint16(pcm[i+2:])))

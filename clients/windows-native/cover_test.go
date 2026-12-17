@@ -46,3 +46,20 @@ func TestWaveAmplitude(t *testing.T) {
 		t.Fatal("wave bounds")
 	}
 }
+
+func TestWaveDisplayLevelsPreserveDynamics(t *testing.T) {
+	var levels [64]float64
+	for i := range levels {
+		levels[i] = 0.6
+	}
+	levels[0], levels[1] = 0.4, 0.8
+	display := waveDisplayLevels(levels)
+	if display[1]-display[0] <= levels[1]-levels[0] {
+		t.Fatal("compressed audio dynamics were not expanded")
+	}
+	for _, level := range waveDisplayLevels([64]float64{}) {
+		if level != 0 {
+			t.Fatal("silence should remain silent")
+		}
+	}
+}

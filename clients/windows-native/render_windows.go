@@ -294,6 +294,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 		case "wave":
 			count := min(64, max(12, e.box.W/9))
 			step := float64(e.box.W) / float64(count)
+			displayLevels := waveDisplayLevels(levels)
 			for i := 0; i < count; i++ {
 				f := float64(i) / float64(count)
 				amp := 0.15 + 0.7*math.Abs(math.Sin(f*math.Pi*3+phase))
@@ -301,7 +302,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 					amp = 0.16
 				}
 				if playing {
-					amp = waveAmplitude(levels[i*64/count])
+					amp = waveAmplitude(displayLevels[i*64/count])
 				}
 				h := max(3, int(float64(e.box.H)*amp))
 				x := e.box.X + int(float64(i)*step)
