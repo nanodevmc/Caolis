@@ -58,6 +58,17 @@ func TestSearchShowsTotalTrackCount(t *testing.T) {
 	t.Fatal("search result count is missing")
 }
 
+func TestLongTitleKeepsPlayerControlsOnScreen(t *testing.T) {
+	v := view{page: "full", lang: "ru", hasCurrent: true, current: domain.Track{Title: strings.Repeat("Очень длинное название ", 40)}}
+	for _, size := range [][2]int{{800, 560}, {1024, 640}, {1200, 720}} {
+		for _, e := range buildScene(v, size[0], size[1]).items {
+			if e.action != "" && (e.box.Y < 0 || e.box.Y+e.box.H > size[1]) {
+				t.Errorf("%v: %s outside screen: %+v", size, e.action, e.box)
+			}
+		}
+	}
+}
+
 func TestTitleAndOutputSelection(t *testing.T) {
 	if n := titleLineCount("A", 440, 42); n != 1 {
 		t.Fatalf("short title %d", n)

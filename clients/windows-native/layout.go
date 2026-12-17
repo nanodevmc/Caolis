@@ -261,9 +261,9 @@ func buildScene(v view, w, h int) scene {
 				fontSize = min(fontSize, 28)
 			}
 			lines := titleLineCount(v.current.Title, rw, fontSize)
-			titleH := max(1, lines)*(fontSize*14/10) + 8
+			titleH := min(max(1, lines)*(fontSize*14/10)+8, max(1, h-332))
 			total := 36 + 20 + titleH + 24 + 14 + 42 + 12 + 60 + 12 + 26
-			ry := max(76, (h+52-total)/2)
+			ry := min(max(76, (h+52-total)/2), max(76, h-12-(56+titleH+38+54+76+20)))
 			s.add(element{kind: "wave", box: rect{rx, ry, rw, 36}, text: "player", color: "accent"})
 			ry += 56
 			if v.hasCurrent {
