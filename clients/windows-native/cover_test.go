@@ -4,8 +4,18 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 	"testing"
 )
+
+func TestArtworkSizeLimit(t *testing.T) {
+	if data, err := readArtwork(strings.NewReader("cover")); err != nil || string(data) != "cover" {
+		t.Fatalf("small artwork: %q, %v", data, err)
+	}
+	if data, err := readArtwork(strings.NewReader(strings.Repeat("x", maxArtworkBytes+1))); err == nil || data != nil {
+		t.Fatal("oversized artwork was accepted")
+	}
+}
 
 func TestCoverScalingAndCorners(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(10, 20, 110, 80))

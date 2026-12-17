@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/lxn/walk"
@@ -141,5 +143,36 @@ func TestRenderScenesOffscreen(t *testing.T) {
 				}
 			}
 		}
+	}
+	// Closing the renderer must cancel an in-flight artwork lookup without
+	// posting a callback that could allocate GDI resources after shutdown.
+	started := make(chan struct{})
+	posted := make(chan func(), 1)
+	r.find = func(string) (artData, bool) { return artData{title: "Pending"}, true }
+	r.lookup = func(ctx context.Context, _, _, _ string) string {
+		close(started)
+		<-ctx.Done()
+		return ""
+	}
+	r.post = func(f func()) { posted <- f }
+	r.art("pending", 50, 5)
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("artwork lookup did not start")
+	}
+	r.close()
+	deadline := time.After(3 * time.Second)
+	for len(r.workers) != 0 {
+		select {
+		case <-deadline:
+			t.Fatal("artwork worker did not stop")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	select {
+	case <-posted:
+		t.Fatal("artwork posted after renderer closed")
+	default:
 	}
 }

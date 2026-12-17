@@ -12,8 +12,8 @@ import (
 	imagedraw "image/draw"
 	_ "image/jpeg"
 	_ "image/png"
-	"io"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -76,6 +76,9 @@ type renderer struct {
 	find      func(string) (artData, bool)
 	lookup    func(context.Context, string, string, string) string
 	workers   chan struct{}
+	ctx       context.Context
+	cancel    context.CancelFunc
+	closed    bool // accessed only on the UI thread
 }
 type artData struct {
 	data                            []byte
@@ -101,13 +104,17 @@ func newRenderer(post func(func()), changed func(), find func(string) (artData, 
 	r.fontPath = filepath.Join(dir, "MaterialIcons-Regular.ttf")
 	data, _ = assets.ReadFile("assets/MaterialIcons-Regular.ttf")
 	if err = os.WriteFile(r.fontPath, data, 0600); err != nil {
+		_ = os.Remove(dir)
 		return nil, err
 	}
 	p, _ := syscall.UTF16PtrFromString(r.fontPath)
 	n, _, e := addFont.Call(uintptr(unsafe.Pointer(p)), 0x10, 0)
 	if n == 0 {
+		_ = os.Remove(r.fontPath)
+		_ = os.Remove(dir)
 		return nil, fmt.Errorf("load Material Icons: %v", e)
 	}
+	r.ctx, r.cancel = context.WithCancel(context.Background())
 	data, _ = assets.ReadFile("assets/caolis.png")
 	if im, _, err := image.Decode(bytes.NewReader(data)); err == nil {
 		r.logo, _ = walk.NewBitmapFromImage(im)
@@ -119,6 +126,16 @@ func newRenderer(post func(func()), changed func(), find func(string) (artData, 
 }
 
 func (r *renderer) close() {
+	if r.closed {
+		return
+	}
+	r.closed = true
+	if r.cancel != nil {
+		r.cancel()
+	}
+	for _, f := range r.fonts {
+		f.Dispose()
+	}
 	for _, b := range r.brushes {
 		b.Dispose()
 	}
@@ -329,11 +346,14 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 
 // All GDI objects are created and disposed on the UI thread.
 func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
+	if r.closed {
+		return nil
+	}
 	key := fmt.Sprintf("%s|%d|%d", id, size, radius)
 	if b := r.images[key]; b != nil {
 		return b
 	}
-	if r.pending[key] {
+	if r.pending[key] || len(r.pending) >= 256 {
 		return nil
 	}
 	if at, ok := r.failed[key]; ok && time.Since(at) < time.Minute {
@@ -344,30 +364,40 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 		return nil
 	}
 	r.pending[key] = true
+	lookup := r.lookup
 	go func() {
-		r.workers <- struct{}{}
+		select {
+		case r.workers <- struct{}{}:
+		case <-r.ctx.Done():
+			return
+		}
 		defer func() { <-r.workers }()
+		ctx, cancel := context.WithTimeout(r.ctx, 12*time.Second)
+		defer cancel()
 		data := a.data
 		if len(data) == 0 && a.path != "" {
-			data, _ = os.ReadFile(a.path)
+			if f, err := os.Open(a.path); err == nil {
+				data, _ = readArtwork(f)
+				_ = f.Close()
+			}
 		}
-		if len(data) == 0 && a.url == "" && a.title != "" && r.lookup != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-			a.url = r.lookup(ctx, a.title, a.artist, a.album)
-			cancel()
+		if len(data) == 0 && a.url == "" && a.title != "" && lookup != nil {
+			a.url = lookup(ctx, a.title, a.artist, a.album)
 		}
 		if len(data) == 0 && a.url != "" {
 			client := netcache.NewClient(12 * time.Second)
-			resp, err := client.Get(a.url)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url, nil)
 			if err == nil {
-				if resp.StatusCode == 200 {
-					data, _ = io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+				if resp, err := client.Do(req); err == nil {
+					if resp.StatusCode == 200 {
+						data, _ = readArtwork(resp.Body)
+					}
+					resp.Body.Close()
 				}
-				resp.Body.Close()
 			}
 		}
 		var img image.Image
-		if len(data) > 0 {
+		if len(data) > 0 && len(data) <= maxArtworkBytes && ctx.Err() == nil {
 			if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= 8192 && cfg.Height <= 8192 {
 				img, _, _ = image.Decode(bytes.NewReader(data))
 			}
@@ -375,15 +405,21 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 		if img != nil {
 			img = coverImage(img, size, radius)
 		}
+		if r.ctx.Err() != nil {
+			return
+		}
 		r.post(func() {
+			if r.closed {
+				return
+			}
 			delete(r.pending, key)
 			if img == nil {
-				r.failed[key] = time.Now()
+				r.markFailed(key)
 				return
 			}
 			b, err := walk.NewBitmapFromImage(img)
 			if err != nil {
-				r.failed[key] = time.Now()
+				r.markFailed(key)
 				return
 			}
 			if len(r.images) >= 128 {
@@ -398,4 +434,14 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 		})
 	}()
 	return nil
+}
+
+func (r *renderer) markFailed(key string) {
+	if len(r.failed) >= 256 {
+		for old := range r.failed {
+			delete(r.failed, old)
+			break
+		}
+	}
+	r.failed[key] = time.Now()
 }

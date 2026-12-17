@@ -1,11 +1,26 @@
 package main
 
 import (
+	"errors"
 	"image"
+	"io"
 	"math"
 
 	"golang.org/x/image/draw"
 )
+
+const maxArtworkBytes = 8 << 20
+
+func readArtwork(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxArtworkBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxArtworkBytes {
+		return nil, errors.New("artwork exceeds size limit")
+	}
+	return data, nil
+}
 
 // coverImage scales directly from the original image to the display size.
 func coverImage(src image.Image, size, radius int) *image.NRGBA {
