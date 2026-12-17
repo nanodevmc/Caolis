@@ -94,6 +94,27 @@ func TestTrackListsRemainUsableAtMinimumSize(t *testing.T) {
 	}
 }
 
+func TestBottomSeekDoesNotOverlapOtherControls(t *testing.T) {
+	for _, width := range []int{800, 900, 1024, 1200, 1920} {
+		s := buildScene(view{page: "search", lang: "ru", hasCurrent: true}, width, 640)
+		var seek rect
+		for _, e := range s.items {
+			if e.action == "seek" {
+				seek = e.box
+			}
+		}
+		for _, e := range s.items {
+			if e.action != "queue" && e.action != "mini" && e.action != "mute" && e.action != "volume" {
+				continue
+			}
+			b := e.box
+			if seek.X < b.X+b.W && b.X < seek.X+seek.W && seek.Y < b.Y+b.H && b.Y < seek.Y+seek.H {
+				t.Errorf("width %d: seek overlaps %s", width, e.action)
+			}
+		}
+	}
+}
+
 func TestTitleAndOutputSelection(t *testing.T) {
 	if n := titleLineCount("A", 440, 42); n != 1 {
 		t.Fatalf("short title %d", n)

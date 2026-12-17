@@ -561,7 +561,9 @@ func addBottomPlayer(s *scene, v view, w, h, bottom int) {
 	for i, a := range []struct{ icon, action string }{{"shuffle", "shuffle"}, {"skip_previous", "previous"}, {playIcon(v.playing), "toggle"}, {"skip_next", "next"}, {"repeat", "repeat"}} {
 		s.button(rect{cx - 110 + i*44, r.Y + 8, 38, 36}, "", a.icon, a.action, i == 2)
 	}
-	addTimedSeek(s, v, rect{cx - 210, r.Y + 51, 420, 20})
+	// Keep the seek target clear of the right-hand controls in narrow windows.
+	seekWidth := min(420, max(100, 2*(cx-(w-276)-10)))
+	addTimedSeek(s, v, rect{cx - seekWidth/2, r.Y + 51, seekWidth, 20})
 	s.flatButton(rect{w - 276, r.Y + 17, 38, 38}, "queue_music", "queue", false)
 	s.flatButton(rect{w - 230, r.Y + 17, 38, 38}, "picture_in_picture_alt", "mini", false)
 	s.flatButton(rect{w - 184, r.Y + 17, 38, 38}, "volume_up", "mute", false)
