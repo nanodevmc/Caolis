@@ -1,0 +1,51 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    permissions:
+      contents: read
+    with:
+      release: true
+    secrets: inherit
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Caolis-Windows
+          path: dist/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: Caolis-Android
+          path: dist/android
+      - name: Publish version and matching changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(go run ./cmd/releaseinfo version)
+          tag="v$version"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA" || { echo 'Tag points to another commit'; exit 1; }
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo 'Release already exists'; exit 1
+          fi
+          go run ./cmd/releaseinfo notes > release-notes.txt
+          gh release create "$tag" dist/windows/Caolis.exe dist/windows/Caolis-Setup.exe dist/android/Caolis-Android.apk \
+            --title "Caolis $version" --notes-file release-notes.txt --target "$GITHUB_SHA"

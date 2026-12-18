@@ -1,8 +1,0 @@
-build/
-*.exe
-*.test
-*.log
-.cache/
-.idea/
-.vscode/
-*.tmp

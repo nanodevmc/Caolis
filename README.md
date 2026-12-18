@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Your music, in its own orbit.</strong><br>
-  A native music player for Windows and Android.
+  A music player for Windows and Android.
 </p>
 
 <p align="center">
@@ -46,7 +46,7 @@ Online playback and lyrics depend on the source and region.
 ## Under the hood
 
 The shared Go core handles search, recommendations, audio features, lyrics
-lookup and encrypted profile transfer. Windows uses a native Win32 interface
+lookup and encrypted profile transfer. Windows uses a Win32 interface
 and miniaudio. Android uses Kotlin, Compose and an AAR generated from the Go core.
 
 ## Build and test
@@ -55,10 +55,10 @@ Install Go 1.27.3 or newer, a CGO C compiler and Task 3 for Windows builds.
 Android builds also need JDK 17, the Android SDK and NDK 27.2.12479018.
 
 ```powershell
+task shared:test
 task test
-task native:test
-task native:build
-task native:installer
+task build
+task installer
 task android:test
 task android:build
 ```
@@ -67,6 +67,15 @@ Android tasks build the shared library first. On Windows, run Gradle from a
 path without Cyrillic characters if the test runner cannot load its classes.
 The Android build task produces a debug APK. Production signing needs a
 private release key.
+
+## Releases
+
+Update `version.txt` and add a dated entry with `Ru:` and `En:` notes to
+`changelog.txt`. Both clients, the installer and the release workflow use these
+files. Builds run on pushes and pull requests. Run **Publish release** manually
+to publish the matching notes and Windows and Android builds. Android release
+signing requires the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` repository secrets.
 
 ## Privacy
 

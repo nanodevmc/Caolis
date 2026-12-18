@@ -10,6 +10,7 @@ import (
 	"math"
 	"time"
 
+	caolis "github.com/nanodevmc/caolis"
 	"github.com/nanodevmc/caolis/internal/audiofeatures"
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/lyrics"
@@ -17,7 +18,32 @@ import (
 	"github.com/nanodevmc/caolis/internal/online"
 	"github.com/nanodevmc/caolis/internal/profile"
 	"github.com/nanodevmc/caolis/internal/recommend"
+	"github.com/nanodevmc/caolis/internal/releaseinfo"
 )
+
+func CurrentVersion() string { return caolis.Version() }
+
+func ProjectURL() string { return caolis.ProjectURL }
+
+func BrowserUserAgent() string { return caolis.BrowserUserAgent() }
+
+func CurrentChangelog(language string) string {
+	return releaseinfo.Notes(caolis.Changelog, caolis.Version(), language)
+}
+
+// CheckUpdatesJSON returns an empty string when no newer stable release exists.
+func CheckUpdatesJSON() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	release, err := releaseinfo.Check(ctx)
+	if err != nil {
+		return errorJSON(err)
+	}
+	if release == nil {
+		return ""
+	}
+	return jsonString(release)
+}
 
 // ConfigureCache enables the shared public-response cache in an app-owned directory.
 func ConfigureCache(directory string) bool { return netcache.Configure(directory) == nil }

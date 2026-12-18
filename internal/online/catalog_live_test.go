@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	caolis "github.com/nanodevmc/caolis"
 )
 
 func TestLiveCatalogSources(t *testing.T) {
@@ -50,7 +52,7 @@ func TestLiveZaycevPlayback(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Range", "bytes=0-31")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1)")
+	req.Header.Set("User-Agent", caolis.BrowserUserAgent())
 	req.Header.Set("Referer", "https://zaycev.net/")
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSHandshakeTimeout = 5 * time.Second

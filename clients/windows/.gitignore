@@ -1,0 +1,9 @@
+build/
+*.exe
+*.test
+*.log
+.cache/
+.idea/
+.vscode/
+*.tmp
+/resource_windows_amd64.syso

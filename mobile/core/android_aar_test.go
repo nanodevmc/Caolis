@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// Set CAOLIS_ANDROID_AAR to validate the native libraries in a built AAR.
+// Set CAOLIS_ANDROID_AAR to validate the shared libraries in a built AAR.
 func TestAndroidAARPageAlignment(t *testing.T) {
 	path := os.Getenv("CAOLIS_ANDROID_AAR")
 	if path == "" {

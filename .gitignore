@@ -22,6 +22,8 @@ coverage.out
 .env.*
 !.env.example
 *.local
+*.jks
+*.keystore
 *.log
 
 # IDE and operating system noise
@@ -37,12 +39,12 @@ Desktop.ini
 *.swp
 *.bak
 *.orig
-/android-native/local.properties
-/android-native/.gradle/
-/android-native/.kotlin/
-/android-native/build/
-/android-native/**/build/
-/android-native/artifacts/*.apk
-/android-native/app/libs/caolis-core.aar
-/android-native/app/libs/caolis-core-sources.jar
+/android/local.properties
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/**/build/
+/android/artifacts/*.apk
+/android/app/libs/caolis-core.aar
+/android/app/libs/caolis-core-sources.jar
 /.task/

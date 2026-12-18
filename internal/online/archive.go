@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	caolis "github.com/nanodevmc/caolis"
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/netcache"
 )
@@ -258,7 +259,7 @@ func (p *Provider) getJSON(ctx context.Context, endpoint string, target any) err
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "Caolis/0.1 (+https://github.com/nanodevmc/Caolis; open audio search)")
+	req.Header.Set("User-Agent", caolis.UserAgent())
 	resp, err := p.client.Do(req)
 	if err != nil {
 		return err

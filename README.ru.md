@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Твоя музыка в собственной орбите.</strong><br>
-  Нативный музыкальный плеер для Windows и Android.
+  Музыкальный плеер для Windows и Android.
 </p>
 
 <p align="center">
@@ -55,10 +55,10 @@ Android использует Kotlin, Compose и AAR, собранный из Go-
 Для Android дополнительно нужны JDK 17, Android SDK и NDK 27.2.12479018.
 
 ```powershell
+task shared:test
 task test
-task native:test
-task native:build
-task native:installer
+task build
+task installer
 task android:test
 task android:build
 ```
@@ -67,6 +67,15 @@ task android:build
 раннер не загружает классы из пути с кириллицей, запусти Gradle из пути
 латиницей. Задача сборки Android создаёт отладочный APK. Для постоянных
 выпусков нужен закрытый ключ подписи.
+
+## Выпуски
+
+Обнови `version.txt` и добавь в `changelog.txt` запись с датой и разделами
+`Ru:` и `En:`. Эти файлы используют оба клиента, установщик и процесс выпуска.
+Сборки запускаются при push и создании pull request. Для публикации запусти
+**Publish release** вручную. Подпись Android требует секретов репозитория
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и
+`ANDROID_KEY_PASSWORD`.
 
 ## Приватность
 

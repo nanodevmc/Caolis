@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	caolis "github.com/nanodevmc/caolis"
 	"github.com/nanodevmc/caolis/internal/domain"
 )
 
@@ -65,7 +66,7 @@ func (c *Catalog) ResolveZaycevStream(ctx context.Context, id string) (string, e
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1)")
+	req.Header.Set("User-Agent", caolis.BrowserUserAgent())
 	req.Header.Set("Referer", strings.TrimRight(c.zaycev, "/")+"/")
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -95,7 +96,7 @@ func (c *Catalog) ResolveZaycevStream(ctx context.Context, id string) (string, e
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1)")
+	req.Header.Set("User-Agent", caolis.BrowserUserAgent())
 	req.Header.Set("Referer", strings.TrimRight(c.zaycev, "/")+"/")
 	resp, err = c.client.Do(req)
 	if err != nil {
@@ -150,7 +151,7 @@ func (c *Catalog) zaycevPage(ctx context.Context, address string) ([]byte, zayce
 	if err != nil {
 		return nil, state, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1; https://github.com/nanodevmc/Caolis)")
+	req.Header.Set("User-Agent", caolis.BrowserUserAgent())
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, state, err

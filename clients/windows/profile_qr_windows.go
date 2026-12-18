@@ -1,0 +1,123 @@
+//go:build windows
+
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"log"
+	"os"
+	"runtime"
+	"syscall"
+	"unicode/utf16"
+	"unsafe"
+
+	"github.com/lxn/walk"
+	"github.com/lxn/win"
+)
+
+// Walk's save dialog always sets OFN_FILEMUSTEXIST. Use the Windows save
+// dialog directly so a new PNG can be created as well as replaced.
+func chooseQRSavePath(owner win.HWND, title string) (string, error) {
+	filter := utf16.Encode([]rune("PNG (*.png)\x00*.png\x00\x00"))
+	name := make([]uint16, 32768)
+	copy(name, syscall.StringToUTF16("Caolis-profile.png"))
+	caption, err := syscall.UTF16PtrFromString(title)
+	if err != nil {
+		return "", err
+	}
+	ext, _ := syscall.UTF16PtrFromString("png")
+	dlg := win.OPENFILENAME{
+		HwndOwner: owner, LpstrFilter: &filter[0], NFilterIndex: 1,
+		LpstrFile: &name[0], NMaxFile: uint32(len(name)), LpstrTitle: caption, LpstrDefExt: ext,
+		Flags: win.OFN_EXPLORER | win.OFN_OVERWRITEPROMPT | win.OFN_PATHMUSTEXIST | win.OFN_NOCHANGEDIR,
+	}
+	dlg.LStructSize = uint32(unsafe.Sizeof(dlg))
+	ok := win.GetSaveFileName(&dlg)
+	runtime.KeepAlive(filter)
+	runtime.KeepAlive(name)
+	if !ok {
+		if code := win.CommDlgExtendedError(); code != 0 {
+			return "", fmt.Errorf("save dialog: %d", code)
+		}
+		return "", nil
+	}
+	return syscall.UTF16ToString(name), nil
+}
+
+func (d *desktop) saveProfileQR() {
+	lang := d.m.settings.SnapshotPreferences().Language
+	path, err := chooseQRSavePath(d.main.window.Handle(), tr("saveQRImage", lang))
+	if err != nil {
+		d.m.fail(err)
+		return
+	}
+	if path == "" {
+		return
+	}
+	payload := d.qrPayload
+	go func() {
+		var data bytes.Buffer
+		err := writeProfileQR(&data, payload)
+		if err == nil {
+			err = os.WriteFile(path, data.Bytes(), 0600)
+		}
+		select {
+		case <-d.stop:
+			return
+		default:
+		}
+		d.main.window.Synchronize(func() {
+			if d.exiting {
+				return
+			}
+			if err != nil {
+				d.m.fail(err)
+			} else {
+				d.m.notice = tr("qrSaved", lang)
+			}
+			d.refresh()
+		})
+	}()
+}
+
+func (d *desktop) importProfileImage() {
+	lang := d.m.settings.SnapshotPreferences().Language
+	dlg := walk.FileDialog{Title: tr("importQRImage", lang), Filter: "PNG / JPEG|*.png;*.jpg;*.jpeg|", FilterIndex: 1}
+	ok, err := dlg.ShowOpen(d.main.window)
+	if err != nil {
+		d.m.fail(err)
+		return
+	}
+	if !ok {
+		return
+	}
+	go func(path string) {
+		var payload string
+		f, err := os.Open(path)
+		if err == nil {
+			payload, err = readProfileQR(f)
+			_ = f.Close()
+		}
+		select {
+		case <-d.stop:
+			return
+		default:
+		}
+		d.main.window.Synchronize(func() {
+			if d.exiting || d.m.page != "profile" {
+				return
+			}
+			if err != nil {
+				log.Printf("read profile QR: %v", err)
+				d.m.notice = tr("qrImageInvalid", lang)
+				d.refresh()
+				return
+			}
+			v, ok := prompt(d.main.window, lang, tr("importQRImage", lang), []string{tr("code", lang)}, []string{""})
+			if ok {
+				d.applyProfileImport(payload, v[0], lang)
+			}
+		})
+	}(dlg.FilePath)
+}

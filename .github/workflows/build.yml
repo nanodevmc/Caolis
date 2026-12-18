@@ -1,0 +1,120 @@
+name: Builds
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: |
+            go.sum
+            clients/windows/go.sum
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+          add-to-path: true
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          $nsis = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS\makensis.exe'
+          if (-not (Get-Command makensis.exe -ErrorAction SilentlyContinue) -and -not (Test-Path -LiteralPath $nsis)) {
+            choco install nsis --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Validate release data
+        run: go run ./cmd/releaseinfo check
+      - name: Test shared code
+        run: go test -count=1 ./...
+      - name: Test and build Windows
+        shell: pwsh
+        working-directory: clients/windows
+        run: |
+          ./scripts/prepare-resources.ps1
+          go test -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          go build -trimpath -ldflags '-H=windowsgui' -o build/Caolis.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/build-installer.ps1
+          ./scripts/test-installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Caolis-Windows
+          path: |
+            clients/windows/build/Caolis.exe
+            clients/windows/build/Caolis-Setup.exe
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK and NDK
+        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0' 'ndk;27.2.12479018'
+      - name: Build shared library
+        run: |
+          mkdir -p android/app/libs
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          go tool gomobile bind -target android -androidapi 26 -javapkg com.caolis -ldflags '-s -w -extldflags=-Wl,-z,max-page-size=16384' -o android/app/libs/caolis-core.aar ./mobile/core
+          CAOLIS_ANDROID_AAR="$PWD/android/app/libs/caolis-core.aar" go test ./mobile/core -run '^TestAndroidAARPageAlignment$' -count=1
+      - name: Test Android
+        working-directory: android
+        run: bash ./gradlew testDebugUnitTest --no-daemon
+      - name: Build debug APK
+        if: ${{ !inputs.release }}
+        working-directory: android
+        run: |
+          bash ./gradlew assembleDebug --no-daemon
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/*.apk ../dist/Caolis-Android.apk
+      - name: Build signed release APK
+        if: ${{ inputs.release }}
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CAOLIS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CAOLIS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CAOLIS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          : "${KEYSTORE_BASE64:?Missing Android keystore secret}"
+          : "${CAOLIS_KEYSTORE_PASSWORD:?Missing Android keystore password}"
+          : "${CAOLIS_KEY_ALIAS:?Missing Android key alias}"
+          : "${CAOLIS_KEY_PASSWORD:?Missing Android key password}"
+          export CAOLIS_KEYSTORE_PATH="$RUNNER_TEMP/caolis-release.jks"
+          trap 'rm -f -- "$CAOLIS_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$CAOLIS_KEYSTORE_PATH"
+          bash ./gradlew assembleRelease --no-daemon
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/*.apk ../dist/Caolis-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Caolis-Android
+          path: dist/Caolis-Android.apk
+          if-no-files-found: error

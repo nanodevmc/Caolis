@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	caolis "github.com/nanodevmc/caolis"
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/netcache"
 	"github.com/nanodevmc/caolis/internal/online"
@@ -258,7 +259,7 @@ func (p *Provider) lookupPlain(ctx context.Context, query Query) (*Record, error
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "Caolis/0.1 (https://github.com/nanodevmc/Caolis)")
+	req.Header.Set("User-Agent", caolis.UserAgent())
 	resp, err := p.client.Do(req)
 	if err != nil {
 		return nil, err
@@ -352,8 +353,8 @@ func (p *Provider) getJSON(ctx context.Context, path string, target any) error {
 		return err
 	}
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "Caolis/0.1 (+https://github.com/nanodevmc/Caolis; lyrics lookup)")
-	request.Header.Set("Lrclib-Client", "Caolis/0.1 (https://github.com/nanodevmc/Caolis)")
+	request.Header.Set("User-Agent", caolis.UserAgent())
+	request.Header.Set("Lrclib-Client", caolis.UserAgent())
 	response, err := p.client.Do(request)
 	if err != nil {
 		return err

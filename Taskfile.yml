@@ -1,30 +1,30 @@
 version: '3'
 
 tasks:
-  test:
+  shared:test:
     summary: Run the shared Go tests
     cmds:
       - go test ./...
 
-  native:test:
-    summary: Test and vet the native Windows client
+  test:
+    summary: Test and vet the Windows client
     platforms: [windows]
-    dir: clients/windows-native
+    dir: clients/windows
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1
 
-  native:build:
-    summary: Build the native Windows client
+  build:
+    summary: Build the Windows client
     platforms: [windows]
-    dir: clients/windows-native
+    dir: clients/windows
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1
 
-  native:installer:
-    summary: Build the installer for the native Windows client
+  installer:
+    summary: Build the installer for the Windows client
     platforms: [windows]
-    deps: [native:build]
-    dir: clients/windows-native
+    deps: [build]
+    dir: clients/windows
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1
 
@@ -32,13 +32,13 @@ tasks:
     summary: Build the shared Android library
     platforms: [windows]
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File android-native/build-core.ps1
+      - powershell -NoProfile -ExecutionPolicy Bypass -File android/build-core.ps1
 
   android:test:
     summary: Test the Android client
     platforms: [windows]
     deps: [android:core]
-    dir: android-native
+    dir: android
     cmds:
       - .\gradlew.bat testDebugUnitTest --no-daemon
 
@@ -46,6 +46,6 @@ tasks:
     summary: Build the Android debug APK
     platforms: [windows]
     deps: [android:core]
-    dir: android-native
+    dir: android
     cmds:
       - .\gradlew.bat assembleDebug --no-daemon

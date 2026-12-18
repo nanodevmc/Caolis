@@ -1,0 +1,17 @@
+0.1.0 (18.12.2026)
+
+Ru:
+
+- Добавлены перенос профиля через изображение QR и сохранение QR в PNG на Windows.
+- Исправлена задержка изменения громкости при заполненном аудиобуфере.
+- Удалено автоматическое выравнивание громкости.
+- Улучшено выравнивание строки поиска и завершение клиента из трея.
+- Добавлены уведомления об обновлениях и просмотр изменений версии.
+
+En:
+
+- Added QR image import and PNG export for Windows profile transfers.
+- Fixed delayed volume changes when the audio buffer is full.
+- Removed automatic volume normalization.
+- Centered the search field and improved quitting from the tray.
+- Added update notifications and version changelogs.

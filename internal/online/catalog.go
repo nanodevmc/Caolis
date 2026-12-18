@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	caolis "github.com/nanodevmc/caolis"
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/netcache"
 )
@@ -155,7 +156,7 @@ func (c *Catalog) get(ctx context.Context, endpoint string, target any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "Caolis/0.1 (https://github.com/nanodevmc/Caolis)")
+	req.Header.Set("User-Agent", caolis.UserAgent())
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return err
