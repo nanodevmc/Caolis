@@ -39,6 +39,24 @@ func TestLookupSkipsIncompleteQuery(t *testing.T) {
 	}
 }
 
+func TestLookupRemovesTitleAnnotations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/get" || r.URL.Query().Get("track_name") != "Blue Moon" {
+			t.Errorf("unexpected lyrics query: %s", r.URL)
+		}
+		_ = json.NewEncoder(w).Encode(Record{TrackName: "Blue Moon", ArtistName: "Singer", PlainLyrics: "Words"})
+	}))
+	defer server.Close()
+	p := &Provider{baseURL: server.URL, client: server.Client()}
+	got, err := p.Lookup(context.Background(), Query{Title: "Blue Moon (prod. by VHS) [Official Audio]", Artist: "Singer"})
+	if err != nil || got == nil || got.PlainLyrics != "Words" {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	if matchScore(Query{Title: "Blue Moon", Artist: "Singer"}, Record{TrackName: "Blue Moon (Live)", ArtistName: "Singer"}) == 0 {
+		t.Fatal("annotated result should match the clean title")
+	}
+}
+
 func TestLookupSearchesByTitleWhenArtistMetadataIsIncomplete(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/search" || r.URL.Query().Get("q") != "Blue Moon" {

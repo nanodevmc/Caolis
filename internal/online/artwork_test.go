@@ -24,6 +24,21 @@ func TestMatchingArtworkRequiresTitleAndArtist(t *testing.T) {
 	}
 }
 
+func TestLookupArtworkRemovesTitleAnnotations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("term") != "Singer Blue Moon" {
+			t.Errorf("unexpected artwork query: %s", r.URL)
+		}
+		fmt.Fprint(w, `{"results":[{"trackId":1,"trackName":"Blue Moon (Live)","artistName":"Singer","artworkUrl100":"https://example.com/cover.jpg","trackViewUrl":"https://example.com/song"}]}`)
+	}))
+	defer server.Close()
+	catalog := NewCatalog()
+	catalog.client, catalog.itunes = server.Client(), server.URL
+	if got := catalog.LookupArtwork(context.Background(), "Blue Moon (prod. by VHS) [Official Audio]", "Singer", ""); got != "https://example.com/cover.jpg" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestLookupArtworkFallsBackToZaycev(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

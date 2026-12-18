@@ -140,6 +140,7 @@ import androidx.media3.session.SessionToken
 import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
 import com.caolis.android.data.AudioFeatureAnalyzer
+import com.caolis.android.data.ArtworkRepository
 import com.caolis.android.data.AppLogger
 import com.caolis.android.data.LocalAudioRepository
 import com.caolis.android.data.LyricsRepository
@@ -1336,16 +1337,21 @@ private fun ArtistScreen(
 
 @Composable
 private fun TrackArtwork(track: Track, modifier: Modifier = Modifier) {
+    val remoteArtwork by produceState<String?>(null, track.artworkUri, track.title, track.artist, track.album) {
+        value = null
+        value = if (track.artworkUri == null) ArtworkRepository.find(track.title, track.artist, track.album) else null
+    }
+    val artwork: Any? = track.artworkUri ?: remoteArtwork
     val shape = RoundedCornerShape(13.dp)
     Box(modifier.clip(shape).background(Color(0xFF293021)), contentAlignment = Alignment.Center) {
         Icon(CaolisIcons.Album, null, tint = Lime, modifier = Modifier.size(25.dp))
-        if (track.artworkUri != null) {
-        AsyncImage(
-            model = track.artworkUri,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-        )
+        if (artwork != null) {
+            AsyncImage(
+                model = artwork,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
         }
     }
 }

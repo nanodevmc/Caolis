@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/netcache"
 	"github.com/nanodevmc/caolis/internal/online"
 )
@@ -50,6 +51,7 @@ func NewProvider() *Provider {
 
 func (p *Provider) Lookup(ctx context.Context, query Query) (*Record, error) {
 	query = cleanQuery(query)
+	query.Title = domain.TrackSearchTitle(query.Title)
 	if strings.TrimSpace(query.Title) == "" {
 		return nil, nil
 	}
@@ -284,17 +286,10 @@ func hasLyrics(r Record) bool {
 	return strings.TrimSpace(r.PlainLyrics) != "" || strings.TrimSpace(r.SyncedLyrics) != ""
 }
 
-var versionSuffix = regexp.MustCompile(`(?i)\s*[\[(](?:official (?:audio|video)|lyrics?|remaster(?:ed)?(?: \d{4})?|live|radio edit|explicit|clean)[\])]$`)
 var artistSeparator = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|x|×|&|and)\s+|[;,]`)
 
 func baseTitle(s string) string {
-	for {
-		next := versionSuffix.ReplaceAllString(strings.TrimSpace(s), "")
-		if next == strings.TrimSpace(s) {
-			return normalize(next)
-		}
-		s = next
-	}
+	return normalize(domain.TrackSearchTitle(s))
 }
 
 func matchScore(q Query, r Record) int {

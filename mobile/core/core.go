@@ -82,6 +82,13 @@ func LyricsJSON(title, artist, album string, duration int) string {
 	return jsonString(record)
 }
 
+// LookupArtwork resolves missing cover art using the shared metadata search.
+func LookupArtwork(title, artist, album string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return online.NewCatalog().LookupArtwork(ctx, title, artist, album)
+}
+
 type rankingInput struct {
 	Tracks         []domain.Track `json:"tracks"`
 	DislikedTracks []domain.Track `json:"dislikedTracks"`

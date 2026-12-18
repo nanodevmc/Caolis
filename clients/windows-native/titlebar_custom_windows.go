@@ -17,6 +17,8 @@ const captionButtonWidth = 44
 
 var removeWindowSubclass = commonControls.NewProc("RemoveWindowSubclass")
 var copyNativeMemory = syscall.NewLazyDLL("kernel32.dll").NewProc("RtlMoveMemory")
+var adjustWindowRectForDPI = syscall.NewLazyDLL("user32.dll").NewProc("AdjustWindowRectExForDpi")
+var adjustWindowRect = syscall.NewLazyDLL("user32.dll").NewProc("AdjustWindowRectEx")
 var workAreaProc uintptr
 
 // Borderless captions need explicit work-area bounds when maximized. Leave
@@ -35,7 +37,7 @@ func init() {
 				// native API instead of converting an integer to a Go pointer.
 				var bounds win.MINMAXINFO
 				copyNativeMemory.Call(uintptr(unsafe.Pointer(&bounds)), lp, unsafe.Sizeof(bounds))
-				setMaximizedWorkArea(&bounds, info)
+				setMaximizedWorkArea(&bounds, info, windowFrameInsets(win.HWND(hwnd)))
 				copyNativeMemory.Call(lp, uintptr(unsafe.Pointer(&bounds)), unsafe.Sizeof(bounds))
 			}
 		}
@@ -43,13 +45,36 @@ func init() {
 	})
 }
 
-func setMaximizedWorkArea(bounds *win.MINMAXINFO, monitor win.MONITORINFO) {
+// Measure the non-client frame at the window's DPI. Maximized outer bounds
+// extend by this amount so the visible client reaches the work-area edges.
+func windowFrameInsets(hwnd win.HWND) win.RECT {
+	style := uint32(win.GetWindowLong(hwnd, win.GWL_STYLE)) &^ (win.WS_MAXIMIZE | win.WS_MINIMIZE)
+	exStyle := uint32(win.GetWindowLong(hwnd, win.GWL_EXSTYLE))
+	dpi := win.GetDpiForWindow(hwnd)
+	if dpi == 0 {
+		dpi = 96
+	}
+	var frame win.RECT
+	if adjustWindowRectForDPI.Find() == nil {
+		ok, _, _ := adjustWindowRectForDPI.Call(uintptr(unsafe.Pointer(&frame)), uintptr(style), 0, uintptr(exStyle), uintptr(dpi))
+		if ok != 0 {
+			return frame
+		}
+	}
+	frame = win.RECT{}
+	if adjustWindowRect.Find() == nil {
+		adjustWindowRect.Call(uintptr(unsafe.Pointer(&frame)), uintptr(style), 0, uintptr(exStyle))
+	}
+	return frame
+}
+
+func setMaximizedWorkArea(bounds *win.MINMAXINFO, monitor win.MONITORINFO, frame win.RECT) {
 	work, screen := monitor.RcWork, monitor.RcMonitor
 	if work.Right <= work.Left || work.Bottom <= work.Top {
 		return
 	}
-	bounds.PtMaxPosition = win.POINT{X: work.Left - screen.Left, Y: work.Top - screen.Top}
-	bounds.PtMaxSize = win.POINT{X: work.Right - work.Left, Y: work.Bottom - work.Top}
+	bounds.PtMaxPosition = win.POINT{X: work.Left - screen.Left + frame.Left, Y: work.Top - screen.Top + frame.Top}
+	bounds.PtMaxSize = win.POINT{X: work.Right - work.Left + frame.Right - frame.Left, Y: work.Bottom - work.Top + frame.Bottom - frame.Top}
 }
 
 // captionButton returns the index of the system button under a logical

@@ -9,7 +9,7 @@ import (
 
 // LookupArtwork searches metadata only. It never uses a preview as audio.
 func (c *Catalog) LookupArtwork(ctx context.Context, title, artist, album string) string {
-	title, artist = strings.TrimSpace(title), strings.TrimSpace(artist)
+	title, artist = domain.TrackSearchTitle(title), strings.TrimSpace(artist)
 	if catalogKey(title) == "" || catalogKey(artist) == "" || len([]rune(title+artist)) > 240 {
 		return ""
 	}
@@ -32,13 +32,13 @@ func (c *Catalog) LookupArtwork(ctx context.Context, title, artist, album string
 
 func matchingArtwork(tracks []domain.Track, title, artist, album string) string {
 	best, score := "", -1
+	titleKey, artistKey, albumKey := catalogKey(domain.TrackSearchTitle(title)), catalogKey(artist), catalogKey(album)
 	for _, track := range tracks {
-		if track.ArtworkURL == "" || catalogKey(track.Title) != catalogKey(title) ||
-			catalogKey(track.Artist) != catalogKey(artist) {
+		if track.ArtworkURL == "" || catalogKey(domain.TrackSearchTitle(track.Title)) != titleKey || catalogKey(track.Artist) != artistKey {
 			continue
 		}
 		current := 0
-		if album != "" && catalogKey(track.Album) == catalogKey(album) {
+		if albumKey != "" && catalogKey(track.Album) == albumKey {
 			current++
 		}
 		if current > score {
