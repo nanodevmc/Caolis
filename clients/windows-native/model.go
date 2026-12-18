@@ -24,6 +24,10 @@ import (
 	"github.com/nanodevmc/caolis/internal/profile"
 )
 
+type lyricLookup interface {
+	Lookup(context.Context, lyrics.Query) (*lyrics.Record, error)
+}
+
 // model is mutated only on the UI thread. Workers return through post.
 type model struct {
 	root                                                string
@@ -33,7 +37,7 @@ type model struct {
 	closing                                             bool
 	local                                               *library.Catalog
 	remote                                              *online.Catalog
-	lyricProvider                                       *lyrics.Provider
+	lyricProvider                                       lyricLookup
 	queue                                               *player.Queue
 	sessions                                            *player.SessionStore
 	sessionWriter                                       *sessionWriter
@@ -63,6 +67,7 @@ type model struct {
 	lyricLines                                          []lyricLine
 	lyricTrack                                          domain.Track
 	lyricLoading, searching, loading, scanning, wave    bool
+	lyricFollow                                         bool
 	artistLoading, artistInfoLoading                    bool
 	position, duration                                  float64
 	levels                                              [64]float64
@@ -190,6 +195,10 @@ func (m *model) goPage(page string) {
 		m.previousPage = m.page
 		m.page = page
 		m.scroll = m.pageScroll[page]
+	}
+	if page == "lyrics" && m.hasActive {
+		// A track may have changed while the lyrics page was in history.
+		m.followLyricsFor(m.activeTrack, false)
 	}
 	m.notice = ""
 	m.refreshTracks()
@@ -605,6 +614,7 @@ func (m *model) play(t domain.Track, list []domain.Track) {
 }
 
 func (m *model) start(t domain.Track, pos float64, play bool) {
+	trackChanged := !m.hasActive || m.activeTrack.ID != t.ID
 	if m.stats != nil {
 		t.Disliked = m.stats.Stats(t.ID).Disliked
 	}
@@ -622,6 +632,7 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 	// the asynchronous load completes.
 	m.queue.SetPosition(t.ID, pos)
 	m.duration = float64(t.DurationSeconds)
+	m.followLyricsFor(t, trackChanged)
 	m.levels = [64]float64{}
 	m.loading = true
 	m.notice = ""
@@ -941,6 +952,26 @@ func (m *model) openLyrics() {
 }
 
 func (m *model) openLyricsFor(t domain.Track) {
+	current, ok := m.current()
+	m.lyricFollow = ok && t.ID != "" && current.ID == t.ID
+	m.requestLyrics(t)
+	m.goPage("lyrics")
+	m.scroll = 0
+}
+
+func (m *model) followLyricsFor(t domain.Track, trackChanged bool) {
+	if m.page == "lyrics" && trackChanged {
+		m.lyricFollow = true
+	}
+	if m.page == "lyrics" && m.lyricFollow && t.ID != "" && m.lyricTrack.ID != t.ID {
+		m.requestLyrics(t)
+		m.scroll = 0
+	}
+}
+
+// Replacing a request invalidates its result even if the provider ignores
+// cancellation. Track changes must never publish the previous song's text.
+func (m *model) requestLyrics(t domain.Track) {
 	if m.lyricCancel != nil {
 		m.lyricCancel()
 	}
@@ -951,8 +982,6 @@ func (m *model) openLyricsFor(t domain.Track) {
 	m.lyricLoading = true
 	m.lyricID++
 	id := m.lyricID
-	m.goPage("lyrics")
-	m.scroll = 0
 	ctx, cancel := context.WithCancel(context.Background())
 	m.lyricCancel = cancel
 	duration := t.DurationSeconds

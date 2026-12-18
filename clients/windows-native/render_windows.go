@@ -21,6 +21,7 @@ import (
 	"unsafe"
 
 	"github.com/lxn/walk"
+	"github.com/lxn/win"
 	"github.com/nanodevmc/caolis/internal/library"
 	"github.com/nanodevmc/caolis/internal/netcache"
 	qrcode "github.com/skip2/go-qrcode"
@@ -235,7 +236,28 @@ func (r *renderer) roundButton(c *walk.Canvas, b rect, fill walk.Color, radius i
 }
 
 func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover string, p palette, levels [64]float64, playing bool, phase float64, qr string, position, duration float64) {
+	var clip rect
+	var savedDC int32
+	defer func() {
+		if savedDC != 0 {
+			win.RestoreDC(c.HDC(), savedDC)
+		}
+	}()
 	for _, e := range s.items {
+		if e.clip != clip {
+			if savedDC != 0 {
+				win.RestoreDC(c.HDC(), savedDC)
+				savedDC = 0
+			}
+			clip = e.clip
+			if clip != (rect{}) {
+				savedDC = win.SaveDC(c.HDC())
+				if savedDC != 0 {
+					b := walk.RectangleFrom96DPI(wr(clip), c.DPI())
+					win.IntersectClipRect(c.HDC(), int32(b.X), int32(b.Y), int32(b.X+b.Width), int32(b.Y+b.Height))
+				}
+			}
+		}
 		if update.Width > 0 && update.Height > 0 && (e.box.X >= update.X+update.Width || e.box.Y >= update.Y+update.Height || e.box.X+e.box.W <= update.X || e.box.Y+e.box.H <= update.Y) {
 			continue
 		}

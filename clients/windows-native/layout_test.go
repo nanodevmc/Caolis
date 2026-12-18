@@ -21,6 +21,9 @@ func TestInteractiveTargetsAtCommonSizes(t *testing.T) {
 					continue
 				}
 				b := e.box
+				if e.clip != (rect{}) {
+					b = b.intersect(e.clip)
+				}
 				if b.X < 0 || b.Y < 0 || b.X+b.W > size[0] || b.Y+b.H > size[1] {
 					t.Errorf("%s %v: %s outside: %+v", page, size, e.action, b)
 					continue
@@ -191,6 +194,9 @@ func TestSceneElementsStayInsideWindow(t *testing.T) {
 				v := view{page: page, lang: lang, current: track, tracks: []domain.Track{track}, hasCurrent: true, overlayPage: "search", lyricLines: []lyricLine{{text: "Lyrics"}}, artistURL: "https://example.com"}
 				for _, e := range buildScene(v, size[0], size[1]).items {
 					b := e.box
+					if e.clip != (rect{}) {
+						b = b.intersect(e.clip)
+					}
 					if b.X < 0 || b.Y < 0 || b.X+b.W > size[0] || b.Y+b.H > size[1] {
 						t.Errorf("%s %s %v: %s %q outside: %+v", page, lang, size, e.kind, e.action, b)
 					}
@@ -213,6 +219,9 @@ func TestScenesAtMinimumAndIntermediateWindowSizes(t *testing.T) {
 						v := view{page: page, lang: lang, current: tracks[0], tracks: tracks, hasCurrent: true, scroll: scroll, overlayPage: "search", overlayScroll: scroll, lyricLines: []lyricLine{{at: 0, text: "A line"}}, outputs: []outputDevice{{ID: "speaker", Name: "Speaker"}}}
 						for _, e := range buildScene(v, width, height).items {
 							b := e.box
+							if e.clip != (rect{}) {
+								b = b.intersect(e.clip)
+							}
 							if b.W < 0 || b.H < 0 || b.X < 0 || b.Y < 0 || b.X+b.W > width || b.Y+b.H > height {
 								t.Fatalf("%s %s %dx%d scroll=%d: %s %q outside window: %+v", page, lang, width, height, scroll, e.kind, e.action, b)
 							}

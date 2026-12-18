@@ -15,10 +15,14 @@ func (r rect) has(x, y int) bool {
 	return r.W > 0 && r.H > 0 && x >= r.X && y >= r.Y && x < r.X+r.W && y < r.Y+r.H
 }
 func (r rect) inset(n int) rect { return rect{r.X + n, r.Y + n, max(0, r.W-2*n), max(0, r.H-2*n)} }
+func (r rect) intersect(b rect) rect {
+	x, y := max(r.X, b.X), max(r.Y, b.Y)
+	return rect{x, y, max(0, min(r.X+r.W, b.X+b.W)-x), max(0, min(r.Y+r.H, b.Y+b.H)-y)}
+}
 
 type element struct {
 	kind, text, color, background, action string
-	box                                   rect
+	box, clip                             rect
 	size, radius                          int
 	bold, center, hasIcon, wrap           bool
 }
@@ -26,6 +30,7 @@ type scene struct {
 	items                    []element
 	width, height, maxScroll int
 	search, scrollArea       rect
+	pixelScroll              bool
 	lyricRows                []int
 	volume                   float64
 }
@@ -82,7 +87,7 @@ func (s *scene) flatButton(r rect, icon, action string, active bool) {
 func (s scene) hit(x, y int) (string, rect) {
 	for i := len(s.items) - 1; i >= 0; i-- {
 		e := s.items[i]
-		if e.action != "" && e.box.has(x, y) {
+		if e.action != "" && e.box.has(x, y) && (e.clip == (rect{}) || e.clip.has(x, y)) {
 			return e.action, e.box
 		}
 	}
@@ -256,6 +261,7 @@ func buildScene(v view, w, h int) scene {
 		}
 		s.search = rect{}
 		s.maxScroll = 0
+		s.pixelScroll = false
 		s.add(element{kind: "scrim", box: rect{0, 0, w, h}})
 		dw, dh := min(560, w-48), min(628, h-48)
 		r := rect{(w - dw) / 2, (h - dh) / 2, dw, dh}
@@ -454,6 +460,9 @@ func buildScene(v view, w, h int) scene {
 	if content.W < 100 || content.H < 20 {
 		return s
 	}
+	// The toolbar, navigation and player stay fixed. Everything added after
+	// this point belongs to the scrolling page on track-list screens.
+	pageStart := len(s.items)
 	pageTitle := map[string]string{"home": "homeTitle", "search": "searchTitle", "wave": "wave", "liked": "liked", "library": "library", "settings": "settings", "queue": "queue", "profile": "profile", "artist": "artist", "outputs": "outputs", "themes": "theme", "languages": "language", "quick-actions": "quickActions"}[v.page]
 	if pageTitle == "" {
 		pageTitle = "homeTitle"
@@ -550,7 +559,7 @@ func buildScene(v view, w, h int) scene {
 			}
 			return "off"
 		}
-		settings := []struct{ key, action, value string }{{"theme", "theme", v.theme}, {"language", "language", v.lang}, {"outputs", "outputs", "change"}, {"quickActions", "quick-actions", "change"}, {"tray", "toggle-tray", on(v.tray)}, {"recommend", "toggle-recommend", on(v.recommend)}, {"autoplay", "toggle-autoplay", on(v.autoplay)}, {"volume", "volume", ""}}
+		settings := []struct{ key, action, value string }{{"theme", "theme", v.theme}, {"language", "language", v.lang}, {"outputs", "outputs", "change"}, {"quickActions", "quick-actions", "change"}, {"recommend", "toggle-recommend", on(v.recommend)}, {"autoplay", "toggle-autoplay", on(v.autoplay)}, {"volume", "volume", ""}}
 		visible := max(1, (content.Y+content.H-cy)/58)
 		s.maxScroll = max(0, len(settings)-visible)
 		offset := min(max(v.scroll, 0), s.maxScroll)
@@ -713,19 +722,22 @@ func buildScene(v view, w, h int) scene {
 	if compact {
 		rowH, rowSize = 62, 56
 	}
-	available := content.Y + content.H - cy
-	visible := 0
-	if available >= rowSize {
-		visible = 1 + (available-rowSize)/rowH
+	// Measure the entire page, including its heading and artist/hero cards.
+	// Only construct rows near the viewport, even for very large libraries.
+	end := cy
+	for _, e := range s.items[pageStart:] {
+		end = max(end, e.box.Y+e.box.H)
 	}
-	s.maxScroll = max(0, len(v.tracks)-visible)
+	if len(v.tracks) > 0 {
+		end = max(end, cy+(len(v.tracks)-1)*rowH+rowSize)
+	}
+	s.maxScroll = max(0, end+12-(content.Y+content.H))
 	offset := min(max(0, v.scroll), s.maxScroll)
-	if s.maxScroll > 0 && visible > 0 {
-		addScrollIndicator(&s, rect{content.X + content.W + 6, cy, 4, available}, offset, s.maxScroll, visible)
-	}
-	for i := offset; i < min(len(v.tracks), offset+visible); i++ {
+	first := max(0, (content.Y+offset-cy)/rowH)
+	last := min(len(v.tracks), max(0, (content.Y+content.H+offset-cy+rowH-1)/rowH))
+	for i := first; i < last; i++ {
 		z := v.tracks[i]
-		r := rect{content.X, cy + (i-offset)*rowH, content.W, rowSize}
+		r := rect{content.X, cy + i*rowH, content.W, rowSize}
 		s.add(element{kind: "row", box: r, background: "surface2", radius: 18, action: "play:" + z.ID, text: map[bool]string{true: "current", false: ""}[v.hasCurrent && z.ID == v.current.ID]})
 		artSize, textX, titleY, titleH, artistY, actionY := 52, 76, 9, 27, 37, 16
 		actionW, actionH, actionStart := 36, 38, r.W-184
@@ -752,9 +764,32 @@ func buildScene(v view, w, h int) scene {
 		}
 		s.flatButton(rect{r.X + actionStart + 3*actionStep, r.Y + actionY, actionW, actionH}, icon, "play:"+z.ID, true)
 	}
+	finishScrollingPage(&s, pageStart, content, offset)
 	if v.page == "intro" { /* intro is rendered as an overlay by the controller */
 	}
 	return s
+}
+
+func finishScrollingPage(s *scene, start int, viewport rect, offset int) {
+	s.scrollArea, s.pixelScroll = viewport, true
+	items := s.items[:start]
+	for _, e := range s.items[start:] {
+		e.box.Y -= offset
+		if e.box.Y >= viewport.Y+viewport.H || e.box.Y+e.box.H <= viewport.Y {
+			continue
+		}
+		e.clip = viewport
+		items = append(items, e)
+	}
+	s.items = items
+	if s.maxScroll == 0 {
+		return
+	}
+	rail := rect{viewport.X + viewport.W + 6, viewport.Y, 4, viewport.H}
+	s.panel(rail, "surface3", 2)
+	h := min(rail.H, max(20, rail.H*rail.H/(rail.H+s.maxScroll)))
+	y := rail.Y + (rail.H-h)*offset/s.maxScroll
+	s.panel(rect{rail.X, y, rail.W, h}, "muted", 2)
 }
 
 func addArtistLinks(s *scene, t domain.Track, area rect, size int) {

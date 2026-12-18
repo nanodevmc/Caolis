@@ -203,15 +203,7 @@ func run() error {
 	})
 	d.setupTray()
 	log.Print("surface and tray created")
-	mw.Closing().Attach(func(cancel *bool, reason walk.CloseReason) {
-		if !d.exiting && d.m.settings.SnapshotPreferences().HideToTrayOnClose && d.tray != nil {
-			*cancel = true
-			mw.Hide()
-			return
-		}
-		d.exiting = true
-		d.shutdown()
-	})
+	mw.Closing().Attach(func(cancel *bool, _ walk.CloseReason) { d.handleMainClosing(cancel) })
 	if _, err = os.Stat(filepath.Join(root, "intro-complete")); os.IsNotExist(err) {
 		d.m.page = "intro"
 	}
@@ -225,6 +217,18 @@ func run() error {
 	mw.Run()
 	log.Print("message loop ended")
 	return nil
+}
+
+func (d *desktop) handleMainClosing(cancel *bool) {
+	// Closing the main window keeps the player available in the tray.
+	// The tray's Exit command is the explicit way to quit.
+	if !d.exiting && d.tray != nil && d.tray.Visible() {
+		*cancel = true
+		d.main.window.Hide()
+		return
+	}
+	d.exiting = true
+	d.shutdown()
 }
 
 func (d *desktop) initSurface(s *surface) error {
@@ -345,6 +349,9 @@ func (d *desktop) initSurface(s *surface) error {
 			return
 		}
 		delta := walk.MouseWheelEventDelta(b)
+		if delta == 0 {
+			return
+		}
 		point := win.POINT{X: int32(x), Y: int32(y)}
 		win.ScreenToClient(w.Handle(), &point)
 		x, y = int(point.X), int(point.Y)
@@ -357,7 +364,12 @@ func (d *desktop) initSurface(s *surface) error {
 			d.lastLyricIndex = -1
 		}
 		step := 1
-		if d.m.page != "lyrics" {
+		if s.scene.pixelScroll {
+			if !s.scene.scrollArea.has(x, y) {
+				return
+			}
+			step = 72 * max(1, max(delta, -delta)/120)
+		} else if d.m.page != "lyrics" {
 			step = 3
 		}
 		if delta > 0 {
@@ -533,6 +545,9 @@ func (d *desktop) refreshSurface(s *surface) {
 	}
 	s.palette = colors(s.view.theme)
 	s.scene = buildScene(s.view, b.Width, b.Height)
+	if !s.mini {
+		d.m.scroll = min(max(0, d.m.scroll), s.scene.maxScroll)
+	}
 	_ = s.widget.Invalidate()
 }
 func (d *desktop) refresh() {
@@ -852,7 +867,8 @@ func (d *desktop) shutdown() {
 		d.m.audio.close()
 	}
 	if d.tray != nil {
-		_ = d.tray.SetVisible(false)
+		_ = d.tray.Dispose()
+		d.tray = nil
 	}
 	if d.mini != nil {
 		d.mini.window.Dispose()
@@ -894,16 +910,27 @@ func (d *desktop) findArt(id string) (artData, bool) {
 }
 
 func (d *desktop) setupTray() {
+	if d.icon == nil {
+		log.Print("tray: application icon unavailable")
+		return
+	}
 	n, err := walk.NewNotifyIcon(d.main.window)
 	if err != nil {
+		log.Printf("create tray icon: %v", err)
+		return
+	}
+	if err = n.SetIcon(d.icon); err != nil {
+		log.Printf("set tray icon: %v", err)
+		_ = n.Dispose()
+		return
+	}
+	_ = n.SetToolTip("Caolis")
+	if err = n.SetVisible(true); err != nil {
+		log.Printf("show tray icon: %v", err)
+		_ = n.Dispose()
 		return
 	}
 	d.tray = n
-	if d.icon != nil {
-		_ = n.SetIcon(d.icon)
-	}
-	_ = n.SetToolTip("Caolis")
-	_ = n.SetVisible(true)
 	n.MouseUp().Attach(func(x, y int, b walk.MouseButton) {
 		if b == walk.LeftButton {
 			d.toggleMini()
@@ -1253,8 +1280,6 @@ func (d *desktop) action(a string) {
 		m.goPage("themes")
 	case "language":
 		m.goPage("languages")
-	case "toggle-tray":
-		d.changeSetting(func(s *preferences.Settings) { s.HideToTrayOnClose = !s.HideToTrayOnClose })
 	case "toggle-recommend":
 		d.changeSetting(func(s *preferences.Settings) { s.KeepRecommendations = !s.KeepRecommendations })
 	case "toggle-autoplay":
