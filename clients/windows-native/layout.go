@@ -415,7 +415,7 @@ func buildScene(v view, w, h int) scene {
 	navTop, navStep, navH := 119, 43, 38
 	if compact && bodyBottom < 365 {
 		navTop = 80
-		navStep = max(24, min(32, (bodyBottom-160)/5))
+		navStep = max(18, min(32, (bodyBottom-160)/5))
 		navH = min(30, navStep-2)
 	} else if bodyBottom < 430 {
 		navTop = 109

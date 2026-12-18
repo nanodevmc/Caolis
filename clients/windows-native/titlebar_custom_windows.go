@@ -4,7 +4,9 @@ package main
 
 import (
 	"fmt"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
@@ -12,6 +14,43 @@ import (
 
 const captionHeight = 34
 const captionButtonWidth = 44
+
+var removeWindowSubclass = commonControls.NewProc("RemoveWindowSubclass")
+var copyNativeMemory = syscall.NewLazyDLL("kernel32.dll").NewProc("RtlMoveMemory")
+var workAreaProc uintptr
+
+// Borderless captions need explicit work-area bounds when maximized. Leave
+// full-screen mode alone so F11 can still use the whole monitor.
+func init() {
+	workAreaProc = syscall.NewCallback(func(hwnd, msg, wp, lp, id, ref uintptr) uintptr {
+		if uint32(msg) == win.WM_NCDESTROY {
+			removeWindowSubclass.Call(hwnd, workAreaProc, id)
+		}
+		result, _, _ := defaultSubclass.Call(hwnd, msg, wp, lp)
+		if uint32(msg) == win.WM_GETMINMAXINFO && lp != 0 && uint32(win.GetWindowLong(win.HWND(hwnd), win.GWL_STYLE))&win.WS_THICKFRAME != 0 {
+			monitor := win.MonitorFromWindow(win.HWND(hwnd), win.MONITOR_DEFAULTTONEAREST)
+			info := win.MONITORINFO{CbSize: uint32(unsafe.Sizeof(win.MONITORINFO{}))}
+			if monitor != 0 && win.GetMonitorInfo(monitor, &info) {
+				// The message points to Windows-owned memory. Copy it through the
+				// native API instead of converting an integer to a Go pointer.
+				var bounds win.MINMAXINFO
+				copyNativeMemory.Call(uintptr(unsafe.Pointer(&bounds)), lp, unsafe.Sizeof(bounds))
+				setMaximizedWorkArea(&bounds, info)
+				copyNativeMemory.Call(lp, uintptr(unsafe.Pointer(&bounds)), unsafe.Sizeof(bounds))
+			}
+		}
+		return result
+	})
+}
+
+func setMaximizedWorkArea(bounds *win.MINMAXINFO, monitor win.MONITORINFO) {
+	work, screen := monitor.RcWork, monitor.RcMonitor
+	if work.Right <= work.Left || work.Bottom <= work.Top {
+		return
+	}
+	bounds.PtMaxPosition = win.POINT{X: work.Left - screen.Left, Y: work.Top - screen.Top}
+	bounds.PtMaxSize = win.POINT{X: work.Right - work.Left, Y: work.Bottom - work.Top}
+}
 
 // captionButton returns the index of the system button under a logical
 // coordinate, or -1 for the draggable area.
@@ -30,6 +69,10 @@ func removeNativeCaption(hwnd win.HWND) bool {
 
 func (d *desktop) installCustomTitleBar() error {
 	mw := d.main.window
+	layout, ok := mw.Layout().(*fillLayout)
+	if !ok {
+		return fmt.Errorf("custom caption requires the fill layout")
+	}
 	pressed := -1
 	var lastClick time.Time
 	var lastPoint win.POINT
@@ -138,7 +181,12 @@ func (d *desktop) installCustomTitleBar() error {
 			win.PostMessage(mw.Handle(), win.WM_CLOSE, 0, 0)
 		}
 	})
+	if n, _, err := setSubclass.Call(uintptr(mw.Handle()), workAreaProc, 3, 0); n == 0 {
+		bar.Dispose()
+		return fmt.Errorf("install maximize handler: %v", err)
+	}
 	if !removeNativeCaption(mw.Handle()) {
+		removeWindowSubclass.Call(uintptr(mw.Handle()), workAreaProc, 3)
 		style := uint32(win.GetWindowLong(mw.Handle(), win.GWL_STYLE))
 		win.SetWindowLong(mw.Handle(), win.GWL_STYLE, int32(style|win.WS_CAPTION))
 		win.SetWindowPos(mw.Handle(), 0, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_FRAMECHANGED)
@@ -146,6 +194,8 @@ func (d *desktop) installCustomTitleBar() error {
 		return fmt.Errorf("could not update window frame")
 	}
 	d.caption = bar
+	layout.caption = bar.Handle()
+	mw.RequestLayout()
 	return nil
 }
 

@@ -467,9 +467,13 @@ func (d *desktop) initSurface(s *surface) error {
 }
 
 func setFillLayout(w *walk.MainWindow) error {
-	l := walk.NewVBoxLayout()
-	_ = l.SetMargins(walk.Margins{})
-	_ = l.SetSpacing(0)
+	l := &fillLayout{BoxLayout: walk.NewVBoxLayout()}
+	if err := l.SetMargins(walk.Margins{}); err != nil {
+		return err
+	}
+	if err := l.SetSpacing(0); err != nil {
+		return err
+	}
 	return w.SetLayout(l)
 }
 

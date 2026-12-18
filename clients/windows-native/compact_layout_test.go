@@ -81,3 +81,23 @@ func TestBackgroundPlaybackLoadingKeepsTrackList(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactSidebarDoesNotOverlap(t *testing.T) {
+	for height := 350; height <= 720; height++ {
+		for _, current := range []bool{false, true} {
+			s := buildScene(view{page: "home", lang: "ru", hasCurrent: current}, 800, height)
+			var library, settings rect
+			for _, e := range s.items {
+				if e.kind == "target" && e.action == "page:library" {
+					library = e.box
+				}
+				if e.kind == "target" && e.action == "settings" && e.box.X < 100 {
+					settings = e.box
+				}
+			}
+			if library.H == 0 || settings.H == 0 || library.Y+library.H > settings.Y {
+				t.Fatalf("height=%d current=%v: library=%+v settings=%+v", height, current, library, settings)
+			}
+		}
+	}
+}

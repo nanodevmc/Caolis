@@ -49,6 +49,7 @@ func TestCustomCaptionFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mw.Dispose()
+	mw.SetSuspended(true)
 	if err := setFillLayout(mw); err != nil {
 		t.Fatal(err)
 	}
