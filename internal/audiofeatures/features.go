@@ -14,9 +14,27 @@ const (
 	hopSize      = 1024
 )
 
+// Valid reports whether values are a normalized profile in the shared format.
+func Valid(values []float32) bool {
+	if len(values) != FeatureCount {
+		return false
+	}
+	for _, value := range values {
+		if math.IsNaN(float64(value)) || value < 0 || value > 1 {
+			return false
+		}
+	}
+	return true
+}
+
 func Extract(samples []float32, sampleRate int) []float32 {
 	if len(samples) < fftSize || sampleRate <= 0 {
 		return nil
+	}
+	for _, sample := range samples {
+		if math.IsNaN(float64(sample)) || math.IsInf(float64(sample), 0) {
+			return nil
+		}
 	}
 	low, high := 28.0, math.Min(18_000, float64(sampleRate)/2)
 	if high <= low {

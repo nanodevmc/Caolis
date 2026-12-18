@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -138,5 +139,15 @@ func TestExportRejectsProfilesThatCannotFitInQR(t *testing.T) {
 	}
 	if _, err := EncryptQR(plain); !errors.Is(err, ErrQRTooLarge) {
 		t.Fatalf("expected a QR capacity error, got %v", err)
+	}
+}
+
+func TestRejectsInvalidAudioProfiles(t *testing.T) {
+	for _, value := range []float32{-1, 2, float32(math.NaN()), float32(math.Inf(1))} {
+		features := make([]float32, 128)
+		features[0] = value
+		if _, err := (Bundle{AudioFeatures: features}).Marshal(); err == nil {
+			t.Fatalf("accepted invalid feature %v", value)
+		}
 	}
 }

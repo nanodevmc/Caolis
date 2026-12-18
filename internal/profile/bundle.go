@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/nanodevmc/caolis/internal/audiofeatures"
 )
 
 const Schema = "caolis-profile/v1"
@@ -44,8 +46,8 @@ func (bundle Bundle) Marshal() (string, error) {
 	bundle.ArtistPlays = cleanCounts(bundle.ArtistPlays)
 	bundle.GenrePlays = cleanCounts(bundle.GenrePlays)
 	bundle.LanguagePlays = cleanCounts(bundle.LanguagePlays)
-	if len(bundle.AudioFeatures) != 0 && len(bundle.AudioFeatures) != 128 {
-		return "", errors.New("audio feature profile must contain 128 values")
+	if len(bundle.AudioFeatures) != 0 && !audiofeatures.Valid(bundle.AudioFeatures) {
+		return "", errors.New("audio feature profile must contain 128 finite values between 0 and 1")
 	}
 	if bundle.CreatedAt.IsZero() {
 		bundle.CreatedAt = time.Now().UTC()

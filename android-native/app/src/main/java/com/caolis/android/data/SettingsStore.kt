@@ -47,7 +47,7 @@ class SettingsStore(context: Context) {
     fun genrePlays(): Map<String, Int> = readCounts(KEY_GENRE_PLAYS)
     fun languagePlays(): Map<String, Int> = readCounts(KEY_LANGUAGE_PLAYS)
 
-    fun importProfile(profile: ProfileTransfer) {
+    fun importProfile(profile: ProfileTransfer) = synchronized(PROFILE_LOCK) {
         val editor = prefs.edit()
             .putString(KEY_PROFILE_NAME, profile.profileName)
             .putString(KEY_PREFERRED_ARTISTS, JSONArray(profile.preferredArtists).toString())
@@ -55,9 +55,11 @@ class SettingsStore(context: Context) {
             .putString(KEY_ARTIST_PLAYS, JSONObject(profile.artistPlays).toString())
             .putString(KEY_GENRE_PLAYS, JSONObject(profile.genrePlays).toString())
             .putString(KEY_LANGUAGE_PLAYS, JSONObject(profile.languagePlays).toString())
-        if (profile.audioFeatures.size == AudioFeatureAnalyzer.FEATURE_COUNT) {
-            editor.putString(KEY_AUDIO_PROFILE, profile.audioFeatures.joinToString(",") { it.toString() })
-        }
+        val audio = AudioProfileState.fromTransfer(profile.audioFeatures)
+        editor.putString(KEY_AUDIO_PROFILE, audio.features.joinToString(",") { it.toString() })
+        editor.putInt(KEY_PROFILE_SAMPLES, audio.samples)
+        editor.remove(KEY_LAST_ANALYZED_TRACK)
+        editor.putLong(KEY_PROFILE_REVISION, prefs.getLong(KEY_PROFILE_REVISION, 0L) + 1L)
         editor.apply()
     }
 
@@ -160,17 +162,17 @@ class SettingsStore(context: Context) {
         return values.takeIf { it.size == AudioFeatureAnalyzer.FEATURE_COUNT } ?: emptyList()
     }
 
-    fun recordAudioFeatures(features: List<Float>) {
-        if (features.size != AudioFeatureAnalyzer.FEATURE_COUNT) return
-        val previous = audioProfile()
-        val count = prefs.getInt(KEY_PROFILE_SAMPLES, 0).coerceAtMost(100)
-        val next = if (previous.size != features.size || count == 0) features else {
-            val weight = 1f / (count + 1)
-            previous.indices.map { index -> previous[index] * (1f - weight) + features[index] * weight }
-        }
+    val lastAnalyzedTrackId: String
+        get() = prefs.getString(KEY_LAST_ANALYZED_TRACK, "").orEmpty()
+
+    fun recordAudioFeatures(trackId: String, features: List<Float>) = synchronized(PROFILE_LOCK) {
+        if (trackId.isBlank() || features.size != AudioFeatureAnalyzer.FEATURE_COUNT) return@synchronized
+        val next = AudioProfileState(audioProfile(), audioFeatureSamples()).record(features)
         prefs.edit()
-            .putString(KEY_AUDIO_PROFILE, next.joinToString(",") { it.toString() })
-            .putInt(KEY_PROFILE_SAMPLES, (count + 1).coerceAtMost(100))
+            .putString(KEY_AUDIO_PROFILE, next.features.joinToString(",") { it.toString() })
+            .putInt(KEY_PROFILE_SAMPLES, next.samples)
+            .putString(KEY_LAST_ANALYZED_TRACK, trackId)
+            .putLong(KEY_PROFILE_REVISION, prefs.getLong(KEY_PROFILE_REVISION, 0L) + 1L)
             .apply()
     }
 
@@ -194,6 +196,10 @@ class SettingsStore(context: Context) {
         private const val KEY_CREDIT_PREFIX = "credit:"
         fun isPlayKey(key: String?): Boolean = key?.startsWith(KEY_PLAY_PREFIX) == true
         private const val KEY_AUDIO_PROFILE = "audioFeatureProfile"
+        private const val KEY_LAST_ANALYZED_TRACK = "lastAnalyzedTrack"
+        private const val KEY_PROFILE_REVISION = "audioProfileRevision"
+        private val PROFILE_LOCK = Any()
+        fun isProfileRevisionKey(key: String?): Boolean = key == KEY_PROFILE_REVISION
         private const val KEY_PROFILE_SAMPLES = "audioFeatureSamples"
         private val THEMES = setOf("dark-lime", "dark-ocean", "dark-violet", "dark-amber")
     }

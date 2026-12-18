@@ -6,10 +6,11 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.SystemClock
 import com.caolis.core.Core
 import com.caolis.android.playback.ZaycevStream
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
@@ -20,13 +21,17 @@ object AudioFeatureAnalyzer {
     private const val FFT_SIZE = 2048
     // Keep analysis short so decoding and FFT do not compete with playback.
     private const val MAX_SECONDS = 8
+    private const val MAX_DECODE_MILLIS = 20_000L
 
-    suspend fun analyze(context: Context, mediaUri: String): List<Float>? = withContext(Dispatchers.IO) {
-        val samples = decode(context, mediaUri) ?: return@withContext null
-        extractLogBands(samples.first, samples.second)?.toList()
+    // Called on the service's dedicated background thread.
+    internal suspend fun analyze(context: Context, mediaUri: String): List<Float>? {
+        val jobContext = currentCoroutineContext()
+        val samples = decode(context, mediaUri) { jobContext.isActive } ?: return null
+        return extractLogBands(samples.first, samples.second)?.toList()
     }
 
-    private fun decode(context: Context, mediaUri: String): Pair<FloatArray, Int>? {
+    private fun decode(context: Context, mediaUri: String, isActive: () -> Boolean): Pair<FloatArray, Int>? {
+        val deadline = SystemClock.elapsedRealtime() + MAX_DECODE_MILLIS
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -47,6 +52,7 @@ object AudioFeatureAnalyzer {
             codec.start()
 
             val outputRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 48_000
+            if (outputRate !in 8_000..384_000) return null
             val outputSamples = FloatArray(outputRate * MAX_SECONDS)
             val info = MediaCodec.BufferInfo()
             var inputEnded = false
@@ -56,7 +62,7 @@ object AudioFeatureAnalyzer {
             var channels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2
             var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
 
-            while (!outputEnded && written < outputSamples.size) {
+            while (!outputEnded && written < outputSamples.size && SystemClock.elapsedRealtime() < deadline && isActive() && !Thread.currentThread().isInterrupted) {
                 if (!inputEnded) {
                     val inputIndex = codec.dequeueInputBuffer(10_000)
                     if (inputIndex >= 0) {

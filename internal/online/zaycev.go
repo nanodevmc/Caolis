@@ -178,9 +178,8 @@ func (c *Catalog) searchZaycev(ctx context.Context, query string) ([]domain.Trac
 	return tracks, err
 }
 
-// Retry a transient page failure once. A missing page or invalid response
-// should not hold up the remaining artist results.
-func (c *Catalog) zaycevArtistPage(ctx context.Context, address string) ([]byte, zaycevState, error) {
+// Retry a transient page failure once. Missing or invalid pages return immediately.
+func (c *Catalog) zaycevPageWithRetry(ctx context.Context, address string) ([]byte, zaycevState, error) {
 	body, state, err := c.zaycevPage(ctx, address)
 	if err == nil || ctx.Err() != nil {
 		return body, state, err
@@ -205,7 +204,7 @@ func (c *Catalog) zaycevArtistPage(ctx context.Context, address string) ([]byte,
 // search returns its track results directly without calling onPage.
 func (c *Catalog) SearchZaycevArtistPages(ctx context.Context, query string, onPage func([]domain.Track)) ([]domain.Track, bool, error) {
 	address := endpointWithQuery(strings.TrimRight(c.zaycev, "/")+"/search.html", url.Values{"query_search": {query}})
-	body, state, err := c.zaycevPage(ctx, address)
+	body, state, err := c.zaycevPageWithRetry(ctx, address)
 	if err != nil {
 		return nil, false, err
 	}
@@ -219,7 +218,7 @@ func (c *Catalog) SearchZaycevArtistPages(ctx context.Context, query string, onP
 		return c.zaycevTracks(body, state, "", 50), false, nil
 	}
 	address = strings.TrimRight(c.zaycev, "/") + "/artist/" + id + ".shtml"
-	body, state, err = c.zaycevPage(ctx, address)
+	body, state, err = c.zaycevPageWithRetry(ctx, address)
 	if err != nil {
 		return nil, true, err
 	}
@@ -249,7 +248,7 @@ func (c *Catalog) SearchZaycevArtistPages(ctx context.Context, query string, onP
 			case <-ctx.Done():
 				return
 			}
-			body, state, err := c.zaycevArtistPage(ctx, address+"?tracks-page="+strconv.Itoa(i+1))
+			body, state, err := c.zaycevPageWithRetry(ctx, address+"?tracks-page="+strconv.Itoa(i+1))
 			if err != nil {
 				pageErrors[i] = err
 				return
@@ -340,7 +339,7 @@ func (c *Catalog) ZaycevLyrics(ctx context.Context, page string) (string, error)
 	if err != nil || u.Scheme != base.Scheme || u.Host != base.Host || !zaycevTrackPath.MatchString(u.Path) || zaycevTrackPath.FindString(u.Path) != u.Path {
 		return "", fmt.Errorf("invalid Zaycev track page")
 	}
-	_, state, err := c.zaycevPage(ctx, page)
+	_, state, err := c.zaycevPageWithRetry(ctx, page)
 	if err != nil {
 		return "", err
 	}

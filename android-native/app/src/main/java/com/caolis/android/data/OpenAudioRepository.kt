@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -22,13 +23,21 @@ class OpenAudioRepository {
     private data class Cached(val time: Long, val tracks: List<Track>)
     private val cache = ConcurrentHashMap<String, Cached>()
 
-    fun search(text: String, likedIds: Set<String>): Flow<SearchPart> = channelFlow {
+    fun search(text: String, likedIds: Set<String>, artist: Boolean = false): Flow<SearchPart> = channelFlow {
         val query = text.trim().take(120)
         if (query.length < 2) return@channelFlow
         SOURCES.forEach { source ->
             launch(Dispatchers.IO) {
                 val key = "$source:$query"
                 try {
+                    if (artist && source == "zaycev") {
+                        val tracks = linkedMapOf<String, Track>()
+                        artistPages(query).collect { page ->
+                            page.forEach { tracks[it.id] = it.copy(liked = it.id in likedIds) }
+                            send(SearchPart(source, tracks.values.toList()))
+                        }
+                        return@launch
+                    }
                     val cached = cache[key]?.takeIf { System.currentTimeMillis() - it.time < 300_000L }
                     val tracks = cached?.tracks ?: parseTracks(searchSource(query, source)).also {
                         if (cache.size >= 128) cache.clear()
@@ -42,6 +51,40 @@ class OpenAudioRepository {
                 }
             }
         }
+    }
+
+    // Artist pages arrive independently, including when a later page fails.
+    private fun artistPages(name: String): Flow<List<Track>> = flow {
+        val request = Core.startCatalogArtistSearch(name)
+        var receivedPage = false
+        try {
+            while (true) {
+                val page = JSONObject(awaitArtistPage(request))
+                if (page.optBoolean("done")) {
+                    if (!receivedPage && page.has("error")) error(page.optString("error"))
+                    break
+                }
+                val tracks = parseTracks(page.optJSONArray("tracks")?.toString() ?: "[]")
+                if (tracks.isNotEmpty()) {
+                    receivedPage = true
+                    emit(tracks)
+                }
+            }
+        } finally {
+            Core.cancelCatalogArtistSearch(request)
+        }
+    }
+
+    private suspend fun awaitArtistPage(request: Long): String = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { Core.cancelCatalogArtistSearch(request) }
+        Dispatchers.IO.dispatch(continuation.context, Runnable {
+            try {
+                val result = Core.awaitCatalogArtistPageJSON(request)
+                if (continuation.isActive) continuation.resume(result)
+            } catch (error: Exception) {
+                if (continuation.isActive) continuation.resumeWithException(error)
+            }
+        })
     }
 
     // The Go request owns its HTTP context, so cancellation also stops the network work.

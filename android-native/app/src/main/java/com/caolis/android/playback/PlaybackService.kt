@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import androidx.media3.common.Timeline
 import androidx.media3.common.AudioAttributes
@@ -33,6 +34,17 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.caolis.android.data.SettingsStore
 import com.caolis.android.data.TrackCredit
+import com.caolis.android.data.AppLogger
+import com.caolis.android.data.AudioFeatureAnalyzer
+import com.caolis.android.data.FeatureLearningQueue
+import com.caolis.android.data.TrackFeatureStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.Executors
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -49,6 +61,15 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private var countedMediaId: String? = null
+    private val featureDispatcher = Executors.newSingleThreadExecutor { task ->
+        Thread({
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+            task.run()
+        }, "Caolis-feature-analysis")
+    }.asCoroutineDispatcher()
+    private val featureScope = CoroutineScope(SupervisorJob() + featureDispatcher)
+    private val featureStore by lazy { TrackFeatureStore(applicationContext) }
+    private lateinit var featureQueue: FeatureLearningQueue
     private lateinit var sessionStore: PlaybackSessionStore
     private var lastSessionSave = 0L
     private val fade = FadeAudioProcessor()
@@ -57,7 +78,8 @@ class PlaybackService : MediaSessionService() {
         override fun run() {
             val player = mediaSession?.player ?: return
             fade.targetGain = FadeEnvelope.gain(player.currentPosition, player.duration)
-            if (player.isPlaying && SystemClock.elapsedRealtime() - lastSessionSave >= 4000L) {
+            if (!player.isPlaying) return
+            if (SystemClock.elapsedRealtime() - lastSessionSave >= 4000L) {
                 sessionStore.save(player, false)
                 lastSessionSave = SystemClock.elapsedRealtime()
             }
@@ -79,6 +101,19 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        featureQueue = FeatureLearningQueue(
+            featureScope,
+            onError = { AppLogger.write(applicationContext, "WARN", "audio feature analysis failed", it) },
+            onClosed = { featureStore.close() },
+        ) { request ->
+            val cached = featureStore.get(request.trackId)
+            val features = cached.ifEmpty { AudioFeatureAnalyzer.analyze(applicationContext, request.mediaUri).orEmpty() }
+            coroutineContext.ensureActive()
+            if (features.isNotEmpty()) {
+                if (cached.isEmpty()) featureStore.put(request.trackId, features)
+                SettingsStore(applicationContext).recordAudioFeatures(request.trackId, features)
+            }
+        }
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this).build().apply {
                 setSmallIcon(com.caolis.android.R.drawable.ic_notification)
@@ -125,6 +160,10 @@ class PlaybackService : MediaSessionService() {
                             metadata.extras?.getString("language").orEmpty()),
                     )
                     countedMediaId = id
+                    if (metadata.extras?.getBoolean("preview") != true) {
+                        val uri = item.localConfiguration?.uri?.toString() ?: metadata.extras?.getString("mediaUri").orEmpty()
+                        featureQueue.submit(id, uri)
+                    }
                 }
             }
 
@@ -137,8 +176,13 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) countCurrent()
-                else sessionStore.save(player, false)
+                handler.removeCallbacks(updateFade)
+                if (isPlaying) {
+                    countCurrent()
+                    handler.post(updateFade)
+                } else {
+                    sessionStore.save(player, false)
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -151,13 +195,15 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setCallback(AudioRouteSessionCallback(audioManager, audioSink))
             .build()
-        handler.post(updateFade)
         getSharedPreferences("caolis", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferencesListener)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        featureQueue.close()
+        featureScope.cancel()
+        featureDispatcher.close()
         mediaSession?.player?.let { sessionStore.save(it, true) }
         audioManager.unregisterAudioDeviceCallback(deviceCallback)
         handler.removeCallbacks(updateFade)

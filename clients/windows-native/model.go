@@ -843,20 +843,34 @@ func (m *model) analyse(id string, samples []float32) {
 				}
 			}
 			s.TrackFeatures[id] = features
-			count := min(s.AudioProfileSamples, 100)
-			if len(s.AudioProfile) != audiofeatures.FeatureCount || count == 0 {
-				s.AudioProfile = append([]float32(nil), features...)
-			} else {
-				weight := float32(1) / float32(count+1)
-				for i := range features {
-					s.AudioProfile[i] += (features[i] - s.AudioProfile[i]) * weight
-				}
-			}
-			s.AudioProfileSamples = min(count+1, 100)
+			recordAudioProfile(s, features)
 		}); err != nil {
 			log.Printf("save audio features: %v", err)
 		}
 	}()
+}
+
+// recordAudioProfile incorporates one measured track into the saved profile.
+func recordAudioProfile(s *preferences.Settings, features []float32) {
+	if !audiofeatures.Valid(features) {
+		return
+	}
+	count := max(0, min(s.AudioProfileSamples, 100))
+	if !audiofeatures.Valid(s.AudioProfile) {
+		count = 0
+	} else if count == 0 {
+		// Older imports saved the vector without a sample count.
+		count = 1
+	}
+	if count == 0 {
+		s.AudioProfile = append([]float32(nil), features...)
+	} else {
+		weight := float32(1) / float32(count+1)
+		for i := range features {
+			s.AudioProfile[i] += (features[i] - s.AudioProfile[i]) * weight
+		}
+	}
+	s.AudioProfileSamples = min(count+1, 100)
 }
 
 func (m *model) seek(fraction float64) {
@@ -1016,11 +1030,9 @@ func (m *model) openArtist(name string) {
 						m.refreshArtistPage()
 					}
 				})
-				result, found, err := m.remote.SearchZaycevArtistPages(ctx, name, batch.add)
+				result, found, _ := m.remote.SearchZaycevArtistPages(ctx, name, batch.add)
 				batch.finish(ctx.Err() == nil)
-				if err != nil {
-					tracks, _ = m.remote.SearchSource(ctx, name, source)
-				} else if !found {
+				if !found {
 					tracks = result
 				}
 			} else {
@@ -1204,7 +1216,11 @@ func (m *model) importProfile(payload, code string, done func(error)) {
 		if err == nil {
 			err = m.settings.Update(func(s *preferences.Settings) {
 				s.ProfileName = b.ProfileName
-				s.AudioProfile = b.AudioFeatures
+				s.AudioProfile = append([]float32(nil), b.AudioFeatures...)
+				s.AudioProfileSamples = 0
+				if len(s.AudioProfile) == audiofeatures.FeatureCount {
+					s.AudioProfileSamples = 1
+				}
 				s.ImportedProfile = raw
 			})
 		}

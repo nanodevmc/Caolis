@@ -1,6 +1,7 @@
 package recommend
 
 import (
+	"math"
 	"testing"
 
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -96,5 +97,20 @@ func TestRankRecognizesIndividualCollaborationCredits(t *testing.T) {
 	})
 	if got[0].Track.ID != "collab" || got[0].Score != 16 {
 		t.Fatalf("collaboration credits were not combined correctly: %+v", got)
+	}
+}
+
+func TestInvalidAcousticFeaturesDoNotAffectRanking(t *testing.T) {
+	valid := make([]float32, 128)
+	valid[0] = 1
+	for _, value := range []float32{-1, 2, float32(math.NaN()), float32(math.Inf(1))} {
+		invalid := append([]float32(nil), valid...)
+		invalid[0] = value
+		if got := acousticSimilarity(invalid, valid); got != 0 {
+			t.Fatalf("invalid feature %v scored %d", value, got)
+		}
+		if got := acousticSimilarity(valid, invalid); got != 0 {
+			t.Fatalf("invalid profile %v scored %d", value, got)
+		}
 	}
 }

@@ -168,8 +168,6 @@ import kotlinx.coroutines.flow.collect
 import java.util.concurrent.Executor
 import com.caolis.android.playback.PlaybackWaveform
 import com.google.common.util.concurrent.ListenableFuture
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 private var Lime by mutableStateOf(Color(0xFFC9F276))
 private var DeepLime by mutableStateOf(Color(0xFF8FBD3F))
@@ -190,8 +188,7 @@ class MainActivity : ComponentActivity() {
     private val playbackDuration = mutableLongStateOf(0L)
     private var nowPlaying by mutableStateOf<Track?>(null)
     private var analyzedFeatures by mutableStateOf<Pair<String, List<Float>>?>(null)
-    private val analyzingTrackIds = mutableSetOf<String>()
-    private val analysisMutex = Mutex()
+    private var analysisReadRevision = 0
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val trackFeatureStore by lazy { TrackFeatureStore(this) }
     private var playQueue: List<Track> = emptyList()
@@ -203,6 +200,10 @@ class MainActivity : ComponentActivity() {
     private var historyRevision by mutableIntStateOf(0)
     private val likesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (SettingsStore.isPlayKey(key)) historyRevision++
+        if (SettingsStore.isProfileRevisionKey(key)) {
+            historyRevision++
+            refreshAnalyzedFeatures()
+        }
         if (key == SettingsStore.KEY_LIKED || key == SettingsStore.KEY_DISLIKED) {
             likesRevision++
             nowPlaying = nowPlaying?.let { it.copy(liked = it.id in SettingsStore(this).likedIds()) }
@@ -278,6 +279,7 @@ class MainActivity : ComponentActivity() {
         // The media service may have changed preferences while the UI was stopped.
         historyRevision++
         likesRevision++
+        refreshAnalyzedFeatures()
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
         refreshAudioOutputs()
         playbackUiHandler.removeCallbacks(playbackUiTicker)
@@ -297,7 +299,6 @@ class MainActivity : ComponentActivity() {
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                             val track = mediaItem?.let(::trackFromMediaItem)
                             nowPlaying = track
-                            if (track != null) recordPlayback(track)
                             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !SettingsStore(this@MainActivity).autoplay) controller.pause()
                         }
 
@@ -377,30 +378,25 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun recordPlayback(track: Track) {
+    private fun refreshAnalyzedFeatures() {
+        val revision = ++analysisReadRevision
+        val id = SettingsStore(this).lastAnalyzedTrackId
+        if (id.isBlank() || analyzedFeatures?.first == id) return
         lifecycleScope.launch {
-            val saved = track.audioFeatures.ifEmpty { withContext(Dispatchers.IO) { trackFeatureStore.get(track.id) } }
-            if (saved.isNotEmpty()) SettingsStore(this@MainActivity).recordAudioFeatures(saved) else if (!track.preview) analyzeTrack(track)
+            val features = try {
+                withContext(Dispatchers.IO) { trackFeatureStore.get(id) }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLogger.write(this@MainActivity, "WARN", "audio feature lookup failed", error)
+                emptyList()
+            }
+            if (revision == analysisReadRevision && features.isNotEmpty()) analyzedFeatures = id to features
         }
     }
 
     private fun nextTrack() { mediaController?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
     private fun previousTrack() { mediaController?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } }
-
-    private fun analyzeTrack(track: Track) {
-        if (!analyzingTrackIds.add(track.id)) return
-        lifecycleScope.launch {
-            val features = analysisMutex.withLock {
-                withContext(Dispatchers.IO) { AudioFeatureAnalyzer.analyze(applicationContext, track.mediaUri) }
-            }
-            analyzingTrackIds.remove(track.id)
-            if (features != null) {
-                trackFeatureStore.put(track.id, features)
-                SettingsStore(this@MainActivity).recordAudioFeatures(features)
-                analyzedFeatures = track.id to features
-            }
-        }
-    }
 
     private fun togglePlayback() {
         mediaController?.let { controller ->
@@ -614,7 +610,7 @@ private fun CaolisApp(
                 AppLogger.write(context, "WARN", "artist lookup failed", error)
             }
         }
-        onlineRepository.search(name, store.likedIds()).collect { part ->
+        onlineRepository.search(name, store.likedIds(), artist = true).collect { part ->
             parts[part.source] = part.tracks.filter { TrackSearch.byArtist(it, name) }
             artistTracks = OpenAudioRepository.SOURCES.flatMap { parts[it].orEmpty() }
         }
@@ -1228,7 +1224,7 @@ private fun ArtistLinks(track: Track) {
 private fun openExternal(context: android.content.Context, uri: Uri) {
     if (uri.scheme != "https" && uri.scheme != "http") return
     runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
-        .onFailure { Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show() }
+        .onFailure { Toast.makeText(context, copy(SettingsStore(context).language).openLinkFailed, Toast.LENGTH_SHORT).show() }
 }
 
 @Composable
@@ -1590,7 +1586,7 @@ private data class Copy(
     val profileNameField: String, val showProfileQr: String, val profileQrHelp: String, val profileSaved: String, val accessCode: String,
     val lyricsButton: String, val lyricsLoading: String, val lyricsUnavailable: String,
     val openSource: String, val openArticle: String, val artistUnavailable: String, val artistTracks: String,
-    val license: String,
+    val license: String, val openLinkFailed: String,
 )
 
 private fun copy(language: String) = if (language == "ru") Copy(
@@ -1615,7 +1611,7 @@ private fun copy(language: String) = if (language == "ru") Copy(
     profileNameField = "Имя профиля", showProfileQr = "Показать QR профиля", profileQrHelp = "Сканируй этот QR на новом устройстве и введи одноразовый код с этого экрана.", profileSaved = "Профиль сохранён на устройстве.", accessCode = "Код доступа",
     lyricsButton = "Текст песни", lyricsLoading = "Загружаю текст…", lyricsUnavailable = "Текст для этого трека не найден.",
     openSource = "Открыть в каталоге", openArticle = "Читать в Википедии", artistUnavailable = "Справка об исполнителе не найдена.", artistTracks = "Треки исполнителя",
-    license = "Лицензия",
+    license = "Лицензия", openLinkFailed = "Не удалось открыть ссылку",
 ) else Copy(
     tagline = "PERSONAL AUDIO", greeting = "YOUR LISTENING SPACE", home = "Home", library = "Library", online = "Online",
     forYou = "For you", myWave = "My Wave", waveHint = "A continuous mix shaped by your listening", playWave = "Play My Wave", nowPlaying = "Now playing", settings = "Settings", profile = "Profile", back = "Back", searchLibrary = "Search your library",
@@ -1638,5 +1634,5 @@ private fun copy(language: String) = if (language == "ru") Copy(
     profileNameField = "Profile name", showProfileQr = "Show profile QR", profileQrHelp = "Scan this QR on the new device, then enter the one-time code shown here.", profileSaved = "Profile saved on this device.", accessCode = "Access code",
     lyricsButton = "Lyrics", lyricsLoading = "Loading lyrics…", lyricsUnavailable = "No lyrics were found for this track.",
     openSource = "Open in catalog", openArticle = "Read on Wikipedia", artistUnavailable = "No artist summary was found.", artistTracks = "Artist tracks",
-    license = "License",
+    license = "License", openLinkFailed = "Unable to open link",
 )

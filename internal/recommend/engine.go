@@ -159,6 +159,9 @@ func acousticSimilarity(features, profile []float32) int {
 	var dot, left, right float64
 	for i, feature := range features {
 		a, b := float64(feature), float64(profile[i])
+		if math.IsNaN(a) || math.IsNaN(b) || a < 0 || a > 1 || b < 0 || b > 1 {
+			return 0
+		}
 		dot += a * b
 		left += a * a
 		right += b * b

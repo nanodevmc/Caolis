@@ -44,3 +44,23 @@ func TestDifferentTonesProduceDifferentProfiles(t *testing.T) {
 		t.Fatal("different tones produced identical features")
 	}
 }
+
+func TestRejectsNonFinitePCMAndInvalidProfiles(t *testing.T) {
+	samples := make([]float32, fftSize*2)
+	for _, value := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+		samples[10] = value
+		if got := Extract(samples, 48_000); got != nil {
+			t.Fatalf("non-finite sample %v produced a profile", value)
+		}
+	}
+	features := make([]float32, FeatureCount)
+	if !Valid(features) {
+		t.Fatal("zero profile should be valid")
+	}
+	for _, value := range []float32{-0.1, 1.1, float32(math.NaN()), float32(math.Inf(1))} {
+		features[0] = value
+		if Valid(features) {
+			t.Fatalf("accepted invalid feature %v", value)
+		}
+	}
+}
