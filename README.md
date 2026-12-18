@@ -68,15 +68,6 @@ path without Cyrillic characters if the test runner cannot load its classes.
 The Android build task produces a debug APK. Production signing needs a
 private release key.
 
-## Releases
-
-Update `version.txt` and add a dated entry with `Ru:` and `En:` notes to
-`changelog.txt`. Both clients, the installer and the release workflow use these
-files. Builds run on pushes and pull requests. Run **Publish release** manually
-to publish the matching notes and Windows and Android builds. Android release
-signing requires the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` repository secrets.
-
 ## Privacy
 
 Preferences and listening history are stored locally. Online searches and
