@@ -19,8 +19,8 @@ func TestArtistMatchesCollaborations(t *testing.T) {
 		{domain.Track{Artists: []string{"A", "CUPSIZE"}}, "Cupsize", true},
 		{domain.Track{Artist: "CUPSIZE2"}, "CUPSIZE", false},
 	} {
-		if got := artistMatches(tc.track, tc.name); got != tc.want {
-			t.Errorf("artistMatches(%v, %q) = %v", tc.track.Artist, tc.name, got)
+		if got := domain.ArtistMatches(tc.track, tc.name); got != tc.want {
+			t.Errorf("ArtistMatches(%v, %q) = %v", tc.track.Artist, tc.name, got)
 		}
 	}
 }

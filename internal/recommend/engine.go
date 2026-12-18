@@ -62,6 +62,13 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		title        string
 	}
 	entries := make([]entry, 0, len(candidates))
+	// Providers and imported profiles may use different tags for the same language.
+	languagePlays := make(map[string]int, len(signals.LanguagePlayCounts))
+	for name, count := range signals.LanguagePlayCounts {
+		if key := domain.LanguageKey(name); key != "" && count > 0 {
+			languagePlays[key] = min(1_000_000, languagePlays[key]+min(count, 1_000_000))
+		}
+	}
 	// Artists, genres and languages repeat across a library. Normalize each
 	// distinct value once, and never lowercase titles inside the sort.
 	lowercase := make(map[string]string)
@@ -74,6 +81,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		return v
 	}
 	languageKeys := make(map[string]string)
+	artistKeys := make(map[string][]string)
 	for i, track := range candidates {
 		language, ok := languageKeys[track.Language]
 		if !ok {
@@ -86,21 +94,42 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		if track.Disliked || signals.DislikedTracks[track.ID] {
 			score -= 100
 		}
-		score -= boundedCount(signals.DislikedArtists[strings.TrimSpace(artist)], 4, 16)
+		// A collaboration can have several credits. Use the strongest matching
+		// signal so extra credits do not multiply its score.
+		artistPlays, artistDislikes := signals.ArtistPlayCounts[artist], signals.DislikedArtists[artist]
+		preferredArtist := signals.PreferredArtists[artist]
+		if len(track.Artists) > 0 || track.Artist != "" {
+			keys, found := artistKeys[track.Artist]
+			if !found || len(track.Artists) > 0 {
+				keys = make([]string, 0, len(track.Artists)+2)
+				for _, name := range domain.ArtistNames(track) {
+					keys = append(keys, lower(name))
+				}
+				if len(track.Artists) == 0 {
+					artistKeys[track.Artist] = keys
+				}
+			}
+			for _, name := range keys {
+				artistPlays = max(artistPlays, signals.ArtistPlayCounts[name])
+				artistDislikes = max(artistDislikes, signals.DislikedArtists[name])
+				preferredArtist = preferredArtist || signals.PreferredArtists[name]
+			}
+		}
+		score -= boundedCount(artistDislikes, 4, 16)
 		score -= boundedCount(signals.DislikedGenres[strings.TrimSpace(genre)], 2, 8)
 		score -= boundedCount(signals.DislikedLanguages[strings.TrimSpace(language)], 1, 4)
 		if track.Liked {
 			score += 20
 		}
-		if signals.PreferredArtists[artist] {
+		if preferredArtist {
 			score += 10
 		}
-		score += boundedCount(signals.ArtistPlayCounts[artist], 2, 18)
+		score += boundedCount(artistPlays, 2, 18)
 		if signals.PreferredGenres[genre] {
 			score += 6
 		}
 		score += boundedCount(signals.GenrePlayCounts[genre], 2, 12)
-		score += boundedCount(signals.LanguagePlayCounts[language], 3, 21)
+		score += boundedCount(languagePlays[language], 3, 21)
 		if signals.RecentlyPlayed[track.ID] || track.ID == signals.CurrentTrack {
 			score -= 15
 		}
@@ -150,8 +179,8 @@ func boundedCount(count, perPlay, limit int) int {
 	if count <= 0 {
 		return 0
 	}
-	if score := count * perPlay; score < limit {
-		return score
+	if count >= (limit+perPlay-1)/perPlay {
+		return limit
 	}
-	return limit
+	return count * perPlay
 }

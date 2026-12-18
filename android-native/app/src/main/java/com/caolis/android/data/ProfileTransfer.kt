@@ -4,6 +4,9 @@ import com.caolis.core.Core
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal fun String.limitProfileName(): String =
+    if (codePointCount(0, length) > 48) substring(0, offsetByCodePoints(0, 48)) else this
+
 data class ProfileTransfer(
     val profileName: String,
     val preferredArtists: Set<String>,
@@ -15,7 +18,11 @@ data class ProfileTransfer(
 )
 
 object ProfileTransferCodec {
-    private const val ENCRYPTED_PREFIX = "caolis-profile:v2:"
+    fun codeLength(value: String): Int? = when {
+        value.startsWith("caolis-profile:v3:") -> 16
+        value.startsWith("caolis-profile:v2:") -> 8
+        else -> null
+    }
 
     data class EncryptedQr(val payload: String, val code: String)
 
@@ -43,8 +50,8 @@ object ProfileTransferCodec {
     }
 
     fun decode(value: String, code: String = ""): ProfileTransfer? = runCatching {
-        require(value.startsWith(ENCRYPTED_PREFIX))
-        require(code.matches(Regex("\\d{8}")))
+        val digits = requireNotNull(codeLength(value))
+        require(code.length == digits && code.all { it in '0'..'9' })
         val normalized = Core.decryptProfileQR(value, code)
         if (normalized.startsWith("{")) {
             val response = JSONObject(normalized)
@@ -52,7 +59,7 @@ object ProfileTransferCodec {
         }
         val json = JSONObject(normalized)
         ProfileTransfer(
-            profileName = json.optString("profileName").take(48),
+            profileName = json.optString("profileName").limitProfileName(),
             preferredArtists = readSet(json.optJSONArray("preferredArtists")),
             preferredGenres = readSet(json.optJSONArray("preferredGenres")),
             artistPlays = readCounts(json.optJSONObject("artistPlays")),

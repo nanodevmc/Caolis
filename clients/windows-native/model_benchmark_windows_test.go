@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/nanodevmc/caolis/internal/audiofeatures"
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -13,7 +14,8 @@ import (
 
 // Representative large library with a populated audio profile and feature cache.
 func BenchmarkRefreshLargeLibrary(b *testing.B) {
-	m, err := newModel(b.TempDir(), func(f func()) { f() }, func() {})
+	posts := make(chan func(), 4)
+	m, err := newModel(b.TempDir(), func(f func()) { posts <- f }, func() {})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -34,6 +36,16 @@ func BenchmarkRefreshLargeLibrary(b *testing.B) {
 	for _, page := range []string{"search", "home", "settings"} {
 		b.Run(page, func(b *testing.B) {
 			m.page, m.query = page, "Artist 123"
+			// Measure steady-state updates after the catalog index is built.
+			m.refreshTracks()
+			for m.rankPending || m.searchIndexPending || m.searchRankPending {
+				select {
+				case f := <-posts:
+					f()
+				case <-time.After(30 * time.Second):
+					b.Fatal("recommendation worker did not finish")
+				}
+			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {

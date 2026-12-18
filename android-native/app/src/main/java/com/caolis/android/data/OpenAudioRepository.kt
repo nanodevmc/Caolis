@@ -7,10 +7,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class SearchPart(val source: String, val tracks: List<Track>, val failed: Boolean = false)
 data class ArtistInfo(val name: String, val summary: String, val pageUrl: String, val artworkUrl: String, val source: String = "Wikipedia")
@@ -27,7 +30,7 @@ class OpenAudioRepository {
                 val key = "$source:$query"
                 try {
                     val cached = cache[key]?.takeIf { System.currentTimeMillis() - it.time < 300_000L }
-                    val tracks = cached?.tracks ?: parseTracks(Core.searchCatalogSourceJSON(query, source)).also {
+                    val tracks = cached?.tracks ?: parseTracks(searchSource(query, source)).also {
                         if (cache.size >= 128) cache.clear()
                         cache[key] = Cached(System.currentTimeMillis(), it)
                     }
@@ -39,6 +42,21 @@ class OpenAudioRepository {
                 }
             }
         }
+    }
+
+    // The Go request owns its HTTP context, so cancellation also stops the network work.
+    private suspend fun searchSource(query: String, source: String): String = suspendCancellableCoroutine { continuation ->
+        val request = Core.startCatalogSearch(query, source)
+        continuation.invokeOnCancellation { Core.cancelCatalogSearch(request) }
+        Dispatchers.IO.dispatch(continuation.context, Runnable {
+            try {
+                val result = Core.awaitCatalogSearchJSON(request)
+                if (continuation.isActive) continuation.resume(result)
+            } catch (error: Exception) {
+                Core.cancelCatalogSearch(request)
+                if (continuation.isActive) continuation.resumeWithException(error)
+            }
+        })
     }
 
     suspend fun artistInfo(name: String, language: String): ArtistInfo? = withContext(Dispatchers.IO) {

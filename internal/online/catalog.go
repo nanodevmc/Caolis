@@ -133,10 +133,7 @@ func (c *Catalog) SearchSource(ctx context.Context, query, source string) ([]dom
 	default:
 		return nil, fmt.Errorf("unknown catalog source %q", source)
 	}
-	if err != nil {
-		return nil, err
-	}
-	return fullTracks(tracks), nil
+	return fullTracks(tracks), err
 }
 
 const MinimumTrackSeconds = 35

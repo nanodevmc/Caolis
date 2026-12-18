@@ -430,7 +430,7 @@ func TestImportedCountsAndArtistMatching(t *testing.T) {
 		t.Fatalf("%v", stats)
 	}
 	track := domain.Track{Artist: "One", Artists: []string{"One", "Two"}}
-	if !artistMatches(track, "two") || artistMatches(track, "Three") {
+	if !domain.ArtistMatches(track, "two") || domain.ArtistMatches(track, "Three") {
 		t.Fatal("artist matching")
 	}
 }

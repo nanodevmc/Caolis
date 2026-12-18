@@ -113,9 +113,19 @@ func TestLyricsFollowRetriesWhenSurfaceIsNotReady(t *testing.T) {
 }
 
 func TestLikeUpdatesCurrentPlayerAndQueue(t *testing.T) {
-	m, err := newModel(t.TempDir(), func(f func()) { f() }, func() {})
+	posts := make(chan func(), 4)
+	m, err := newModel(t.TempDir(), func(f func()) { posts <- f }, func() {})
 	if err != nil {
 		t.Fatal(err)
+	}
+	defer m.settingsWriter.close()
+	apply := func() {
+		select {
+		case f := <-posts:
+			f()
+		case <-time.After(3 * time.Second):
+			t.Fatal("like write did not finish")
+		}
 	}
 	track := domain.Track{ID: "track", Title: "Song", Path: "song.mp3"}
 	m.local.Merge([]domain.Track{track})
@@ -124,6 +134,7 @@ func TestLikeUpdatesCurrentPlayerAndQueue(t *testing.T) {
 	}
 	m.activeTrack, m.hasActive, m.page = track, true, "full"
 	m.like(track)
+	apply()
 	if current, _ := m.current(); !current.Liked {
 		t.Fatal("current player did not reflect the like")
 	}
@@ -133,8 +144,77 @@ func TestLikeUpdatesCurrentPlayerAndQueue(t *testing.T) {
 		t.Fatal("queue did not reflect the like")
 	}
 	m.like(track)
+	apply()
 	if current, _ := m.current(); current.Liked || m.tracks[0].Liked {
 		t.Fatal("unlike did not update both views")
+	}
+}
+
+func TestRapidLikesRemainOrderedWhileSettingsAreBusy(t *testing.T) {
+	posts := make(chan func(), 8)
+	m, err := newModel(t.TempDir(), func(f func()) { posts <- f }, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.settingsWriter.close()
+	track := domain.Track{ID: "track", Title: "Song", Path: "song.mp3"}
+	m.local.Merge([]domain.Track{track})
+	m.activeTrack, m.hasActive, m.page = track, true, "full"
+	started, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = m.settings.Update(func(*preferences.Settings) { close(started); <-release })
+		close(finished)
+	}()
+	<-started
+	// These calls must return while a disk update holds the settings write lock.
+	m.like(track)
+	m.like(track)
+	close(release)
+	<-finished
+	for i := 0; i < 2; i++ {
+		select {
+		case f := <-posts:
+			f()
+		case <-time.After(5 * time.Second):
+			t.Fatal("queued like did not complete")
+		}
+	}
+	if current, _ := m.current(); current.Liked || contains(m.settings.SnapshotPreferences().LikedTrackIDs, track.ID) {
+		t.Fatal("two likes did not cancel each other")
+	}
+}
+
+func TestNavigationHistoryRemainsBounded(t *testing.T) {
+	m, err := newModel(t.TempDir(), func(func()) {}, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 1000; i++ {
+		m.goPage("settings")
+		m.goPage("themes")
+	}
+	if len(m.history) > 64 {
+		t.Fatalf("history grew to %d entries", len(m.history))
+	}
+	m.goPage("back")
+	if m.page != "settings" {
+		t.Fatalf("back returned to %s", m.page)
+	}
+}
+
+func TestBackgroundArtistResultsDoNotRebuildOtherPages(t *testing.T) {
+	visible := domain.Track{ID: "visible"}
+	artistTrack := domain.Track{ID: "artist-track"}
+	changes := 0
+	m := &model{page: "home", tracks: []domain.Track{visible}, artistTracks: []domain.Track{artistTrack}, changed: func() { changes++ }}
+	m.refreshArtistPage()
+	if changes != 0 || len(m.tracks) != 1 || m.tracks[0].ID != visible.ID {
+		t.Fatal("background artist results changed the visible page")
+	}
+	m.page = "artist"
+	m.refreshArtistPage()
+	if changes != 1 || len(m.tracks) != 1 || m.tracks[0].ID != artistTrack.ID {
+		t.Fatal("artist page did not receive its results")
 	}
 }
 

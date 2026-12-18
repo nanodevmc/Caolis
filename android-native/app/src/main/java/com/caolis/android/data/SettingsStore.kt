@@ -39,7 +39,7 @@ class SettingsStore(context: Context) {
 
     var profileName: String
         get() = prefs.getString(KEY_PROFILE_NAME, "").orEmpty()
-        set(value) { prefs.edit().putString(KEY_PROFILE_NAME, value.trim().take(48)).apply() }
+        set(value) { prefs.edit().putString(KEY_PROFILE_NAME, value.trim().limitProfileName()).apply() }
 
     fun preferredArtists(): Set<String> = readSet(KEY_PREFERRED_ARTISTS)
     fun preferredGenres(): Set<String> = readSet(KEY_PREFERRED_GENRES)
@@ -63,10 +63,12 @@ class SettingsStore(context: Context) {
 
     fun likedIds(): Set<String> = prefs.getStringSet(KEY_LIKED, emptySet())?.toSet() ?: emptySet()
 
-    fun setLiked(id: String, liked: Boolean) {
+    fun setLiked(id: String, liked: Boolean, credit: TrackCredit? = null) {
         val next = likedIds().toMutableSet()
         if (liked) next.add(id) else next.remove(id)
         val editor = prefs.edit().putStringSet(KEY_LIKED, next)
+        if (liked && credit != null) editor.putString(KEY_CREDIT_PREFIX + id, encodeCredit(credit))
+        if (!liked && !prefs.contains(KEY_PLAY_PREFIX + id)) editor.remove(KEY_CREDIT_PREFIX + id)
         if (liked) editor.putString(KEY_DISLIKED, encodeDislikes(dislikedTracks().filterNot { it.id == id }))
         editor.apply()
     }
@@ -104,9 +106,43 @@ class SettingsStore(context: Context) {
             .mapValues { (it.value as? Int) ?: 0 }
     }
 
-    fun addPlay(id: String) {
+    fun addPlay(id: String, credit: TrackCredit) {
         val key = KEY_PLAY_PREFIX + id
-        prefs.edit().putInt(key, (prefs.getInt(key, 0) + 1)).apply()
+        prefs.edit()
+            .putInt(key, (prefs.getInt(key, 0).coerceIn(0, 999_999) + 1))
+            .putString(KEY_CREDIT_PREFIX + id, encodeCredit(credit))
+            .apply()
+    }
+
+    private fun encodeCredit(credit: TrackCredit): String =
+        JSONObject().put("artist", credit.artist).put("genre", credit.genre).put("language", credit.language).toString()
+
+    private fun decodeCredit(raw: String): TrackCredit? = runCatching {
+        val json = JSONObject(raw)
+        TrackCredit(json.optString("artist"), json.optString("genre"), json.optString("language"))
+    }.getOrNull()
+
+    fun likedCredits(): List<TrackCredit> = likedIds().mapNotNull { id ->
+        prefs.getString(KEY_CREDIT_PREFIX + id, null)?.let(::decodeCredit)
+    }
+
+    fun listeningCounts(localTracks: List<Track>): ListeningCounts {
+        val values = prefs.all
+        val fallback = localTracks.associateBy(Track::id)
+        val plays = mutableMapOf<String, Int>()
+        val credits = mutableMapOf<String, TrackCredit>()
+        for ((key, value) in values) {
+            if (!key.startsWith(KEY_PLAY_PREFIX)) continue
+            val count = value as? Int ?: continue
+            if (count <= 0) continue
+            val id = key.removePrefix(KEY_PLAY_PREFIX)
+            val stored = (values[KEY_CREDIT_PREFIX + id] as? String)?.let(::decodeCredit)
+            val local = fallback[id]
+            val credit = stored ?: local?.let { TrackCredit(it.artist, it.genre, it.language) } ?: continue
+            plays[id] = count
+            credits[id] = credit
+        }
+        return ListeningHistory.summarize(plays, credits)
     }
 
     private fun readSet(key: String): Set<String> = runCatching {
@@ -155,6 +191,8 @@ class SettingsStore(context: Context) {
         const val KEY_LIKED = "likedIds"
         const val KEY_DISLIKED = "dislikedTracks"
         private const val KEY_PLAY_PREFIX = "plays:"
+        private const val KEY_CREDIT_PREFIX = "credit:"
+        fun isPlayKey(key: String?): Boolean = key?.startsWith(KEY_PLAY_PREFIX) == true
         private const val KEY_AUDIO_PROFILE = "audioFeatureProfile"
         private const val KEY_PROFILE_SAMPLES = "audioFeatureSamples"
         private val THEMES = setOf("dark-lime", "dark-ocean", "dark-violet", "dark-amber")

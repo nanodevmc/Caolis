@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/nanodevmc/caolis/internal/domain"
 )
@@ -19,6 +22,11 @@ import (
 // Playback is left to the source site when no public stream URL is provided.
 var nextData = regexp.MustCompile(`(?s)<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
 var zaycevTrackPath = regexp.MustCompile(`/pages/[0-9]+/([0-9]+)\.shtml`)
+var zaycevPageNumber = regexp.MustCompile(`tracks-page=([0-9]+)`)
+
+type zaycevHTTPError int
+
+func (e zaycevHTTPError) Error() string { return fmt.Sprintf("Zaycev returned HTTP %d", e) }
 
 type zaycevTrack struct {
 	Title           string `json:"track"`
@@ -118,6 +126,12 @@ func decodeZaycevResponse(resp *http.Response, target any) error {
 type zaycevState struct {
 	Props struct {
 		State struct {
+			Artist struct {
+				Info map[string]struct {
+					Name       string `json:"name"`
+					TrackCount int    `json:"trackCount"`
+				} `json:"info"`
+			} `json:"artist"`
 			Playlist struct {
 				Info map[string]zaycevTrack `json:"info"`
 			} `json:"playlist"`
@@ -143,7 +157,7 @@ func (c *Catalog) zaycevPage(ctx context.Context, address string) ([]byte, zayce
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, state, fmt.Errorf("Zaycev returned HTTP %d", resp.StatusCode)
+		return nil, state, zaycevHTTPError(resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -160,11 +174,115 @@ func (c *Catalog) zaycevPage(ctx context.Context, address string) ([]byte, zayce
 }
 
 func (c *Catalog) searchZaycev(ctx context.Context, query string) ([]domain.Track, error) {
+	tracks, _, err := c.SearchZaycevArtistPages(ctx, query, nil)
+	return tracks, err
+}
+
+// Retry a transient page failure once. A missing page or invalid response
+// should not hold up the remaining artist results.
+func (c *Catalog) zaycevArtistPage(ctx context.Context, address string) ([]byte, zaycevState, error) {
+	body, state, err := c.zaycevPage(ctx, address)
+	if err == nil || ctx.Err() != nil {
+		return body, state, err
+	}
+	var status zaycevHTTPError
+	var requestErr *url.Error
+	if !(errors.As(err, &status) && (status == http.StatusTooManyRequests || status >= 500) || errors.As(err, &requestErr)) {
+		return body, state, err
+	}
+	timer := time.NewTimer(250 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return nil, state, ctx.Err()
+	case <-timer.C:
+		return c.zaycevPage(ctx, address)
+	}
+}
+
+// SearchZaycevArtistPages expands an exact artist search into its paginated
+// track list. onPage may be called concurrently as pages arrive. A normal
+// search returns its track results directly without calling onPage.
+func (c *Catalog) SearchZaycevArtistPages(ctx context.Context, query string, onPage func([]domain.Track)) ([]domain.Track, bool, error) {
 	address := endpointWithQuery(strings.TrimRight(c.zaycev, "/")+"/search.html", url.Values{"query_search": {query}})
 	body, state, err := c.zaycevPage(ctx, address)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	id, count := "", 0
+	for candidate, artist := range state.Props.State.Artist.Info {
+		if zaycevID.MatchString(candidate) && strings.EqualFold(strings.TrimSpace(artist.Name), strings.TrimSpace(query)) && artist.TrackCount > count {
+			id, count = candidate, artist.TrackCount
+		}
+	}
+	if id == "" {
+		return c.zaycevTracks(body, state, "", 50), false, nil
+	}
+	address = strings.TrimRight(c.zaycev, "/") + "/artist/" + id + ".shtml"
+	body, state, err = c.zaycevPage(ctx, address)
+	if err != nil {
+		return nil, true, err
+	}
+	pageSize := max(1, len(state.Props.State.Playlist.Info))
+	pages := max(1, 1+(count-1)/pageSize)
+	for _, match := range zaycevPageNumber.FindAllSubmatch(body, -1) {
+		if n, err := strconv.Atoi(string(match[1])); err == nil {
+			pages = max(pages, n)
+		}
+	}
+	pages = min(pages, 100)
+	results := make([][]domain.Track, pages)
+	pageErrors := make([]error, pages)
+	results[0] = c.zaycevTracks(body, state, query, 0)
+	if onPage != nil {
+		onPage(results[0])
+	}
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, 4)
+	for i := 1; i < pages; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			select {
+			case limit <- struct{}{}:
+				defer func() { <-limit }()
+			case <-ctx.Done():
+				return
+			}
+			body, state, err := c.zaycevArtistPage(ctx, address+"?tracks-page="+strconv.Itoa(i+1))
+			if err != nil {
+				pageErrors[i] = err
+				return
+			}
+			results[i] = c.zaycevTracks(body, state, query, 0)
+			if onPage != nil {
+				onPage(results[i])
+			}
+		}(i)
+	}
+	wg.Wait()
+	var tracks []domain.Track
+	seen := make(map[string]bool)
+	for _, page := range results {
+		for _, track := range page {
+			if !seen[track.ID] {
+				seen[track.ID] = true
+				tracks = append(tracks, track)
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return tracks, true, err
+	}
+	for i, err := range pageErrors {
+		if err != nil {
+			return tracks, true, fmt.Errorf("Zaycev artist page %d: %w", i+1, err)
+		}
+	}
+	return tracks, true, nil
+}
+
+func (c *Catalog) zaycevTracks(body []byte, state zaycevState, artist string, limit int) []domain.Track {
 	seen := map[string]bool{}
 	tracks := make([]domain.Track, 0, len(state.Props.State.Playlist.Info))
 	for _, path := range zaycevTrackPath.FindAllString(string(body), -1) {
@@ -174,25 +292,42 @@ func (c *Catalog) searchZaycev(ctx context.Context, query string) ([]domain.Trac
 			continue
 		}
 		seen[id] = true
-		duration := 0
-		parts := strings.Split(item.Duration, ":")
-		if len(parts) == 2 {
-			minutes, _ := strconv.Atoi(parts[0])
-			seconds, _ := strconv.Atoi(parts[1])
-			duration = minutes*60 + seconds
-		}
+		duration := zaycevDuration(item.Duration)
 		art := item.Artwork
 		if u, err := url.Parse(art); err != nil || u.Scheme != "https" {
 			art = ""
 		}
-		tracks = append(tracks, domain.Track{ID: "zaycev-" + id, Title: item.Title, Artist: item.Artist,
+		track := domain.Track{ID: "zaycev-" + id, Title: item.Title, Artist: item.Artist,
 			DurationSeconds: duration, Source: "Zaycev.net", ArtworkURL: art, PageURL: strings.TrimRight(c.zaycev, "/") + path,
-			StreamURL: ZaycevStreamURI(id)})
-		if len(tracks) >= 50 {
+			StreamURL: ZaycevStreamURI(id)}
+		if artist != "" && !domain.ArtistMatches(track, artist) || duration > 0 && duration < MinimumTrackSeconds {
+			continue
+		}
+		tracks = append(tracks, track)
+		if limit > 0 && len(tracks) >= limit {
 			break
 		}
 	}
-	return tracks, nil
+	return tracks
+}
+
+func zaycevDuration(value string) int {
+	parts := strings.Split(value, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0
+	}
+	seconds := 0
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 || n > 1440 || i > 0 && n > 59 {
+			return 0
+		}
+		seconds = seconds*60 + n
+	}
+	if seconds > 86400 {
+		return 0
+	}
+	return seconds
 }
 
 // ZaycevLyrics reads only the text published on the matching public track page.

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"math"
 	"testing"
@@ -9,6 +11,34 @@ import (
 
 type syntheticPCMStream struct {
 	frame, limit int
+}
+
+func TestAdvanceStreamReadsOnlyRequestedPosition(t *testing.T) {
+	p := syntheticPCM(3 * sampleRate)
+	if err := p.advanceStream(context.Background(), 1.25); err != nil {
+		t.Fatal(err)
+	}
+	position, _, _ := p.info()
+	if math.Abs(position-1.25) > 1.0/sampleRate {
+		t.Fatalf("position = %f", position)
+	}
+	buf := make([]byte, bytesPerFrame)
+	if n, err := p.Read(buf); n != len(buf) || err != nil {
+		t.Fatalf("resume read: n=%d err=%v", n, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := p.advanceStream(ctx, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled advance: %v", err)
+	}
+	for _, value := range []float64{-1, math.NaN(), math.Inf(1), 1e30} {
+		if err := p.advanceStream(context.Background(), value); err == nil {
+			t.Fatalf("accepted invalid position %v", value)
+		}
+	}
+	if err := syntheticPCM(100).advanceStream(context.Background(), 1); !errors.Is(err, io.EOF) {
+		t.Fatalf("advance past end: %v", err)
+	}
 }
 
 func (s *syntheticPCMStream) Stream(dst [][2]float64) (int, bool) {

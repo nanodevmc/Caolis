@@ -11,7 +11,7 @@ func TestLanguageNamesAndKeys(t *testing.T) {
 			t.Errorf("LanguageName(%q, ru) = %q", value, got)
 		}
 	}
-	for _, value := range []string{"", "und", "unknown", "mul", "zxx"} {
+	for _, value := range []string{"", "und", "unknown", "mul", "zxx", "und-Latn", "unknown language", "mul/eng"} {
 		if got := LanguageKey(value); got != "" {
 			t.Errorf("unknown language %q became %q", value, got)
 		}

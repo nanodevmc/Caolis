@@ -7,29 +7,36 @@ import (
 	"github.com/nanodevmc/caolis/internal/player"
 )
 
-func TestNextAfterFailure(t *testing.T) {
-	s := player.State{CurrentID: "b", Queue: []domain.Track{{ID: "a"}, {ID: "b"}, {ID: "c"}}}
+func TestSkipFailedPreservesQueueAtEnd(t *testing.T) {
+	q := player.NewQueue()
+	if err := q.Replace([]domain.Track{{ID: "a"}, {ID: "b"}, {ID: "c"}}, "b"); err != nil {
+		t.Fatal(err)
+	}
 	failed := map[string]bool{"b": true}
-	if next, ok := nextAfterFailure(s, failed); !ok || next.ID != "c" {
+	if next, ok := q.SkipFailed(failed); !ok || next.ID != "c" {
 		t.Fatal("expected next track")
 	}
 	failed["c"] = true
-	if _, ok := nextAfterFailure(s, failed); ok {
+	if _, ok := q.SkipFailed(failed); ok || q.Status().CurrentID != "c" {
 		t.Fatal("should stop at queue end")
 	}
-	s.Repeat = true
-	if next, ok := nextAfterFailure(s, failed); !ok || next.ID != "a" {
+	q.SetOptions(true, false)
+	if next, ok := q.SkipFailed(failed); !ok || next.ID != "a" {
 		t.Fatal("expected repeat to wrap")
 	}
 	failed["a"] = true
-	if _, ok := nextAfterFailure(s, failed); ok {
+	if _, ok := q.SkipFailed(failed); ok || q.Status().CurrentID != "a" {
 		t.Fatal("all tracks failed")
 	}
 }
 
 func TestFailureRecoveryRespectsRepeatedTrackPosition(t *testing.T) {
-	s := player.State{CurrentID: "a", CurrentIndex: 2, Queue: []domain.Track{{ID: "a"}, {ID: "b"}, {ID: "a"}, {ID: "c"}}}
-	next, ok := nextAfterFailure(s, map[string]bool{"a": true})
+	q := player.NewQueue()
+	if err := q.Replace([]domain.Track{{ID: "a"}, {ID: "b"}, {ID: "a"}, {ID: "c"}}, "b"); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = q.Next()
+	next, ok := q.SkipFailed(map[string]bool{"a": true})
 	if !ok || next.ID != "c" {
 		t.Fatalf("got %+v, %v", next, ok)
 	}

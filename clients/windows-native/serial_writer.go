@@ -2,34 +2,33 @@ package main
 
 import "sync"
 
-type statsJob struct {
+type writeJob struct {
 	write func() error
 	done  func(error)
 }
 
-// statsWriter preserves every listening event in order while keeping disk
-// writes off the UI thread. Shutdown drains the queue before returning.
-type statsWriter struct {
+// serialWriter keeps ordered disk writes off the UI thread and drains on close.
+type serialWriter struct {
 	mu      sync.Mutex
 	post    func(func())
-	jobs    []statsJob
+	jobs    []writeJob
 	wake    chan struct{}
 	done    chan struct{}
 	started bool
 	closed  bool
 }
 
-func newStatsWriter(post func(func())) *statsWriter {
-	return &statsWriter{post: post, wake: make(chan struct{}, 1), done: make(chan struct{})}
+func newSerialWriter(post func(func())) *serialWriter {
+	return &serialWriter{post: post, wake: make(chan struct{}, 1), done: make(chan struct{})}
 }
 
-func (w *statsWriter) submit(write func() error, done func(error)) {
+func (w *serialWriter) submit(write func() error, done func(error)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
 		return
 	}
-	w.jobs = append(w.jobs, statsJob{write, done})
+	w.jobs = append(w.jobs, writeJob{write, done})
 	if !w.started {
 		w.started = true
 		go w.run()
@@ -40,7 +39,7 @@ func (w *statsWriter) submit(write func() error, done func(error)) {
 	}
 }
 
-func (w *statsWriter) run() {
+func (w *serialWriter) run() {
 	defer close(w.done)
 	for range w.wake {
 		for {
@@ -64,7 +63,7 @@ func (w *statsWriter) run() {
 	}
 }
 
-func (w *statsWriter) close() {
+func (w *serialWriter) close() {
 	w.mu.Lock()
 	if !w.closed {
 		w.closed = true

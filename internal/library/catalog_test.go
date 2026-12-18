@@ -53,3 +53,45 @@ func TestCatalogSortedSnapshotInvalidatesOnChanges(t *testing.T) {
 		t.Fatalf("merge did not invalidate order: %+v", got)
 	}
 }
+
+func TestCatalogMetadataUpdatePreservesSortedSnapshot(t *testing.T) {
+	c := NewCatalog()
+	c.Upsert([]domain.Track{{ID: "a", Artist: "Artist", Title: "Alpha"}, {ID: "b", Artist: "Artist", Title: "Beta"}})
+	before := c.All()
+	c.Upsert([]domain.Track{{ID: "a", Artist: "Artist", Title: "Alpha", Liked: true}})
+	if c.sorted == nil || !c.All()[0].Liked || before[0].Liked {
+		t.Fatal("metadata update rebuilt or modified the previous snapshot")
+	}
+	c.Update("b", func(track *domain.Track) { track.Title = "Aardvark" })
+	if got := c.All(); got[0].ID != "b" || got[1].ID != "a" {
+		t.Fatalf("title change did not reorder the catalog: %+v", got)
+	}
+	c.Upsert([]domain.Track{{ID: "c", Artist: "A", Title: "New"}})
+	if got := c.All(); len(got) != 3 || got[0].ID != "c" {
+		t.Fatalf("new track did not reorder the catalog: %+v", got)
+	}
+	c.Update("a", func(track *domain.Track) { track.ID = "other" })
+	if got, ok := c.Get("a"); !ok || got.ID != "a" {
+		t.Fatalf("update changed the catalog key: %+v", got)
+	}
+}
+
+func TestSetLikedIDsDoesNotSortAndUpdatesCachedSnapshot(t *testing.T) {
+	c := NewCatalog()
+	c.Upsert([]domain.Track{{ID: "a", Title: "A"}, {ID: "b", Title: "B", Liked: true}})
+	c.SetLikedIDs(map[string]bool{"a": true})
+	if c.sorted != nil {
+		t.Fatal("updating likes sorted the catalog")
+	}
+	before := c.All()
+	revision := c.Revision()
+	c.SetLikedIDs(map[string]bool{"a": true})
+	if c.Revision() != revision {
+		t.Fatal("unchanged likes invalidated the catalog")
+	}
+	c.SetLikedIDs(map[string]bool{"b": true})
+	after := c.All()
+	if !before[0].Liked || before[1].Liked || after[0].Liked || !after[1].Liked {
+		t.Fatalf("before=%+v after=%+v", before, after)
+	}
+}

@@ -466,7 +466,7 @@ func (d *desktop) view(mini bool) view {
 	if mini {
 		page = "mini"
 	}
-	v := view{page: page, lang: cfg.Language, theme: cfg.Theme, query: m.query, notice: m.notice, artist: m.artist, profile: cfg.ProfileName, tracks: m.tracks, current: current, hasCurrent: ok, playing: state.IsPlaying, loading: m.loading, searching: m.searching, scanning: m.scanning, wave: m.wave, position: m.position, duration: m.duration, volume: state.Volume, levels: m.levels, scroll: m.scroll, lyricLoading: m.lyricLoading, intro: d.intro, qr: d.qrCode, outputs: d.outputs}
+	v := view{page: page, lang: cfg.Language, theme: cfg.Theme, query: m.query, notice: m.notice, artist: m.artist, profile: cfg.ProfileName, tracks: m.tracks, current: current, hasCurrent: ok, playing: state.IsPlaying, loading: m.loading, searching: m.searching || m.searchIndexPending || m.searchRankPending, scanning: m.scanning, ranking: m.rankPending, wave: m.wave, position: m.position, duration: m.duration, volume: state.Volume, levels: m.levels, scroll: m.scroll, lyricLoading: m.lyricLoading, intro: d.intro, qr: d.qrCode, outputs: d.outputs}
 	if page == "lyrics" {
 		v.lyricLines = m.lyricLines
 		v.overlayPage = m.previousPage
@@ -845,6 +845,9 @@ func (d *desktop) shutdown() {
 	if d.m.statsWriter != nil {
 		d.m.statsWriter.close()
 	}
+	if d.m.settingsWriter != nil {
+		d.m.settingsWriter.close()
+	}
 	if d.m.audio != nil {
 		d.m.audio.close()
 	}
@@ -1051,15 +1054,19 @@ func (d *desktop) action(a string) {
 		switch m.page {
 		case "themes":
 			if contains([]string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"}, key) {
-				if d.changeSetting(func(s *preferences.Settings) { s.Theme = key }) {
-					m.goPage("back")
-				}
+				d.changeSetting(func(s *preferences.Settings) { s.Theme = key }, func() {
+					if m.page == "themes" {
+						m.goPage("back")
+					}
+				})
 			}
 		case "languages":
 			if key == "en" || key == "ru" {
-				if d.changeSetting(func(s *preferences.Settings) { s.Language = key }) {
-					m.goPage("back")
-				}
+				d.changeSetting(func(s *preferences.Settings) { s.Language = key }, func() {
+					if m.page == "languages" {
+						m.goPage("back")
+					}
+				})
 			}
 		}
 		return
@@ -1286,15 +1293,19 @@ func (d *desktop) action(a string) {
 		}
 	}
 }
-func (d *desktop) changeSetting(f func(*preferences.Settings)) bool {
-	if err := d.m.settings.Update(f); err != nil {
-		d.m.fail(err)
+func (d *desktop) changeSetting(f func(*preferences.Settings), after ...func()) {
+	d.m.writeSetting(f, func(err error) {
+		if err != nil {
+			d.m.fail(err)
+			d.refresh()
+			return
+		}
+		d.m.notice = ""
+		if len(after) > 0 {
+			after[0]()
+		}
 		d.refresh()
-		return false
-	}
-	d.m.notice = ""
-	d.refresh()
-	return true
+	})
 }
 func (d *desktop) finishIntro() {
 	_ = os.WriteFile(filepath.Join(d.m.root, "intro-complete"), []byte("1"), 0600)
@@ -1388,7 +1399,7 @@ func (d *desktop) editProfile() {
 	if !ok {
 		return
 	}
-	name := strings.TrimSpace(v[0])
+	name := profile.LimitName(v[0])
 	d.changeSetting(func(s *preferences.Settings) { s.ProfileName = name })
 }
 func (d *desktop) exportProfile() {

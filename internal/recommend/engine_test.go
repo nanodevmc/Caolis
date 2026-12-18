@@ -39,6 +39,22 @@ func TestRankLearnsPreferredLanguageFromListeningHistory(t *testing.T) {
 	}
 }
 
+func TestRankCombinesLanguageAliasesFromImportedProfiles(t *testing.T) {
+	got := Rank([]domain.Track{
+		{ID: "en", Title: "A", Language: "en"},
+		{ID: "ru", Title: "B", Language: "Русский"},
+	}, Signals{LanguagePlayCounts: map[string]int{"ru-RU": 2, "Russian": 3, "eng": 4, "und": 100}})
+	if got[0].Track.ID != "ru" || got[0].Score != 15 || got[1].Score != 12 {
+		t.Fatalf("language aliases were not combined: %+v", got)
+	}
+}
+
+func TestBoundedCountDoesNotOverflow(t *testing.T) {
+	if got := boundedCount(int(^uint(0)>>1), 4, 24); got != 24 {
+		t.Fatalf("large count: got %d, want 24", got)
+	}
+}
+
 func TestRankUsesSharedAcousticProfile(t *testing.T) {
 	profile := make([]float32, 128)
 	similar := make([]float32, 128)
@@ -67,5 +83,18 @@ func TestDislikesLowerRelatedPreferenceSignals(t *testing.T) {
 	got := Rank([]domain.Track{disliked, {ID: "b", Artist: "Artist", Genre: "Rock", Language: "Russian"}, {ID: "c", Artist: "Other"}}, signals)
 	if got[0].Track.ID != "c" || got[2].Track.ID != "a" {
 		t.Fatalf("unexpected ranking: %+v", got)
+	}
+}
+
+func TestRankRecognizesIndividualCollaborationCredits(t *testing.T) {
+	got := Rank([]domain.Track{
+		{ID: "other", Title: "A", Artist: "Other"},
+		{ID: "collab", Title: "B", Artist: "First & Nova", Artists: []string{"First", "Nova"}},
+	}, Signals{
+		PreferredArtists: map[string]bool{"nova": true},
+		ArtistPlayCounts: map[string]int{"first": 2, "nova": 3},
+	})
+	if got[0].Track.ID != "collab" || got[0].Score != 16 {
+		t.Fatalf("collaboration credits were not combined correctly: %+v", got)
 	}
 }

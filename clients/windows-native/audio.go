@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -60,6 +61,9 @@ func openStreamingPCM(stream *cachedStream, seconds int) (*pcmSource, error) {
 	p := &pcmSource{decoder: d, format: format, network: stream}
 	p.setVolume(1)
 	p.resetStream()
+	// The catalogue duration can be inaccurate. Hold a short tail so the
+	// actual end of a stream fades out even when its length is unknown.
+	p.stream = newTailFader(p.stream, sampleRate/2)
 	p.length = int64(max(0, seconds)) * sampleRate
 	p.publish()
 	return p, nil
@@ -69,6 +73,31 @@ func (p *pcmSource) abort() {
 	if p != nil && p.network != nil {
 		p.network.abort()
 	}
+}
+
+// Advance a newly opened stream without sending samples to an output device.
+// Playback can resume as soon as the requested portion has arrived, while the
+// remainder continues downloading into the cache.
+func (p *pcmSource) advanceStream(ctx context.Context, seconds float64) error {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 || seconds >= float64(1<<63-1)/(sampleRate*bytesPerFrame) {
+		return errors.New("invalid stream position")
+	}
+	remaining := int64(seconds*sampleRate) * bytesPerFrame
+	var buf [8192]byte
+	for remaining > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, err := p.Read(buf[:min(int64(len(buf)), remaining)])
+		remaining -= int64(n)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.ErrNoProgress
+		}
+	}
+	return nil
 }
 
 type pcmTelemetry struct {

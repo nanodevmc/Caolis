@@ -55,12 +55,18 @@ func TestRendererRepeatedFramesDoesNotLeakGDI(t *testing.T) {
 		r.paint(canvas, s, walk.Rectangle{}, "", p, v.levels, true, 0, "", 1, 200)
 	}
 	before := gdiResources(t)
-	for i := 0; i < 500; i++ {
+	frames := 500
+	if testing.Short() {
+		// Race-instrumented GDI drawing is much slower. The regular test and
+		// the opt-in visual soak cover the longer runs.
+		frames = 20
+	}
+	for i := 0; i < frames; i++ {
 		v.levels[i%len(v.levels)] = float64(i%100) / 100
 		r.paint(canvas, s, walk.Rectangle{}, "", p, v.levels, true, float64(i)/10, "", float64(i%200), 200)
 	}
 	if after := gdiResources(t); after > before+4 {
-		t.Fatalf("GDI handles grew from %d to %d over 500 frames", before, after)
+		t.Fatalf("GDI handles grew from %d to %d over %d frames", before, after, frames)
 	}
 }
 

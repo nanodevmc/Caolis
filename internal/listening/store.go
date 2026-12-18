@@ -33,10 +33,17 @@ type Signals struct {
 }
 
 type Store struct {
-	mu      sync.RWMutex
-	writeMu sync.Mutex
-	path    string
-	tracks  map[string]TrackStats // immutable after publication
+	mu       sync.RWMutex
+	writeMu  sync.Mutex
+	path     string
+	tracks   map[string]TrackStats // immutable after publication
+	revision uint64
+}
+
+func (s *Store) Revision() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.revision
 }
 
 func Open(path string) (*Store, error) {
@@ -163,6 +170,7 @@ func (s *Store) update(track domain.Track, change func(*TrackStats)) error {
 	}
 	s.mu.Lock()
 	s.tracks = next
+	s.revision++
 	s.mu.Unlock()
 	return nil
 }

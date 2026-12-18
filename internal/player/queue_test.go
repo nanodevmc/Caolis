@@ -98,3 +98,128 @@ func TestStatusMatchesSnapshot(t *testing.T) {
 		t.Fatalf("status %+v differs from snapshot %+v", status, s)
 	}
 }
+
+func TestShuffleVisitsEachOccurrenceAndRestoresHistory(t *testing.T) {
+	q := NewQueue()
+	tracks := []domain.Track{{ID: "a"}, {ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}
+	if err := q.Replace(tracks, "b"); err != nil {
+		t.Fatal(err)
+	}
+	q.SetOptions(false, true)
+	visited := map[int]bool{q.Status().CurrentIndex: true}
+	_, _ = q.Next()
+	first := q.Status().CurrentIndex
+	visited[first] = true
+	_, _ = q.Next()
+	second := q.Status().CurrentIndex
+	visited[second] = true
+	if _, err := q.Previous(); err != nil || q.Status().CurrentIndex != first {
+		t.Fatalf("previous did not follow shuffle history: %+v, %v", q.Snapshot(), err)
+	}
+	restored := NewQueue()
+	if err := restored.Restore(q.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restored.Next(); err != nil || restored.Status().CurrentIndex != second {
+		t.Fatalf("restored shuffle order changed: %+v, %v", restored.Snapshot(), err)
+	}
+	for len(visited) < len(tracks) {
+		if _, err := restored.Next(); err != nil {
+			t.Fatal(err)
+		}
+		index := restored.Status().CurrentIndex
+		if visited[index] {
+			t.Fatalf("shuffle repeated index %d: %+v", index, restored.Snapshot())
+		}
+		visited[index] = true
+	}
+	_, _ = restored.Next()
+	if restored.Status().IsPlaying {
+		t.Fatal("shuffle continued after the final track")
+	}
+	restored.SetOptions(true, true)
+	last := restored.Status().CurrentIndex
+	_, _ = restored.Next()
+	if !restored.Status().IsPlaying || restored.Status().CurrentIndex == last {
+		t.Fatal("repeat did not start a new shuffled pass")
+	}
+}
+
+func TestShuffleRepeatPassesIncludeEveryTrack(t *testing.T) {
+	tracks := []domain.Track{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}, {ID: "e"}}
+	q := NewQueue()
+	if err := q.Replace(tracks, tracks[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	q.SetOptions(true, true)
+	current := tracks[0]
+	for pass := 0; pass < 100; pass++ {
+		seen := map[string]bool{current.ID: true}
+		for i := 1; i < len(tracks); i++ {
+			var err error
+			current, err = q.Next()
+			if err != nil || seen[current.ID] {
+				t.Fatalf("pass %d repeated %q: %v", pass, current.ID, err)
+			}
+			seen[current.ID] = true
+		}
+		previous := current.ID
+		var err error
+		current, err = q.Next()
+		if err != nil || current.ID == previous {
+			t.Fatalf("pass boundary repeated %q: %v", previous, err)
+		}
+	}
+}
+
+func TestSkipFailedFollowsShuffleAndPreservesStateWhenExhausted(t *testing.T) {
+	tracks := []domain.Track{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}}
+	q := NewQueue()
+	if err := q.Replace(tracks, "a"); err != nil {
+		t.Fatal(err)
+	}
+	q.SetOptions(false, true)
+	state := q.Snapshot()
+	second := tracks[state.ShuffleOrder[1]].ID
+	third := tracks[state.ShuffleOrder[2]].ID
+	if next, ok := q.SkipFailed(map[string]bool{"a": true, second: true}); !ok || next.ID != third {
+		t.Fatalf("expected shuffle item %q, got %+v, %v", third, next, ok)
+	}
+	before := q.Snapshot()
+	if _, ok := q.SkipFailed(map[string]bool{"a": true, "b": true, "c": true, "d": true}); ok {
+		t.Fatal("all tracks failed")
+	}
+	after := q.Snapshot()
+	if after.CurrentIndex != before.CurrentIndex || after.ShuffleCursor != before.ShuffleCursor || after.Position != before.Position || after.IsPlaying != before.IsPlaying {
+		t.Fatalf("failed skip changed state: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestShuffleOrderSurvivesEditsAndRejectsInvalidSavedOrder(t *testing.T) {
+	q := NewQueue()
+	_ = q.Replace([]domain.Track{{ID: "a"}, {ID: "b"}, {ID: "c"}}, "a")
+	q.SetOptions(false, true)
+	_, _ = q.Next()
+	current := q.Status().CurrentID
+	q.Add(domain.Track{ID: "d"}, domain.Track{ID: "e"})
+	_, _ = q.Remove("a")
+	if current != "a" && q.Status().CurrentID != current {
+		t.Fatal("removing another track changed the current item")
+	}
+	state := q.Snapshot()
+	if len(state.ShuffleOrder) != len(state.Queue) || state.ShuffleOrder[state.ShuffleCursor] != state.CurrentIndex {
+		t.Fatalf("invalid order after edits: %+v", state)
+	}
+	state.ShuffleOrder[0] = 999
+	restored := NewQueue()
+	if err := restored.Restore(state); err != nil {
+		t.Fatal(err)
+	}
+	if got := restored.Snapshot(); got.ShuffleOrder[got.ShuffleCursor] != got.CurrentIndex || got.ShuffleOrder[0] == 999 {
+		t.Fatalf("invalid saved shuffle was not repaired: %+v", got)
+	}
+	restored.SetOptions(false, false)
+	if len(restored.Snapshot().ShuffleOrder) != 0 {
+		t.Fatal("disabled shuffle retained its order")
+	}
+}

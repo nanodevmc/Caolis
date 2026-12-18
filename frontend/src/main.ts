@@ -416,7 +416,7 @@ function showImportProfile() {
       <p>${safe(label("Choose a QR image or paste its contents, then enter the code shown on the other device.", "Выбери изображение QR или вставь его содержимое и введи код с другого устройства."))}</p>
       <label class="dialog-field">${safe(label("QR image", "Изображение QR"))}<input type="file" accept="image/*" id="qr-file"></label>
       <label class="dialog-field">${safe(label("QR contents", "Содержимое QR"))}<textarea id="qr-payload" rows="3" maxlength="12000" autocomplete="off"></textarea></label>
-      <label class="dialog-field">${safe(t("pairCode"))}<input id="qr-code" type="password" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="off"></label>
+      <label class="dialog-field">${safe(t("pairCode"))}<input id="qr-code" type="password" inputmode="numeric" pattern="[0-9]{8}|[0-9]{16}" maxlength="16" autocomplete="off"></label>
       <p class="dialog-status" role="status"></p><div class="dialog-actions">
       <button class="button-secondary" data-cancel>${safe(t("close"))}</button>
       <button class="button-primary" data-import>${safe(label("Import", "Импортировать"))}</button></div></section>`;
@@ -425,6 +425,7 @@ function showImportProfile() {
     const status = modal.querySelector<HTMLElement>(".dialog-status")!;
     const button = modal.querySelector<HTMLButtonElement>("[data-import]")!;
     const fail = () => { status.textContent = label("Could not read the QR or verify the code.", "Не удалось прочитать QR или проверить код."); };
+    const codeLength = (value: string) => value.startsWith("caolis-profile:v3:") ? 16 : value.startsWith("caolis-profile:v2:") ? 8 : 0;
     modal.querySelector<HTMLInputElement>("#qr-file")!.addEventListener("change", async event => {
         const file = (event.target as HTMLInputElement).files?.[0];
         if (!file) return;
@@ -441,7 +442,7 @@ function showImportProfile() {
                 context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
                 const data = context.getImageData(0, 0, canvas.width, canvas.height);
                 const result = jsQR(data.data, data.width, data.height);
-                if (!result || !result.data.startsWith("caolis-profile:v2:")) throw Error("Invalid QR");
+                if (!result || !codeLength(result.data)) throw Error("Invalid QR");
                 payload.value = result.data;
                 status.textContent = "";
             } finally { bitmap.close(); }
@@ -450,7 +451,8 @@ function showImportProfile() {
     modal.addEventListener("click", async event => {
         if (event.target === modal || (event.target as HTMLElement).closest("[data-cancel]")) { modal.remove(); return; }
         if (!(event.target as HTMLElement).closest("[data-import]")) return;
-        if (!payload.value.trim().startsWith("caolis-profile:v2:") || !/^\d{8}$/.test(code.value)) { fail(); return; }
+        const digits = codeLength(payload.value.trim());
+        if (!digits || code.value.length !== digits || !/^[0-9]+$/.test(code.value)) { fail(); return; }
         button.disabled = true;
         try {
             await AppService.ImportProfileBundle(payload.value.trim(), code.value);

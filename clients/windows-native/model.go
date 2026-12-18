@@ -22,7 +22,6 @@ import (
 	"github.com/nanodevmc/caolis/internal/player"
 	"github.com/nanodevmc/caolis/internal/preferences"
 	"github.com/nanodevmc/caolis/internal/profile"
-	"github.com/nanodevmc/caolis/internal/recommend"
 )
 
 // model is mutated only on the UI thread. Workers return through post.
@@ -30,7 +29,7 @@ type model struct {
 	root                                                string
 	settings                                            *preferences.Store
 	stats                                               *listening.Store
-	statsWriter                                         *statsWriter
+	statsWriter, settingsWriter                         *serialWriter
 	closing                                             bool
 	local                                               *library.Catalog
 	remote                                              *online.Catalog
@@ -45,6 +44,17 @@ type model struct {
 	history                                             []string
 	pageScroll                                          map[string]int
 	results, tracks, artistTracks                       []domain.Track
+	searchIndex                                         []searchEntry
+	searchRevision                                      uint64
+	searchIndexPending                                  bool
+	searchResultsRevision                               uint64
+	searchRankKey                                       searchRankKey
+	searchRanked                                        []domain.Track
+	searchRankPending                                   bool
+	rankKey                                             recommendationKey
+	rankedTracks                                        []domain.Track
+	rankedAt                                            time.Time
+	rankPending                                         bool
 	artist                                              string
 	artistInfo                                          *online.ArtistInfo
 	activeTrack                                         domain.Track
@@ -62,6 +72,7 @@ type model struct {
 	loadID, searchID, artistID, lyricID, scanID         int
 	restored                                            player.Session
 	failedTracks                                        map[string]bool
+	savedPending                                        map[string]bool
 }
 
 func newModel(root string, post func(func()), changed func()) (*model, error) {
@@ -78,7 +89,8 @@ func newModel(root string, post func(func()), changed func()) (*model, error) {
 	}
 	m := &model{root: root, settings: settings, stats: stats, local: library.NewCatalog(), remote: online.NewCatalog(), lyricProvider: lyrics.NewProvider(), queue: player.NewQueue(), sessions: player.NewSessionStore(filepath.Join(root, "session.json")), post: post, changed: changed, page: "home", pageScroll: make(map[string]int)}
 	m.sessionWriter = newSessionWriter(m.sessions)
-	m.statsWriter = newStatsWriter(post)
+	m.statsWriter = newSerialWriter(post)
+	m.settingsWriter = newSerialWriter(post)
 	_ = m.queue.SetVolume(settings.Snapshot().Volume)
 	m.restored, _ = m.sessions.Load()
 	return m, nil
@@ -119,15 +131,15 @@ func (m *model) scan() {
 			cancel()
 			m.scanCancel = nil
 			for _, folder := range scanned {
-				m.local.RemoveRoot(folder)
+				m.local.ForgetRoot(folder)
 			}
-			m.local.Merge(found)
-			m.local.Merge(m.settings.Snapshot().SavedOnlineTracks)
+			m.local.Upsert(found)
+			m.local.Upsert(m.settings.Snapshot().SavedOnlineTracks)
 			m.applyLikes()
 			m.scanning = false
 			if len(m.restored.State.Queue) > 0 {
 				m.restored.State = resolveSessionQueue(m.restored.State, m.local.Get)
-				m.local.Merge(m.restored.State.Queue)
+				m.local.Upsert(m.restored.State.Queue)
 				if m.queue.Restore(m.restored.State) == nil {
 					state := m.queue.Snapshot()
 					if state.CurrentIndex >= 0 && state.CurrentIndex < len(state.Queue) {
@@ -152,9 +164,7 @@ func (m *model) applyLikes() {
 	for _, id := range m.settings.SnapshotPreferences().LikedTrackIDs {
 		liked[id] = true
 	}
-	for _, t := range m.local.All() {
-		m.local.Update(t.ID, func(x *domain.Track) { x.Liked = liked[x.ID] })
-	}
+	m.local.SetLikedIDs(liked)
 }
 
 func (m *model) current() (domain.Track, bool) {
@@ -173,7 +183,7 @@ func (m *model) goPage(page string) {
 			m.history = m.history[:n-1]
 		}
 	} else if page != m.page {
-		m.history = append(m.history, m.page)
+		m.pushHistory(m.page)
 	}
 	if page != m.page {
 		m.pageScroll[m.page] = m.scroll
@@ -184,6 +194,17 @@ func (m *model) goPage(page string) {
 	m.notice = ""
 	m.refreshTracks()
 	m.changed()
+}
+
+// Keep navigation useful during long listening sessions without growing forever.
+func (m *model) pushHistory(page string) {
+	const limit = 64
+	if len(m.history) == limit {
+		copy(m.history, m.history[1:])
+		m.history[limit-1] = page
+		return
+	}
+	m.history = append(m.history, page)
 }
 
 func normalizeText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
@@ -216,11 +237,14 @@ func newSearchMatcher(query string) searchMatcher {
 }
 
 func (m searchMatcher) score(t domain.Track) int {
+	return m.scoreText(searchText(t.Artist), searchText(t.Title), searchText(t.Album))
+}
+
+func (m searchMatcher) scoreText(artist, title, album string) int {
 	q := m.query
 	if q == "" {
 		return 0
 	}
-	artist, title, album := searchText(t.Artist), searchText(t.Title), searchText(t.Album)
 	switch {
 	case artist == q || title == q:
 		return 100
@@ -261,48 +285,7 @@ func mergeSearchResults(local, online []domain.Track, query string) []domain.Tra
 	if strings.TrimSpace(query) == "" {
 		return local
 	}
-	type match struct {
-		track domain.Track
-		score int
-	}
-	quality := func(t domain.Track) int {
-		if t.Path != "" {
-			return 2
-		}
-		if t.StreamURL != "" {
-			return 1
-		}
-		return 0
-	}
-	var matches []match
-	matcher := newSearchMatcher(query)
-	index := make(map[string]int, len(local)+len(online))
-	for _, list := range [][]domain.Track{local, online} {
-		for _, track := range list {
-			score := matcher.score(track)
-			if score == 0 {
-				continue
-			}
-			key := trackKey(track)
-			if key == "|" {
-				key = track.ID
-			}
-			if i, ok := index[key]; ok {
-				if quality(track) > quality(matches[i].track) {
-					matches[i] = match{track, score}
-				}
-				continue
-			}
-			index[key] = len(matches)
-			matches = append(matches, match{track, score})
-		}
-	}
-	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
-	result := make([]domain.Track, len(matches))
-	for i, m := range matches {
-		result[i] = m.track
-	}
-	return result
+	return mergeIndexedSearchResults(indexSearchTracks(local), online, query)
 }
 
 func (m *model) refreshTracks() {
@@ -310,6 +293,10 @@ func (m *model) refreshTracks() {
 	// navigation without copying or sorting the whole library on every update.
 	switch m.page {
 	case "lyrics", "full", "settings", "themes", "languages", "quick-actions", "outputs", "profile", "qr":
+		return
+	}
+	if m.page == "home" || m.page == "wave" {
+		m.refreshRecommendations()
 		return
 	}
 	var disliked map[string]bool
@@ -320,6 +307,18 @@ func (m *model) refreshTracks() {
 		for i := range tracks {
 			tracks[i].Disliked = disliked[tracks[i].ID]
 		}
+	}
+	if m.page == "search" {
+		m.tracks = m.searchTracks()
+		markDislikes(m.tracks)
+		liked := make(map[string]bool)
+		for _, id := range m.settings.SnapshotPreferences().LikedTrackIDs {
+			liked[id] = true
+		}
+		for i := range m.tracks {
+			m.tracks[i].Liked = liked[m.tracks[i].ID]
+		}
+		return
 	}
 	switch m.page {
 	case "queue":
@@ -347,9 +346,6 @@ func (m *model) refreshTracks() {
 	}
 	for i := range all {
 		all[i].Liked = liked[all[i].ID]
-		if m.page == "home" || m.page == "wave" {
-			all[i].AudioFeatures = m.settings.TrackFeatures(all[i].ID)
-		}
 	}
 	switch m.page {
 	case "liked":
@@ -358,15 +354,6 @@ func (m *model) refreshTracks() {
 			if t.Liked {
 				m.tracks = append(m.tracks, t)
 			}
-		}
-	case "search":
-		m.tracks = mergeSearchResults(all, m.results, m.query)
-	case "wave", "home":
-		s := m.profileSignals(cfg)
-		ranked := recommend.Rank(all, recommend.Signals{ArtistPlayCounts: s.ArtistPlays, GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays, TrackPlayCounts: s.TrackPlays, TrackSkipCounts: s.TrackSkips, RecentlyPlayed: s.RecentTracks, CurrentTrack: m.queue.Status().CurrentID, AudioProfile: cfg.AudioProfile}.WithDislikes(s.Disliked))
-		m.tracks = make([]domain.Track, len(ranked))
-		for i, r := range ranked {
-			m.tracks[i] = r.Track
 		}
 	default:
 		m.tracks = all
@@ -387,6 +374,7 @@ func trackKey(t domain.Track) string { return normalizeText(t.Title) + "|" + nor
 func (m *model) search(q string) {
 	m.query = q
 	m.results = nil
+	m.searchResultsRevision++
 	m.scroll = 0
 	m.searchID++
 	id := m.searchID
@@ -394,7 +382,7 @@ func (m *model) search(q string) {
 		m.searchCancel()
 	}
 	if m.page != "search" {
-		m.history = append(m.history, m.page)
+		m.pushHistory(m.page)
 		m.page = "search"
 	}
 	m.refreshTracks()
@@ -429,6 +417,7 @@ func (m *model) search(q string) {
 				}
 			}
 			m.results = nil
+			m.searchResultsRevision++
 			scores := make(map[string]int)
 			for _, part := range parts {
 				for _, track := range part {
@@ -443,25 +432,29 @@ func (m *model) search(q string) {
 			}
 			sort.SliceStable(m.results, func(i, j int) bool { return scores[m.results[i].ID] > scores[m.results[j].ID] })
 			m.searching = remaining > 0
-			if failures == len(sources) {
-				m.notice = tr("searchFailed", m.settings.SnapshotPreferences().Language)
+			// Results remain available when returning to search. Avoid rebuilding
+			// unrelated pages while a background source finishes.
+			if m.page == "search" {
+				if failures == len(sources) {
+					m.notice = tr("searchFailed", m.settings.SnapshotPreferences().Language)
+				}
+				m.refreshTracks()
+				m.changed()
 			}
-			m.refreshTracks()
-			m.changed()
 		}
 		for i, source := range sources {
 			go func(i int, source string) {
 				if source == "zaycev" {
 					batch := newTrackBatch(m.post, func(page []domain.Track) { apply(i, page, false, nil) })
-					tracks, found, err := searchZaycevArtistPages(ctx, "https://zaycev.net", q, batch.add)
+					tracks, found, err := m.remote.SearchZaycevArtistPages(ctx, q, batch.add)
 					batch.finish(ctx.Err() == nil)
-					if err == nil {
-						if found {
-							tracks = nil // artist pages were already published
-						}
-						m.post(func() { apply(i, tracks, true, nil) })
-						return
+					if found {
+						tracks = nil // artist pages were already published
 					}
+					// SearchSource uses this same provider. Retrying it here would
+					// double the delay whenever the provider is unavailable.
+					m.post(func() { apply(i, tracks, true, err) })
+					return
 				}
 				tracks, err := m.remote.SearchSource(ctx, q, source)
 				m.post(func() { apply(i, tracks, true, err) })
@@ -474,16 +467,21 @@ func (m *model) addFolder(folder string) {
 	if folder == "" {
 		return
 	}
-	if err := m.settings.Update(func(s *preferences.Settings) {
+	origin := m.page
+	m.writeSetting(func(s *preferences.Settings) {
 		if !contains(s.MusicFolders, folder) {
 			s.MusicFolders = append(s.MusicFolders, folder)
 		}
-	}); err != nil {
-		m.fail(err)
-		return
-	}
-	m.scan()
-	m.goPage("library")
+	}, func(err error) {
+		if err != nil {
+			m.fail(err)
+			return
+		}
+		m.scan()
+		if m.page == origin {
+			m.goPage("library")
+		}
+	})
 }
 
 func (m *model) fail(err error) {
@@ -495,8 +493,9 @@ func (m *model) fail(err error) {
 }
 
 func (m *model) like(t domain.Track) {
-	liked := !contains(m.settings.SnapshotPreferences().LikedTrackIDs, t.ID)
-	err := m.settings.Update(func(s *preferences.Settings) {
+	var liked bool
+	m.writeSetting(func(s *preferences.Settings) {
+		liked = !contains(s.LikedTrackIDs, t.ID)
 		var ids []string
 		for _, id := range s.LikedTrackIDs {
 			if id != t.ID {
@@ -520,18 +519,38 @@ func (m *model) like(t domain.Track) {
 			}
 			s.SavedOnlineTracks = saved
 		}
+	}, func(err error) {
+		if err != nil {
+			m.fail(err)
+			return
+		}
+		t.Liked = liked
+		if m.hasActive && m.activeTrack.ID == t.ID {
+			m.activeTrack.Liked = liked
+		}
+		m.local.Upsert([]domain.Track{t})
+		m.refreshTracks()
+		m.changed()
 	})
-	if err != nil {
-		m.fail(err)
+}
+
+// Settings may contain a large feature library. Serialize UI writes in the
+// background while applying their completion on the UI thread.
+func (m *model) writeSetting(change func(*preferences.Settings), done func(error)) {
+	if m.closing {
 		return
 	}
-	t.Liked = liked
-	if m.hasActive && m.activeTrack.ID == t.ID {
-		m.activeTrack.Liked = liked
+	complete := func(err error) {
+		if !m.closing && done != nil {
+			done(err)
+		}
 	}
-	m.local.Merge([]domain.Track{t})
-	m.refreshTracks()
-	m.changed()
+	write := func() error { return m.settings.Update(change) }
+	if m.settingsWriter != nil {
+		m.settingsWriter.submit(write, complete)
+	} else {
+		complete(write())
+	}
 }
 
 func (m *model) dislike(t domain.Track) {
@@ -662,9 +681,7 @@ func (m *model) handlePlaybackFailure(t domain.Track, err error, tryNext bool) {
 			m.failedTracks = make(map[string]bool)
 		}
 		m.failedTracks[t.ID] = true
-		state := m.queue.Snapshot()
-		if next, ok := nextAfterFailure(state, m.failedTracks); ok {
-			_ = m.queue.Replace(state.Queue, next.ID)
+		if next, ok := m.queue.SkipFailed(m.failedTracks); ok {
 			m.start(next, 0, true)
 			return
 		}
@@ -702,17 +719,27 @@ func (m *model) finishPlayback() {
 }
 
 func (m *model) rememberOnline(t domain.Track) {
-	m.local.Merge([]domain.Track{t})
-	for _, saved := range m.settings.Snapshot().SavedOnlineTracks {
-		if saved.ID == t.ID {
-			return
+	m.local.Upsert([]domain.Track{t})
+	if m.settings.HasSavedOnlineTrack(t.ID) || m.savedPending[t.ID] {
+		return
+	}
+	if m.savedPending == nil {
+		m.savedPending = make(map[string]bool)
+	}
+	m.savedPending[t.ID] = true
+	m.writeSetting(func(s *preferences.Settings) {
+		for _, saved := range s.SavedOnlineTracks {
+			if saved.ID == t.ID {
+				return
+			}
 		}
-	}
-	if err := m.settings.Update(func(s *preferences.Settings) {
 		s.SavedOnlineTracks = append(s.SavedOnlineTracks, t)
-	}); err != nil {
-		m.fail(err)
-	}
+	}, func(err error) {
+		delete(m.savedPending, t.ID)
+		if err != nil {
+			m.fail(err)
+		}
+	})
 }
 
 func (m *model) toggle() {
@@ -884,9 +911,11 @@ func (m *model) setVolume(v float64) {
 
 func (m *model) saveVolume() {
 	v := m.queue.Status().Volume
-	if err := m.settings.Update(func(s *preferences.Settings) { s.Volume = v }); err != nil {
-		m.fail(err)
-	}
+	m.writeSetting(func(s *preferences.Settings) { s.Volume = v }, func(err error) {
+		if err != nil {
+			m.fail(err)
+		}
+	})
 }
 
 func (m *model) openLyrics() {
@@ -970,7 +999,9 @@ func (m *model) openArtist(name string) {
 			}
 			m.artistInfo = info
 			m.artistInfoLoading = false
-			m.changed()
+			if m.page == "artist" {
+				m.changed()
+			}
 		})
 	}()
 	sources := []string{"zaycev", "audius", "archive", "commons"}
@@ -982,11 +1013,10 @@ func (m *model) openArtist(name string) {
 				batch := newTrackBatch(m.post, func(page []domain.Track) {
 					if id == m.artistID && ctx.Err() == nil {
 						add(page)
-						m.refreshTracks()
-						m.changed()
+						m.refreshArtistPage()
 					}
 				})
-				result, found, err := searchZaycevArtistPages(ctx, "https://zaycev.net", name, batch.add)
+				result, found, err := m.remote.SearchZaycevArtistPages(ctx, name, batch.add)
 				batch.finish(ctx.Err() == nil)
 				if err != nil {
 					tracks, _ = m.remote.SearchSource(ctx, name, source)
@@ -1003,10 +1033,18 @@ func (m *model) openArtist(name string) {
 				add(tracks)
 				remaining--
 				m.artistLoading = remaining > 0
-				m.refreshTracks()
-				m.changed()
+				m.refreshArtistPage()
 			})
 		}(source)
+	}
+}
+
+// Keep background artist results available for back navigation without
+// rebuilding the currently visible page for every provider response.
+func (m *model) refreshArtistPage() {
+	if m.page == "artist" {
+		m.refreshTracks()
+		m.changed()
 	}
 }
 
@@ -1029,7 +1067,7 @@ func mergeArtistTracks(existing, incoming []domain.Track, name string) []domain.
 		return score
 	}
 	for _, t := range incoming {
-		if !artistMatches(t, name) {
+		if !domain.ArtistMatches(t, name) {
 			continue
 		}
 		key := trackKey(t)
@@ -1045,28 +1083,12 @@ func mergeArtistTracks(existing, incoming []domain.Track, name string) []domain.
 	return existing
 }
 
-func artistMatches(t domain.Track, name string) bool {
-	for _, value := range append([]string{t.Artist}, t.Artists...) {
-		if strings.EqualFold(strings.TrimSpace(value), name) {
-			return true
-		}
-		for _, separator := range []string{" feat. ", " ft. ", " & ", " × ", " / ", "/", ",", ";"} {
-			value = strings.ReplaceAll(strings.ToLower(value), separator, "\x00")
-		}
-		for _, artist := range strings.Split(value, "\x00") {
-			if strings.EqualFold(strings.TrimSpace(artist), name) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (m *model) exportProfile(done func(profile.EncryptedQR, error)) {
 	cfg := m.settings.SnapshotPreferences()
 	s := m.profileSignals(cfg)
+	artists, genres := m.profilePreferences(cfg)
 	go func() {
-		b := profile.Bundle{ProfileName: cfg.ProfileName, ArtistPlays: s.ArtistPlays, GenrePlays: s.GenrePlays, LanguagePlays: s.LanguagePlays, AudioFeatures: cfg.AudioProfile}
+		b := profile.Bundle{ProfileName: profile.LimitName(cfg.ProfileName), PreferredArtists: preferenceKeys(artists), PreferredGenres: preferenceKeys(genres), ArtistPlays: s.ArtistPlays, GenrePlays: s.GenrePlays, LanguagePlays: s.LanguagePlays, AudioFeatures: cfg.AudioProfile}
 		raw, err := b.Marshal()
 		var qr profile.EncryptedQR
 		if err == nil {
@@ -1074,6 +1096,43 @@ func (m *model) exportProfile(done func(profile.EncryptedQR, error)) {
 		}
 		m.post(func() { done(qr, err) })
 	}()
+}
+
+// Keep imported preferences when re-exporting a profile, and include local likes.
+func (m *model) profilePreferences(cfg preferences.Settings) (map[string]bool, map[string]bool) {
+	artists, genres := make(map[string]bool), make(map[string]bool)
+	add := func(values map[string]bool, name string) {
+		if key := strings.ToLower(strings.TrimSpace(name)); key != "" {
+			values[key] = true
+		}
+	}
+	var imported profile.Bundle
+	if json.Unmarshal([]byte(cfg.ImportedProfile), &imported) == nil && imported.Schema == profile.Schema {
+		for _, name := range imported.PreferredArtists {
+			add(artists, name)
+		}
+		for _, name := range imported.PreferredGenres {
+			add(genres, name)
+		}
+	}
+	for _, id := range cfg.LikedTrackIDs {
+		if track, ok := m.local.Get(id); ok {
+			for _, name := range domain.ArtistNames(track) {
+				add(artists, name)
+			}
+			add(genres, track.Genre)
+		}
+	}
+	return artists, genres
+}
+
+func preferenceKeys(values map[string]bool) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // Imported listening history contributes to recommendations and future transfers.

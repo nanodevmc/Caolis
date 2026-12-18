@@ -40,10 +40,14 @@ func TestEncryptedQRRequiresCodeAndRoundTripsNormalizedBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(qr.Code) != 8 || !strings.HasPrefix(qr.Payload, encryptedPrefix) {
+	if len(qr.Code) != transferCodeDigits || !strings.HasPrefix(qr.Payload, encryptedPrefix) {
 		t.Fatalf("invalid encrypted QR envelope: %+v", qr)
 	}
-	if _, err := DecryptQR(qr.Payload, "00000000"); err == nil {
+	wrong := strings.Repeat("0", transferCodeDigits)
+	if wrong == qr.Code {
+		wrong = strings.Repeat("1", transferCodeDigits)
+	}
+	if _, err := DecryptQR(qr.Payload, wrong); err == nil {
 		t.Fatal("wrong code unexpectedly decrypted QR")
 	}
 	decoded, err := DecryptQR(qr.Payload, qr.Code)
@@ -74,6 +78,31 @@ func TestMarshalRejectsMalformedAudioFeatureProfile(t *testing.T) {
 	_, err := (Bundle{AudioFeatures: make([]float32, 127)}).Marshal()
 	if err == nil {
 		t.Fatal("expected invalid feature vector to be rejected")
+	}
+}
+
+func TestProfileLimitsCountUnicodeCharacters(t *testing.T) {
+	name := strings.Repeat("я", 48)
+	if got := LimitName("  " + name + "🎵  "); got != name {
+		t.Fatalf("incorrect name limit: %q", got)
+	}
+	artist := strings.Repeat("я", 100)
+	encoded, err := (Bundle{
+		ProfileName: name, PreferredArtists: []string{artist},
+		ArtistPlays: map[string]int{artist: 1},
+	}).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result Bundle
+	if err := json.Unmarshal([]byte(encoded), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.ProfileName != name || len(result.PreferredArtists) != 1 || result.ArtistPlays[artist] != 1 {
+		t.Fatalf("Unicode values were lost: %+v", result)
+	}
+	if _, err := (Bundle{ProfileName: name + "я"}).Marshal(); err == nil {
+		t.Fatal("expected an overlong Unicode name to be rejected")
 	}
 }
 

@@ -200,7 +200,7 @@ func (a *audioOutput) close() {
 }
 func (a *audioOutput) start(source *pcmSource, pos, volume float64, play bool) error {
 	a.stop()
-	if pos > 0 {
+	if pos > 0 && source.network == nil {
 		if _, err := source.Seek(int64(pos*sampleRate)*bytesPerFrame, io.SeekStart); err != nil {
 			_ = source.decoder.Close()
 			return err

@@ -54,6 +54,13 @@ type Store struct {
 	writeMu  sync.Mutex
 	path     string
 	settings Settings // immutable after publication
+	revision uint64
+}
+
+func (s *Store) Revision() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.revision
 }
 
 func Open(path string) (*Store, error) {
@@ -95,10 +102,30 @@ func (s *Store) SnapshotPreferences() Settings {
 	return clone(p)
 }
 
+// SnapshotForRanking includes audio features but omits saved online metadata.
+func (s *Store) SnapshotForRanking() Settings {
+	s.mu.RLock()
+	p := s.settings
+	s.mu.RUnlock()
+	p.SavedOnlineTracks = nil
+	return clone(p)
+}
+
 func (s *Store) HasTrackFeatures(id string, count int) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return count > 0 && len(s.settings.TrackFeatures[id]) == count
+}
+
+func (s *Store) HasSavedOnlineTrack(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, track := range s.settings.SavedOnlineTracks {
+		if track.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // TrackFeatures returns only the features needed for a single candidate.
@@ -123,6 +150,7 @@ func (s *Store) Update(change func(*Settings)) error {
 	}
 	s.mu.Lock()
 	s.settings = committed
+	s.revision++
 	s.mu.Unlock()
 	return nil
 }

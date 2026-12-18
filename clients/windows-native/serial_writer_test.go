@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-func TestStatsWriterDrainsEveryEventInOrder(t *testing.T) {
+func TestSerialWriterDrainsEveryEventInOrder(t *testing.T) {
 	posts := make(chan func(), 10)
-	w := newStatsWriter(func(f func()) { posts <- f })
+	w := newSerialWriter(func(f func()) { posts <- f })
 	started, release := make(chan struct{}), make(chan struct{})
 	var written, completed []int
 	w.submit(func() error {

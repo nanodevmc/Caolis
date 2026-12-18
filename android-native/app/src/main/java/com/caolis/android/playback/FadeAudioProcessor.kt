@@ -18,7 +18,7 @@ internal object FadeEnvelope {
 }
 
 /** Applies a smoothly interpolated envelope to PCM without changing the user's volume. */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 internal class FadeAudioProcessor : BaseAudioProcessor() {
     @Volatile var targetGain = 0f
     private var currentGain = 0f

@@ -18,10 +18,12 @@ import (
 )
 
 const (
-	plainPrefix     = "caolis-profile:v1:"
-	encryptedPrefix = "caolis-profile:v2:"
-	kdfIterations   = 600_000
-	maxQRLength     = 12_000
+	plainPrefix           = "caolis-profile:v1:"
+	encryptedPrefix       = "caolis-profile:v3:"
+	legacyEncryptedPrefix = "caolis-profile:v2:"
+	transferCodeDigits    = 16
+	kdfIterations         = 600_000
+	maxQRLength           = 12_000
 	// Maximum byte-mode capacity of a version 40 QR at medium correction.
 	maxQRBytes     = 2331
 	maxBundleBytes = 1 << 20
@@ -54,11 +56,11 @@ func EncryptQR(value string) (EncryptedQR, error) {
 	if err != nil {
 		return EncryptedQR{}, err
 	}
-	codeNumber, err := rand.Int(rand.Reader, big.NewInt(100_000_000))
+	codeNumber, err := rand.Int(rand.Reader, big.NewInt(10_000_000_000_000_000))
 	if err != nil {
 		return EncryptedQR{}, err
 	}
-	code := fmt.Sprintf("%08d", codeNumber.Int64())
+	code := fmt.Sprintf("%0*d", transferCodeDigits, codeNumber.Int64())
 	salt, wrapNonce, dataNonce := make([]byte, 16), make([]byte, 12), make([]byte, 12)
 	dataKey := make([]byte, 32)
 	for _, target := range [][]byte{salt, wrapNonce, dataNonce, dataKey} {
@@ -93,21 +95,25 @@ func EncryptQR(value string) (EncryptedQR, error) {
 	return EncryptedQR{Payload: encoded, Code: code}, nil
 }
 
-// DecryptQR only accepts v2 encrypted QR data. Callers must never import a
-// profile onto a new device without supplying the paired eight-digit code.
+// DecryptQR accepts encrypted v3 and legacy v2 transfers with their paired code.
+// Unencrypted profile data is never accepted for a device transfer.
 func DecryptQR(payload, code string) (string, error) {
-	if len(payload) > maxQRLength || !strings.HasPrefix(payload, encryptedPrefix) {
+	prefix, digits := encryptedPrefix, transferCodeDigits
+	if strings.HasPrefix(payload, legacyEncryptedPrefix) {
+		prefix, digits = legacyEncryptedPrefix, 8
+	}
+	if len(payload) > maxQRLength || !strings.HasPrefix(payload, prefix) {
 		return "", errors.New("unsupported or oversized profile QR")
 	}
-	if len(code) != 8 {
-		return "", errors.New("profile transfer code must contain eight digits")
+	if len(code) != digits {
+		return "", fmt.Errorf("profile transfer code must contain %d digits", digits)
 	}
 	for _, digit := range code {
 		if digit < '0' || digit > '9' {
-			return "", errors.New("profile transfer code must contain eight digits")
+			return "", fmt.Errorf("profile transfer code must contain %d digits", digits)
 		}
 	}
-	packed, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(payload, encryptedPrefix))
+	packed, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(payload, prefix))
 	if err != nil || len(packed) <= 88 {
 		return "", errors.New("invalid encrypted profile QR")
 	}

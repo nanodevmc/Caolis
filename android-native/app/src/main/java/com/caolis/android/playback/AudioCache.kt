@@ -16,7 +16,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Only explicitly open audio is cached. Catalog previews and local files bypass this cache. */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 internal object AudioCache {
     private var cache: SimpleCache? = null
 

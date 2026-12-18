@@ -66,7 +66,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
@@ -150,6 +150,9 @@ import com.caolis.android.data.ArtistInfo
 import com.caolis.android.data.TrackFeatureStore
 import com.caolis.android.data.ProfileTransfer
 import com.caolis.android.data.ProfileTransferCodec
+import com.caolis.android.data.limitProfileName
+import com.caolis.android.data.ListeningCounts
+import com.caolis.android.data.TrackCredit
 import com.caolis.android.playback.PlaybackService
 import com.caolis.android.playback.AudioRoutePolicy
 import com.caolis.android.playback.AudioCache
@@ -197,7 +200,9 @@ class MainActivity : ComponentActivity() {
     private var selectedAudioOutput by mutableStateOf("")
     private var profileImportRevision by mutableIntStateOf(0)
     private var likesRevision by mutableIntStateOf(0)
+    private var historyRevision by mutableIntStateOf(0)
     private val likesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (SettingsStore.isPlayKey(key)) historyRevision++
         if (key == SettingsStore.KEY_LIKED || key == SettingsStore.KEY_DISLIKED) {
             likesRevision++
             nowPlaying = nowPlaying?.let { it.copy(liked = it.id in SettingsStore(this).likedIds()) }
@@ -205,15 +210,16 @@ class MainActivity : ComponentActivity() {
     }
     private val profileQrScanner = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents ?: return@registerForActivityResult
-        if (contents.startsWith("caolis-profile:v2:")) {
+        val digits = ProfileTransferCodec.codeLength(contents)
+        if (digits != null) {
             val codeInput = EditText(this).apply {
-                hint = if (SettingsStore(this@MainActivity).language == "ru") "8-значный код с исходного устройства" else "8-digit code from the source device"
+                hint = if (SettingsStore(this@MainActivity).language == "ru") "Код с исходного устройства" else "Code from the source device"
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-                filters = arrayOf(android.text.InputFilter.LengthFilter(8))
+                filters = arrayOf(android.text.InputFilter.LengthFilter(digits))
             }
             android.app.AlertDialog.Builder(this)
                 .setTitle(if (SettingsStore(this).language == "ru") "Зашифрованный профиль" else "Encrypted profile")
-                .setMessage(if (SettingsStore(this).language == "ru") "Введи 8-значный одноразовый код, показанный рядом с QR-кодом." else "Enter the 8-digit one-time code shown beside the QR code.")
+                .setMessage(if (SettingsStore(this).language == "ru") "Введи $digits-значный одноразовый код, показанный рядом с QR-кодом." else "Enter the $digits-digit one-time code shown beside the QR code.")
                 .setView(codeInput)
                 .setNegativeButton(if (SettingsStore(this).language == "ru") "Отмена" else "Cancel", null)
                 .setPositiveButton(if (SettingsStore(this).language == "ru") "Перенести" else "Import") { _, _ -> importProfile(contents, codeInput.text.toString()) }
@@ -257,7 +263,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppLogger.write(this, "INFO", "application startup")
         theme = SettingsStore(this).theme
-        setContent { CaolisTheme(theme) { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::seekTo, ::selectAudioOutput, ::scanProfileQr, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, likesRevision, nowPlaying, playing, playbackPosition, playbackDuration, theme, ::selectTheme, { moveTaskToBack(true) }) } }
+        setContent { CaolisTheme(theme) { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::seekTo, ::selectAudioOutput, ::scanProfileQr, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, likesRevision, historyRevision, nowPlaying, playing, playbackPosition, playbackDuration, theme, ::selectTheme, { moveTaskToBack(true) }) } }
     }
 
     private fun selectTheme(value: String) {
@@ -269,6 +275,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         getSharedPreferences("caolis", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(likesListener)
+        // The media service may have changed preferences while the UI was stopped.
+        historyRevision++
+        likesRevision++
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
         refreshAudioOutputs()
         playbackUiHandler.removeCallbacks(playbackUiTicker)
@@ -332,6 +341,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun mediaItem(track: Track) = MediaItem.Builder()
         .setMediaId(track.id)
         .setUri(track.mediaUri)
@@ -486,6 +496,7 @@ private fun CaolisApp(
     analyzedFeatures: Pair<String, List<Float>>?,
     profileImportRevision: Int,
     likesRevision: Int,
+    historyRevision: Int,
     nowPlaying: Track?,
     isPlaying: Boolean,
     playbackPosition: LongState,
@@ -610,15 +621,19 @@ private fun CaolisApp(
         artistLoading = false
     }
 
-    val visibleLocal by produceState(library, library, page, nowPlaying?.id, analyzedFeatures, dislikedTracks, likesRevision) {
+    val history by produceState(ListeningCounts(), library, historyRevision) {
+        value = withContext(Dispatchers.IO) { store.listeningCounts(library) }
+    }
+    val visibleLocal by produceState(library, library, page, nowPlaying?.id, analyzedFeatures, dislikedTracks, likesRevision, profileImportRevision, history) {
         value = if (page == Page.HOME || page == Page.MY_WAVE) withContext(Dispatchers.Default) {
+            val (likedArtists, likedGenres) = RecommendationEngine.likedPreferences(library, store.likedIds(), store.likedCredits())
             RecommendationEngine.rank(
                 tracks = library,
-                likedArtists = store.preferredArtists() + store.likedIds().mapNotNull { id -> library.firstOrNull { it.id == id }?.artist?.lowercase() },
-                likedGenres = store.preferredGenres() + store.likedIds().mapNotNull { id -> library.firstOrNull { it.id == id }?.genre?.lowercase() },
-                artistPlays = mergeCounts(store.artistPlays(), countsForTracks(library) { it.artist }),
-                genrePlays = mergeCounts(store.genrePlays(), countsForTracks(library) { it.genre }),
-                languagePlays = mergeCounts(store.languagePlays(), countsForTracks(library) { it.language }),
+                likedArtists = store.preferredArtists() + likedArtists,
+                likedGenres = store.preferredGenres() + likedGenres,
+                artistPlays = mergeCounts(store.artistPlays(), history.artists),
+                genrePlays = mergeCounts(store.genrePlays(), history.genres),
+                languagePlays = mergeCounts(store.languagePlays(), history.languages),
                 trackPlays = store.playCounts(), recentlyPlayed = emptySet(), currentTrackId = nowPlaying?.id,
                 audioProfile = store.audioProfile(),
                 dislikedTracks = dislikedTracks,
@@ -693,7 +708,7 @@ private fun CaolisApp(
                         IconButton(onClick = { navigate(Page.PROFILE) }) { Icon(Icons.Rounded.AccountCircle, text.profile) }
                         IconButton(onClick = { navigate(Page.SETTINGS) }) { Icon(Icons.Rounded.Settings, text.settings) }
                     } else {
-                        IconButton(onClick = ::goBack) { Icon(Icons.Rounded.ArrowBack, text.back) }
+                        IconButton(onClick = ::goBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, text.back) }
                     }
                 },
             )
@@ -724,7 +739,7 @@ private fun CaolisApp(
         when (page) {
             Page.HOME -> HomeScreen(padding, library, visibleLocal, text, scanning, onPickFolder = { folderPicker.launch(selectedFolder) }, onPlay = { onPlay(it, library, false) }, onLike = { track ->
                 val next = !track.liked
-                store.setLiked(track.id, next)
+                store.setLiked(track.id, next, TrackCredit(track.artist, track.genre, track.language))
                 library = library.map { if (it.id == track.id) it.copy(liked = next) else it }
             })
             Page.SEARCH -> TrackScreen(
@@ -742,7 +757,7 @@ private fun CaolisApp(
             Page.SETTINGS -> SettingsScreen(
                 padding, language, theme, autoplay, text, scanning, selectedFolder != null,
                 audioOutputs, selectedAudioOutput, store.audioFeatureSamples(), store.audioProfile().size,
-                store.languagePlays().toList().sortedByDescending { it.second }.take(3).joinToString(" · ") { "${it.first} (${it.second})" },
+                mergeCounts(store.languagePlays(), history.languages).toList().sortedByDescending { it.second }.take(3).joinToString(" · ") { "${it.first} (${it.second})" },
                 onSelectAudioOutput, onLanguage = { language = it; store.language = it },
                 onTheme = onTheme, onAutoplay = { autoplay = it; store.autoplay = it },
                 onPickFolder = { folderPicker.launch(selectedFolder) },
@@ -751,8 +766,8 @@ private fun CaolisApp(
                 padding = padding,
                 text = text,
                 profileName = profileName,
-                profilePayload = remember(library, profileName, analyzedFeatures, profileImportRevision) { profilePayload(profileName, library, store) },
-                onSaveProfile = { name -> store.profileName = name.trim().take(48); profileName = store.profileName },
+                profilePayload = remember(library, profileName, analyzedFeatures, profileImportRevision, history, likesRevision) { profilePayload(profileName, library, store, history) },
+                onSaveProfile = { name -> store.profileName = name.trim().limitProfileName(); profileName = store.profileName },
                 onScanProfile = onScanProfileQr,
             )
         }
@@ -790,13 +805,8 @@ private fun CaolisApp(
     }
 }
 
-private fun countsForTracks(tracks: List<Track>, key: (Track) -> String): Map<String, Int> = tracks
-    .filter { it.playCount > 0 && key(it).isNotBlank() }
-    .groupBy { key(it).trim().lowercase() }
-    .mapValues { (_, grouped) -> grouped.sumOf(Track::playCount).coerceAtMost(1_000_000) }
-
 private fun mergeCounts(first: Map<String, Int>, second: Map<String, Int>): Map<String, Int> =
-    (first.keys + second.keys).associateWith { key -> (first[key].orZero() + second[key].orZero()).coerceAtMost(1_000_000) }
+    (first.keys + second.keys).associateWith { key -> (first[key].orZero().toLong() + second[key].orZero()).coerceAtMost(1_000_000L).toInt() }
 
 private fun Int?.orZero() = this ?: 0
 
@@ -807,7 +817,7 @@ private fun toggleLike(
     onOnline: (Track, Boolean) -> Unit,
 ) {
     val liked = !track.liked
-    store.setLiked(track.id, liked)
+    store.setLiked(track.id, liked, TrackCredit(track.artist, track.genre, track.language))
     onLibrary(track, liked)
     onOnline(track, liked)
 }
@@ -820,7 +830,7 @@ private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy
                 Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF29351C), SurfaceTwo, Ink))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(text.myWave.uppercase(), color = Lime, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                     Text(text.waveHint, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Waveform(playing, Modifier.fillMaxWidth().height(100.dp))
+                    Waveform(Modifier.fillMaxWidth().height(100.dp), playing)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = onStartWave, enabled = tracks.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) {
                             Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(text.playWave)
@@ -889,14 +899,14 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
         },
     ).padding(padding).padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, text.back) }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, text.back) }
             Text(text.nowPlaying.uppercase(), color = Lime, fontSize = 11.sp, letterSpacing = 1.5.sp)
             Spacer(Modifier.size(48.dp))
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (track != null) TrackArtwork(track, Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f))
             else Surface(Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(CaolisIcons.GraphicEq, null, tint = Lime, modifier = Modifier.size(56.dp)) } }
-            Waveform(playing, Modifier.fillMaxWidth().height(52.dp))
+            Waveform(Modifier.fillMaxWidth().height(52.dp), playing)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(track?.title ?: text.myWave, color = Color(0xFFEDF2E5), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (track != null) ArtistLinks(track)
@@ -969,7 +979,7 @@ private fun parseTimedLyrics(raw: String): List<Pair<Long, String>> = raw.lineSe
 }.sortedBy { it.first }.toList()
 
 @Composable
-private fun Waveform(playing: Boolean = false, modifier: Modifier = Modifier) {
+private fun Waveform(modifier: Modifier = Modifier, playing: Boolean = false) {
     var frameTime by remember { mutableLongStateOf(0L) }
     val smoothed = remember { FloatArray(PlaybackWaveform.BAR_COUNT) }
     val lastFrame = remember { longArrayOf(0L) }
@@ -1237,7 +1247,7 @@ private fun ArtistScreen(
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceTwo.copy(alpha = .92f)), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!info?.artworkUrl.isNullOrBlank()) {
-                        AsyncImage(info?.artworkUrl, null, Modifier.size(100.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                        AsyncImage(info.artworkUrl, null, Modifier.size(100.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                     }
                     Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     if (info != null) {
@@ -1473,7 +1483,7 @@ private fun ProfileScreen(
                 Icon(Icons.Rounded.AccountCircle, null, tint = Lime, modifier = Modifier.size(52.dp))
                 Text(text.localProfile, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                 Text(text.localProfileBody, color = Muted)
-                OutlinedTextField(value = name, onValueChange = { name = it.take(48); saved = false }, label = { Text(text.profileNameField) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = name, onValueChange = { name = it.limitProfileName(); saved = false }, label = { Text(text.profileNameField) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { onSaveProfile(name); saved = true }, enabled = name.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Text(text.signIn) }
                 if (saved) Text(text.profileSaved, color = Lime, style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = onScanProfile, modifier = Modifier.fillMaxWidth()) { Icon(CaolisIcons.Language, null); Spacer(Modifier.width(8.dp)); Text(text.scanQr) }
@@ -1516,20 +1526,16 @@ private fun ProfileScreen(
     }
 }
 
-private fun profilePayload(name: String, tracks: List<Track>, store: SettingsStore): String {
-    fun playCounts(value: (Track) -> String): Map<String, Int> = tracks.filter { it.playCount > 0 }
-        .groupBy { value(it).trim().lowercase() }
-        .filterKeys(String::isNotBlank)
-        .mapValues { (_, grouped) -> grouped.sumOf(Track::playCount).coerceAtMost(1_000_000) }
-    val liked = tracks.filter(Track::liked)
+private fun profilePayload(name: String, tracks: List<Track>, store: SettingsStore, history: ListeningCounts): String {
+    val (likedArtists, likedGenres) = RecommendationEngine.likedPreferences(tracks, store.likedIds(), store.likedCredits())
     return ProfileTransferCodec.encode(
         ProfileTransfer(
             profileName = name,
-            preferredArtists = store.preferredArtists() + liked.map { it.artist.trim().lowercase() }.filter(String::isNotBlank),
-            preferredGenres = store.preferredGenres() + liked.map { it.genre.trim().lowercase() }.filter(String::isNotBlank),
-            artistPlays = store.artistPlays() + playCounts(Track::artist),
-            genrePlays = store.genrePlays() + playCounts(Track::genre),
-            languagePlays = store.languagePlays() + playCounts(Track::language),
+            preferredArtists = store.preferredArtists() + likedArtists,
+            preferredGenres = store.preferredGenres() + likedGenres,
+            artistPlays = mergeCounts(store.artistPlays(), history.artists),
+            genrePlays = mergeCounts(store.genrePlays(), history.genres),
+            languagePlays = mergeCounts(store.languagePlays(), history.languages),
             audioFeatures = store.audioProfile(),
         ),
     )

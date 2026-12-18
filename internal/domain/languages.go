@@ -38,19 +38,23 @@ var languageIndex = func() map[string]languageNames {
 	return index
 }()
 
-// KnownLanguageName resolves common ISO tags and names in the requested locale.
-func KnownLanguageName(value, locale string) (string, bool) {
-	value = strings.TrimSpace(value)
+func languageToken(value string) string {
 	parts := strings.FieldsFunc(strings.ToLower(value), func(r rune) bool {
 		return r == '/' || r == ',' || r == ';' || r == '_' || unicode.IsSpace(r)
 	})
 	if len(parts) == 0 {
-		return "", false
+		return ""
 	}
 	key := parts[0]
 	if base, _, ok := strings.Cut(key, "-"); ok && len(base) >= 2 && len(base) <= 3 {
 		key = base
 	}
+	return key
+}
+
+// KnownLanguageName resolves common ISO tags and names in the requested locale.
+func KnownLanguageName(value, locale string) (string, bool) {
+	key := languageToken(value)
 	switch key {
 	case "und", "unknown", "mul", "zxx":
 		return "", false
@@ -70,7 +74,7 @@ func LanguageName(value, locale string) string {
 		return name
 	}
 	value = strings.TrimSpace(value)
-	switch strings.ToLower(value) {
+	switch languageToken(value) {
 	case "und", "unknown", "mul", "zxx":
 		return ""
 	}

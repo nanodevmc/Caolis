@@ -1,0 +1,33 @@
+package com.caolis.android.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class RecommendationRankingTest {
+    @Test fun resolvesLikedPreferencesWithoutIncludingUnlikedOrBlankValues() {
+        val tracks = listOf(
+            Track(id = "a", title = "A", artist = " Artist ", genre = " Rap ", mediaUri = ""),
+            Track(id = "b", title = "B", artist = "Other", genre = "Rock", mediaUri = ""),
+            Track(id = "c", title = "C", artist = " ", genre = "RAP", mediaUri = ""),
+        )
+        val (artists, genres) = RecommendationEngine.likedPreferences(tracks, setOf("a", "c", "missing"))
+        assertEquals(setOf("artist"), artists)
+        assertEquals(setOf("rap"), genres)
+    }
+
+    @Test fun packsOnlyValidFeatureVectorsWithTheirOriginalIndices() {
+        val valid = List(AudioFeatureAnalyzer.FEATURE_COUNT) { 0.25f }
+        val tracks = listOf(
+            Track(id = "a", title = "A", artist = "", mediaUri = "", audioFeatures = valid.dropLast(1)),
+            Track(id = "b", title = "B", artist = "", mediaUri = "", audioFeatures = valid),
+            Track(id = "c", title = "C", artist = "", mediaUri = "", audioFeatures = valid.toMutableList().apply { set(0, Float.NaN) }),
+        )
+        val bytes = RecommendationEngine.featureBytes(tracks)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(4 + 128 * 4, bytes.size)
+        assertEquals(1, buffer.int)
+        repeat(128) { assertEquals(0.25f, buffer.float, 0f) }
+    }
+}

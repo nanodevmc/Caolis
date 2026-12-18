@@ -39,8 +39,13 @@ func BuildArchiveQuery(text string) string { return online.BuildQuery(text) }
 func SearchCatalogSourceJSON(query, source string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
+	return searchCatalogSource(ctx, query, source)
+}
+
+func searchCatalogSource(ctx context.Context, query, source string) string {
 	tracks, err := online.NewCatalog().SearchSource(ctx, query, source)
-	if err != nil {
+	// An interrupted artist page may still leave useful earlier results.
+	if err != nil && len(tracks) == 0 {
 		return errorJSON(err)
 	}
 	return jsonString(tracks)
@@ -94,11 +99,31 @@ type rankingInput struct {
 	} `json:"signals"`
 }
 
-// RankTracksJSON ranks Android candidates with the same local algorithm as PC.
-func RankTracksJSON(inputJSON string) string {
+func rankTracks(inputJSON string, features []byte) ([]recommend.RankedTrack, error) {
 	var input rankingInput
 	if err := json.Unmarshal([]byte(inputJSON), &input); err != nil {
-		return errorJSON(err)
+		return nil, err
+	}
+	// Sparse records contain a little-endian track index followed by the
+	// shared feature vector. This avoids encoding floats as JSON on Android.
+	const recordSize = 4 + audiofeatures.FeatureCount*4
+	if len(features)%recordSize != 0 {
+		return nil, errors.New("invalid audio feature data length")
+	}
+	for offset := 0; offset < len(features); offset += recordSize {
+		index := uint64(binary.LittleEndian.Uint32(features[offset:]))
+		if index >= uint64(len(input.Tracks)) || len(input.Tracks[index].AudioFeatures) != 0 {
+			return nil, errors.New("invalid or duplicate audio feature index")
+		}
+		values := make([]float32, audiofeatures.FeatureCount)
+		for i := range values {
+			value := math.Float32frombits(binary.LittleEndian.Uint32(features[offset+4+i*4:]))
+			if math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) || value < 0 || value > 1 {
+				return nil, errors.New("invalid audio feature value")
+			}
+			values[i] = value
+		}
+		input.Tracks[index].AudioFeatures = values
 	}
 	signals := (recommend.Signals{
 		PreferredArtists:   stringSet(input.Signals.PreferredArtists),
@@ -112,12 +137,39 @@ func RankTracksJSON(inputJSON string) string {
 		CurrentTrack:       input.Signals.CurrentTrack,
 		AudioProfile:       input.Signals.AudioProfile,
 	}).WithDislikes(input.DislikedTracks)
-	ranked := recommend.Rank(input.Tracks, signals)
+	return recommend.Rank(input.Tracks, signals), nil
+}
+
+// RankTracksJSON returns ranked tracks for existing callers.
+func RankTracksJSON(inputJSON string) string {
+	ranked, err := rankTracks(inputJSON, nil)
+	if err != nil {
+		return errorJSON(err)
+	}
 	tracks := make([]domain.Track, len(ranked))
 	for i := range ranked {
 		tracks[i] = ranked[i].Track
 	}
 	return jsonString(tracks)
+}
+
+// RankTrackIDsJSON avoids copying full track metadata and feature vectors back
+// across the Android bridge when the UI only needs the ordering.
+func RankTrackIDsJSON(inputJSON string) string {
+	return RankTrackIDsWithFeaturesJSON(inputJSON, nil)
+}
+
+// RankTrackIDsWithFeaturesJSON accepts sparse binary feature records from Android.
+func RankTrackIDsWithFeaturesJSON(inputJSON string, features []byte) string {
+	ranked, err := rankTracks(inputJSON, features)
+	if err != nil {
+		return errorJSON(err)
+	}
+	ids := make([]string, len(ranked))
+	for i, track := range ranked {
+		ids[i] = track.Track.ID
+	}
+	return jsonString(ids)
 }
 
 // AnalyzePCM takes little-endian float32 mono samples and returns 128

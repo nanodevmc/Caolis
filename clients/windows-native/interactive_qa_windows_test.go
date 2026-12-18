@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
@@ -134,6 +135,23 @@ func TestInteractiveVisualQA(t *testing.T) {
 		d.m.page = "full"
 	case "settings":
 		d.m.page = "settings"
+	case "profile":
+		d.m.page = "profile"
+		if err := d.m.settings.Update(func(s *preferences.Settings) { s.ProfileName = "Listener" }); err != nil {
+			t.Fatal(err)
+		}
+		for i, lang := range []string{"ru", "Russian", "en"} {
+			track := domain.Track{ID: lang, Language: lang}
+			for j := 0; j < 3-i; j++ {
+				if err := d.m.stats.RecordPlay(track, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	case "qr":
+		d.m.page = "qr"
+		d.qrCode = "0123456789012345"
+		d.qrPayload = "caolis-profile:v3:visual-qa-fixture"
 	case "artist":
 		d.m.page, d.m.artist = "artist", tracks[0].Artist
 		d.m.artistInfo = &online.ArtistInfo{Name: d.m.artist, Summary: "Тестовая информация об исполнителе для проверки адаптивной карточки."}

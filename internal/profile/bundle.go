@@ -6,9 +6,20 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const Schema = "caolis-profile/v1"
+const MaxNameRunes = 48
+
+// LimitName keeps names entered in either client within the transfer limit.
+func LimitName(value string) string {
+	value = strings.TrimSpace(value)
+	if utf8.RuneCountInString(value) > MaxNameRunes {
+		value = string([]rune(value)[:MaxNameRunes])
+	}
+	return strings.TrimSpace(value)
+}
 
 type Bundle struct {
 	Schema           string         `json:"schema"`
@@ -25,7 +36,7 @@ type Bundle struct {
 func (bundle Bundle) Marshal() (string, error) {
 	bundle.Schema = Schema
 	bundle.ProfileName = strings.TrimSpace(bundle.ProfileName)
-	if len(bundle.ProfileName) > 48 {
+	if utf8.RuneCountInString(bundle.ProfileName) > MaxNameRunes {
 		return "", errors.New("profile name is too long")
 	}
 	bundle.PreferredArtists = cleanList(bundle.PreferredArtists)
@@ -49,7 +60,7 @@ func cleanList(values []string) []string {
 	for _, value := range values {
 		value = strings.TrimSpace(value)
 		key := strings.ToLower(value)
-		if value == "" || len(value) > 100 || seen[key] {
+		if value == "" || utf8.RuneCountInString(value) > 100 || seen[key] {
 			continue
 		}
 		seen[key] = true
@@ -66,7 +77,7 @@ func cleanCounts(values map[string]int) map[string]int {
 	normalized := make(map[string]int, len(values))
 	for key, count := range values {
 		key = strings.ToLower(strings.TrimSpace(key))
-		if key != "" && len(key) <= 100 && count > 0 {
+		if key != "" && utf8.RuneCountInString(key) <= 100 && count > 0 {
 			normalized[key] = min(1_000_000, normalized[key]+min(count, 1_000_000))
 		}
 	}

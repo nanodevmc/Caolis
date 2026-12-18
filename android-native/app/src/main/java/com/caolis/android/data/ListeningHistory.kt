@@ -1,0 +1,29 @@
+package com.caolis.android.data
+
+data class TrackCredit(val artist: String = "", val genre: String = "", val language: String = "")
+
+data class ListeningCounts(
+    val artists: Map<String, Int> = emptyMap(),
+    val genres: Map<String, Int> = emptyMap(),
+    val languages: Map<String, Int> = emptyMap(),
+)
+
+object ListeningHistory {
+    fun summarize(plays: Map<String, Int>, credits: Map<String, TrackCredit>): ListeningCounts {
+        val artists = mutableMapOf<String, Int>()
+        val genres = mutableMapOf<String, Int>()
+        val languages = mutableMapOf<String, Int>()
+        fun add(values: MutableMap<String, Int>, name: String, count: Int) {
+            val key = name.trim().lowercase()
+            if (key.isNotEmpty()) values[key] = ((values[key] ?: 0).toLong() + count).coerceAtMost(1_000_000L).toInt()
+        }
+        for ((id, count) in plays) {
+            if (count <= 0) continue
+            val credit = credits[id] ?: continue
+            add(artists, credit.artist, count)
+            add(genres, credit.genre, count)
+            add(languages, credit.language, count)
+        }
+        return ListeningCounts(artists, genres, languages)
+    }
+}

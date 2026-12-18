@@ -27,12 +27,14 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.caolis.android.data.SettingsStore
+import com.caolis.android.data.TrackCredit
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var audioSink: DefaultAudioSink
@@ -114,9 +116,14 @@ class PlaybackService : MediaSessionService() {
             override fun onRepeatModeChanged(repeatMode: Int) { sessionStore.save(player, false) }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { sessionStore.save(player, false) }
             private fun countCurrent() {
-                val id = player.currentMediaItem?.mediaId?.takeIf(String::isNotBlank) ?: return
+                val item = player.currentMediaItem ?: return
+                val id = item.mediaId.takeIf(String::isNotBlank) ?: return
                 if (id != countedMediaId) {
-                    SettingsStore(this@PlaybackService).addPlay(id)
+                    val metadata = item.mediaMetadata
+                    SettingsStore(this@PlaybackService).addPlay(
+                        id, TrackCredit(metadata.artist?.toString().orEmpty(), metadata.extras?.getString("genre").orEmpty(),
+                            metadata.extras?.getString("language").orEmpty()),
+                    )
                     countedMediaId = id
                 }
             }
@@ -202,6 +209,11 @@ class PlaybackService : MediaSessionService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.ConnectionResult> {
+            // Only the app and controllers trusted by Android may change playback
+            // or invoke the custom preference commands.
+            if (controller.packageName != packageName && !controller.isTrusted) {
+                return Futures.immediateFuture(MediaSession.ConnectionResult.reject())
+            }
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(SELECT_AUDIO_OUTPUT)
                 .add(TOGGLE_LIKE)
@@ -221,14 +233,18 @@ class PlaybackService : MediaSessionService() {
         ): ListenableFuture<SessionResult> {
             if (customCommand.customAction == TOGGLE_LIKE.customAction) {
                 val id = session.player.currentMediaItem?.mediaId?.takeIf(String::isNotBlank)
-                    ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
+                    ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
                 val settings = SettingsStore(this@PlaybackService)
-                settings.setLiked(id, id !in settings.likedIds())
+                val metadata = session.player.currentMediaItem?.mediaMetadata
+                settings.setLiked(id, id !in settings.likedIds(), TrackCredit(
+                    metadata?.artist?.toString().orEmpty(), metadata?.extras?.getString("genre").orEmpty(),
+                    metadata?.extras?.getString("language").orEmpty(),
+                ))
                 refreshButtons(session)
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             if (customCommand.customAction != SELECT_AUDIO_OUTPUT.customAction) {
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
             val id = args.getInt(EXTRA_AUDIO_DEVICE_ID, DEFAULT_AUDIO_DEVICE_ID)
             if (id == AUTO_AUDIO_DEVICE_ID) {
@@ -239,7 +255,7 @@ class PlaybackService : MediaSessionService() {
                 audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == id }
             }
             if (id != DEFAULT_AUDIO_DEVICE_ID && device == null) {
-                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
             }
             sink.setPreferredDevice(device)
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -267,7 +283,7 @@ class PlaybackService : MediaSessionService() {
 }
 
 /** Observes the same PCM buffers sent to AudioTrack; playback bytes are copied through unchanged. */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 internal class WaveformAudioProcessor : BaseAudioProcessor() {
     private var lastPublishedNs = 0L
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =

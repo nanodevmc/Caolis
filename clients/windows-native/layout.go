@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -97,6 +96,7 @@ type view struct {
 	tracks                                                  []domain.Track
 	current                                                 domain.Track
 	hasCurrent, playing, loading, searching, scanning, wave bool
+	ranking                                                 bool
 	artistLoading                                           bool
 	position, duration, volume                              float64
 	levels                                                  [64]float64
@@ -689,6 +689,7 @@ func buildScene(v view, w, h int) scene {
 		}
 	}
 	busy := v.page == "search" && v.searching || v.page == "artist" && v.artistLoading ||
+		(v.page == "home" || v.page == "wave") && v.ranking ||
 		v.scanning && contains([]string{"home", "library", "wave"}, v.page)
 	if busy && len(v.tracks) == 0 {
 		status := t("loading")
@@ -705,7 +706,7 @@ func buildScene(v view, w, h int) scene {
 		s.label(rect{content.X, cy, content.W, 28}, v.notice, "muted", 14, false, false)
 		cy += 30
 	}
-	if len(v.tracks) == 0 {
+	if len(v.tracks) == 0 && !busy {
 		s.label(rect{content.X, cy, content.W, 40}, t("empty"), "muted", 16, false, false)
 	}
 	rowH, rowSize := 78, 70
@@ -756,29 +757,9 @@ func buildScene(v view, w, h int) scene {
 	return s
 }
 
-var artistNameSeparator = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|×|&|/)\s+|[,;]\s*`)
-
-func trackArtistNames(t domain.Track) []string {
-	names := t.Artists
-	if len(names) == 0 {
-		names = artistNameSeparator.Split(t.Artist, -1)
-	}
-	var result []string
-	seen := make(map[string]bool, len(names))
-	for _, name := range names {
-		name = strings.TrimSpace(name)
-		key := strings.ToLower(name)
-		if name != "" && !seen[key] {
-			seen[key] = true
-			result = append(result, name)
-		}
-	}
-	return result
-}
-
 func addArtistLinks(s *scene, t domain.Track, area rect, size int) {
 	x := area.X
-	names := trackArtistNames(t)
+	names := domain.ArtistNames(t)
 	for i, name := range names {
 		available := area.X + area.W - x
 		reserve := (len(names) - i - 1) * 32

@@ -173,12 +173,22 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 	}
 	path := filepath.Join(dir, key+ext)
 	// Unknown durations require a complete decode header before playback.
-	if ext == ".mp3" && position <= 0 && t.DurationSeconds >= online.MinimumTrackSeconds {
+	if ext == ".mp3" && t.DurationSeconds >= online.MinimumTrackSeconds {
 		stream, err := newCachedStream(body, cancel, dir, path)
 		if err != nil {
 			return nil, err
 		}
-		return openStreamingPCM(stream, t.DurationSeconds)
+		source, err := openStreamingPCM(stream, t.DurationSeconds)
+		if err != nil {
+			return nil, err
+		}
+		if position > 0 {
+			if err := source.advanceStream(ctx, position); err != nil {
+				_ = source.decoder.Close()
+				return nil, err
+			}
+		}
+		return source, nil
 	}
 	defer cancel()
 	defer body.Close()
