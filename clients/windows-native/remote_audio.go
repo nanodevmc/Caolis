@@ -31,6 +31,47 @@ type readCloser struct {
 	io.Closer
 }
 
+type progressReader struct {
+	io.Reader
+	timer *time.Timer
+	idle  time.Duration
+}
+
+func (r *progressReader) Read(buf []byte) (int, error) {
+	n, err := r.Reader.Read(buf)
+	if n > 0 {
+		r.timer.Reset(r.idle)
+	}
+	return n, err
+}
+
+// Cancel a stalled response while allowing a long download to keep progressing.
+func copyAudio(dst io.Writer, src io.Reader, cancel context.CancelFunc, idle time.Duration) (int64, error) {
+	timer := time.AfterFunc(idle, cancel)
+	defer timer.Stop()
+	reader := &progressReader{Reader: src, timer: timer, idle: idle}
+	return io.Copy(dst, io.LimitReader(reader, maxAudioBytes+1))
+}
+
+var errShortRemoteAudio = errors.New("remote audio is shorter than the minimum track duration")
+
+var cachedAudioExtensions = []string{".mp3", ".wav", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".wma", ".opus"}
+
+// Cached and fully downloaded streams have a real decoded duration. Check it
+// even when catalogue metadata claimed the file was a full track.
+func openRemotePCM(path string) (*pcmSource, error) {
+	source, err := openPCM(path)
+	if err != nil {
+		return nil, err
+	}
+	_, duration, _ := source.info()
+	if duration < online.MinimumTrackSeconds {
+		_ = source.decoder.Close()
+		return nil, errShortRemoteAudio
+	}
+	return source, nil
+}
+
 func audioExtension(contentType, path string) string {
 	kind, _, _ := mime.ParseMediaType(contentType)
 	if ext := map[string]string{
@@ -38,11 +79,13 @@ func audioExtension(contentType, path string) string {
 		"audio/wav": ".wav", "audio/x-wav": ".wav", "audio/wave": ".wav",
 		"audio/flac": ".flac", "audio/x-flac": ".flac",
 		"audio/ogg": ".ogg", "application/ogg": ".ogg",
+		"audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/aac": ".aac",
+		"audio/x-ms-wma": ".wma", "audio/opus": ".opus",
 	}[kind]; ext != "" {
 		return ext
 	}
 	ext := strings.ToLower(filepath.Ext(path))
-	if contains([]string{".mp3", ".wav", ".flac", ".ogg", ".oga"}, ext) {
+	if contains(cachedAudioExtensions, ext) {
 		return ext
 	}
 	return ""
@@ -55,16 +98,26 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 	if t.StreamURL == "" {
 		return nil, errors.New("track has no playable stream")
 	}
+	if t.Preview || (t.DurationSeconds > 0 && t.DurationSeconds < online.MinimumTrackSeconds) {
+		return nil, errShortRemoteAudio
+	}
 	dir := filepath.Join(m.root, "audio-cache")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
 	hash := sha256.Sum256([]byte(t.StreamURL))
 	key := hex.EncodeToString(hash[:])
-	for _, ext := range []string{".mp3", ".wav", ".flac", ".ogg", ".oga"} {
+	for _, ext := range cachedAudioExtensions {
 		path := filepath.Join(dir, key+ext)
 		if info, err := os.Stat(path); err == nil && info.Size() > 0 {
-			return openPCM(path)
+			source, err := openRemotePCM(path)
+			if err == nil {
+				return source, nil
+			}
+			_ = os.Remove(path)
+			if errors.Is(err, errShortRemoteAudio) {
+				return nil, err
+			}
 		}
 	}
 	uri := t.StreamURL
@@ -109,7 +162,9 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 	body := io.ReadCloser(resp.Body)
 	if ext == "" {
 		reader := bufio.NewReader(resp.Body)
+		timer := time.AfterFunc(20*time.Second, cancel)
 		header, _ := reader.Peek(512)
+		timer.Stop()
 		ext = audioExtension(http.DetectContentType(header), "")
 		body = readCloser{reader, resp.Body}
 	}
@@ -117,7 +172,8 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 		return fail(fmt.Errorf("unsupported audio format: %s", resp.Header.Get("Content-Type")))
 	}
 	path := filepath.Join(dir, key+ext)
-	if ext == ".mp3" && position <= 0 {
+	// Unknown durations require a complete decode header before playback.
+	if ext == ".mp3" && position <= 0 && t.DurationSeconds >= online.MinimumTrackSeconds {
 		stream, err := newCachedStream(body, cancel, dir, path)
 		if err != nil {
 			return nil, err
@@ -132,7 +188,7 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
-	n, copyErr := io.Copy(f, io.LimitReader(body, maxAudioBytes+1))
+	n, copyErr := copyAudio(f, body, cancel, 20*time.Second)
 	closeErr := f.Close()
 	if copyErr != nil {
 		return nil, copyErr
@@ -148,5 +204,9 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 			return nil, err
 		}
 	}
-	return openPCM(path)
+	source, err := openRemotePCM(path)
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return source, err
 }

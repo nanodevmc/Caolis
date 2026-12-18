@@ -49,6 +49,66 @@ func TestLyricsModalBlocksBackground(t *testing.T) {
 	}
 }
 
+func TestNestedPagesExposeBackNavigation(t *testing.T) {
+	for _, page := range []string{"themes", "languages", "quick-actions", "outputs", "artist", "profile", "queue"} {
+		for _, size := range [][2]int{{800, 560}, {1024, 480}, {1200, 720}} {
+			s := buildScene(view{page: page, lang: "ru", hasCurrent: true}, size[0], size[1])
+			found := false
+			for _, e := range s.items {
+				if e.action == "back" {
+					found = true
+					x, y := e.box.X+e.box.W/2, e.box.Y+e.box.H/2
+					if action, _ := s.hit(x, y); action != "back" {
+						t.Errorf("%s %v: back is covered by %s", page, size, action)
+					}
+				}
+			}
+			if !found {
+				t.Errorf("%s %v: missing back navigation", page, size)
+			}
+		}
+	}
+}
+
+func TestArtistLinksInRowsAndFullPlayer(t *testing.T) {
+	track := domain.Track{ID: "track", Title: "Song", Artist: "Artist One feat. Artist Two", Path: "track.mp3"}
+	for _, page := range []string{"search", "full"} {
+		s := buildScene(view{page: page, lang: "en", current: track, hasCurrent: true, tracks: []domain.Track{track}}, 1200, 720)
+		for _, name := range []string{"Artist One", "Artist Two"} {
+			found := false
+			for _, e := range s.items {
+				if e.action == "artist:"+name {
+					found = true
+					if a, _ := s.hit(e.box.X+e.box.W/2, e.box.Y+e.box.H/2); a != e.action {
+						t.Errorf("%s: %s is covered by %s", page, name, a)
+					}
+				}
+			}
+			if !found {
+				t.Errorf("%s: missing %s", page, name)
+			}
+		}
+	}
+}
+
+func TestSettingsAndQRShowFeedback(t *testing.T) {
+	for _, page := range []string{"settings", "themes", "languages", "quick-actions", "outputs", "qr"} {
+		v := view{page: page, lang: "en", notice: "Feedback"}
+		found := false
+		for _, e := range buildScene(v, 1200, 440).items {
+			if e.text == v.notice {
+				found = true
+				if e.box.Y+e.box.H > 440 {
+					t.Errorf("%s: feedback outside window", page)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: missing feedback", page)
+		}
+	}
+}
+
 func TestLyricsPreservesUnderlyingTrackList(t *testing.T) {
 	m := model{page: "lyrics", tracks: []domain.Track{{ID: "search-result"}}}
 	m.refreshTracks()
@@ -140,6 +200,30 @@ func TestSceneElementsStayInsideWindow(t *testing.T) {
 	}
 }
 
+func TestScenesAtMinimumAndIntermediateWindowSizes(t *testing.T) {
+	tracks := make([]domain.Track, 24)
+	for i := range tracks {
+		tracks[i] = domain.Track{ID: fmt.Sprint(i), Title: strings.Repeat("Длинное название ", 6), Artist: "Artist One feat. Artist Two", Path: "track.mp3"}
+	}
+	for _, width := range []int{720, 760, 800, 900, 1024, 1200, 1366} {
+		for _, height := range []int{440, 480, 520, 560, 640, 720} {
+			for _, lang := range []string{"ru", "en"} {
+				for _, page := range []string{"home", "wave", "search", "artist", "liked", "library", "queue", "settings", "themes", "languages", "quick-actions", "outputs", "profile", "full", "lyrics", "qr", "intro"} {
+					for _, scroll := range []int{0, 3, 100} {
+						v := view{page: page, lang: lang, current: tracks[0], tracks: tracks, hasCurrent: true, scroll: scroll, overlayPage: "search", overlayScroll: scroll, lyricLines: []lyricLine{{at: 0, text: "A line"}}, outputs: []outputDevice{{ID: "speaker", Name: "Speaker"}}}
+						for _, e := range buildScene(v, width, height).items {
+							b := e.box
+							if b.W < 0 || b.H < 0 || b.X < 0 || b.Y < 0 || b.X+b.W > width || b.Y+b.H > height {
+								t.Fatalf("%s %s %dx%d scroll=%d: %s %q outside window: %+v", page, lang, width, height, scroll, e.kind, e.action, b)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestScrollIndicatorTracksPosition(t *testing.T) {
 	area := rect{100, 20, 4, 200}
 	var top, bottom scene
@@ -209,6 +293,80 @@ func TestLyricsParsing(t *testing.T) {
 	}
 }
 
+func TestWrappedLyricsKeepTimestampGroups(t *testing.T) {
+	lines := []lyricLine{{at: 0, text: "A short line"}, {at: 2, text: "A much longer line with several words and more words"}, {at: 4, text: ""}, {at: 6, text: strings.Repeat("Ж", 40)}}
+	rows, starts := wrapLyrics(lines, 120, 16)
+	if len(starts) != len(lines) || starts[0] != 0 || starts[2] <= starts[1]+1 || starts[3] <= starts[2] {
+		t.Fatalf("invalid wrapped groups: rows=%+v starts=%v", rows, starts)
+	}
+	for i, row := range rows {
+		if row.source < 0 || row.source >= len(lines) || i < starts[row.source] {
+			t.Fatalf("invalid row %d: %+v", i, row)
+		}
+	}
+	if rows[starts[2]].text != "" {
+		t.Fatal("blank lyric line was lost")
+	}
+	v := view{page: "lyrics", lang: "en", lyricLines: lines, lyricFollows: true, position: 2.5}
+	s := buildScene(v, 800, 560)
+	active := 0
+	for _, e := range s.items {
+		if e.kind == "text" && e.color == "accent" && e.center {
+			active++
+		}
+	}
+	if active < 1 {
+		t.Fatal("active lyric is not highlighted")
+	}
+}
+
+func BenchmarkLyricsScene(b *testing.B) {
+	lines := make([]lyricLine, 500)
+	for i := range lines {
+		lines[i] = lyricLine{at: float64(i), text: "A moderately long line of synchronized lyrics for rendering"}
+	}
+	v := view{page: "lyrics", lang: "en", lyricLines: lines, lyricFollows: true, position: 200}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = buildScene(v, 1200, 720)
+	}
+}
+
+func TestLyricLayoutCacheInvalidatesOnResizeOrNewLyrics(t *testing.T) {
+	lines := []lyricLine{{text: "one two three four five"}}
+	var cache lyricLayoutCache
+	cache.prepare(1, 200, lines)
+	first := &cache.rows[0]
+	cache.prepare(1, 200, lines)
+	if first != &cache.rows[0] {
+		t.Fatal("unchanged lyrics were wrapped again")
+	}
+	cache.prepare(1, 80, lines)
+	if first == &cache.rows[0] || len(cache.rows) < 2 {
+		t.Fatal("resize did not update wrapping")
+	}
+	cache.prepare(2, 80, []lyricLine{{text: "new"}})
+	if cache.rows[0].text != "new" {
+		t.Fatal("new lyrics reused stale rows")
+	}
+}
+
+func BenchmarkCachedLyricsScene(b *testing.B) {
+	lines := make([]lyricLine, 500)
+	for i := range lines {
+		lines[i] = lyricLine{at: float64(i), text: "A moderately long line of synchronized lyrics for rendering"}
+	}
+	var cache lyricLayoutCache
+	cache.prepare(1, 508, lines)
+	v := view{page: "lyrics", lang: "en", lyricLines: lines, lyricFollows: true, position: 200, lyricsWrapped: true, wrappedLyrics: cache.rows, lyricStarts: cache.starts}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = buildScene(v, 1200, 720)
+	}
+}
+
 func TestLocalSearchAndTranslations(t *testing.T) {
 	x := domain.Track{Title: "Династия", Artist: "VILLIAN", Album: "Зло"}
 	for _, q := range []string{"династия", "  villian  ", "ЗЛО"} {
@@ -268,12 +426,28 @@ func TestImportedCountsAndArtistMatching(t *testing.T) {
 	if got["rock"] != 5 || got["jazz"] != 1 || len(got) != 2 {
 		t.Fatalf("%v", got)
 	}
-	if stats := languageStats(map[string]int{"ru": 2, "en": 1}); len(stats) != 2 || stats[0] != "ru · 2" {
+	if stats := languageStats(map[string]int{"ru": 2, "Russian": 3, "en": 1}, "ru"); len(stats) != 2 || stats[0] != "Русский · 5" || stats[1] != "Английский · 1" {
 		t.Fatalf("%v", stats)
 	}
 	track := domain.Track{Artist: "One", Artists: []string{"One", "Two"}}
 	if !artistMatches(track, "two") || artistMatches(track, "Three") {
 		t.Fatal("artist matching")
+	}
+}
+
+func TestOutputStatusAndRetryRemainVisible(t *testing.T) {
+	s := buildScene(view{page: "outputs", lang: "ru", outputStatus: tr("audioUnavailable", "ru")}, 720, 440)
+	status, retry := false, false
+	for _, e := range s.items {
+		if e.kind == "text" && e.text == tr("audioUnavailable", "ru") {
+			status = e.box.Y >= 0 && e.box.Y+e.box.H <= 440
+		}
+		if e.action == "output-refresh" {
+			retry = e.box.Y >= 0 && e.box.Y+e.box.H <= 440
+		}
+	}
+	if !status || !retry {
+		t.Fatalf("output status visible=%v, retry visible=%v", status, retry)
 	}
 }
 
@@ -290,5 +464,36 @@ func TestSearchRelevance(t *testing.T) {
 	exact := domain.Track{Title: "Song", Artist: "madk1d"}
 	if searchRelevance(exact, "madk1d") <= searchRelevance(track, "madk1d") {
 		t.Fatal("exact artist should rank first")
+	}
+}
+
+func TestMergedSearchRanksAndPrefersPlayableCopies(t *testing.T) {
+	local := []domain.Track{
+		{ID: "local", Title: "Song", Artist: "Artist", Path: "song.mp3"},
+		{ID: "partial", Title: "Artist's other song", Artist: "Other"},
+	}
+	online := []domain.Track{
+		{ID: "duplicate", Title: "song", Artist: "artist", StreamURL: "https://example.test/song"},
+		{ID: "exact", Title: "Artist", Artist: "Other", StreamURL: "https://example.test/exact"},
+		{ID: "unrelated", Title: "Else", Artist: "Other"},
+	}
+	got := mergeSearchResults(local, online, "artist")
+	if len(got) != 3 || got[0].ID != "local" || got[1].ID != "exact" || got[2].ID != "partial" {
+		t.Fatalf("unexpected merged results: %+v", got)
+	}
+}
+
+func TestArtistCardLeavesRoomForTracksOnShortWindows(t *testing.T) {
+	tracks := make([]domain.Track, 8)
+	v := view{page: "artist", lang: "ru", artist: "Artist", artistSummary: "Summary", tracks: tracks, hasCurrent: true}
+	s := buildScene(v, 1000, 620)
+	visible := 0
+	for _, e := range s.items {
+		if strings.HasPrefix(e.action, "play:") {
+			visible++
+		}
+	}
+	if visible < 2 {
+		t.Fatalf("artist card leaves only %d track rows", visible)
 	}
 }

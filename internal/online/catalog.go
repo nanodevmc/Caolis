@@ -139,13 +139,13 @@ func (c *Catalog) SearchSource(ctx context.Context, query, source string) ([]dom
 	return fullTracks(tracks), nil
 }
 
-const minimumTrackSeconds = 35
+const MinimumTrackSeconds = 35
 
 // Unknown durations are checked by the player after the stream is prepared.
 func fullTracks(tracks []domain.Track) []domain.Track {
 	result := make([]domain.Track, 0, len(tracks))
 	for _, track := range tracks {
-		if track.Preview || track.StreamURL == "" || (track.DurationSeconds > 0 && track.DurationSeconds < minimumTrackSeconds) {
+		if track.Preview || track.StreamURL == "" || (track.DurationSeconds > 0 && track.DurationSeconds < MinimumTrackSeconds) {
 			continue
 		}
 		result = append(result, track)

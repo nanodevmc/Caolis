@@ -44,7 +44,7 @@ func (s Signals) WithDislikes(tracks []domain.Track) Signals {
 		}
 		add(track.Artist, s.DislikedArtists)
 		add(track.Genre, s.DislikedGenres)
-		add(track.Language, s.DislikedLanguages)
+		add(domain.LanguageKey(track.Language), s.DislikedLanguages)
 	}
 	return s
 }
@@ -57,40 +57,69 @@ type RankedTrack struct {
 // Rank uses explainable local signals so recommendations can work without an
 // account or a remote profiling service.
 func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
-	ranked := make([]RankedTrack, 0, len(candidates))
-	for _, track := range candidates {
+	type entry struct {
+		index, score int
+		title        string
+	}
+	entries := make([]entry, 0, len(candidates))
+	// Artists, genres and languages repeat across a library. Normalize each
+	// distinct value once, and never lowercase titles inside the sort.
+	lowercase := make(map[string]string)
+	lower := func(value string) string {
+		if v, ok := lowercase[value]; ok {
+			return v
+		}
+		v := strings.ToLower(strings.TrimSpace(value))
+		lowercase[value] = v
+		return v
+	}
+	languageKeys := make(map[string]string)
+	for i, track := range candidates {
+		language, ok := languageKeys[track.Language]
+		if !ok {
+			language = domain.LanguageKey(track.Language)
+			languageKeys[track.Language] = language
+		}
+		artist, genre := lower(track.Artist), lower(track.Genre)
 		score := boundedCount(max(track.PlayCount, signals.TrackPlayCounts[track.ID]), 2, 14)
 		score -= boundedCount(max(track.SkipCount, signals.TrackSkipCounts[track.ID]), 4, 24)
 		if track.Disliked || signals.DislikedTracks[track.ID] {
 			score -= 100
 		}
-		score -= boundedCount(signals.DislikedArtists[strings.ToLower(strings.TrimSpace(track.Artist))], 4, 16)
-		score -= boundedCount(signals.DislikedGenres[strings.ToLower(strings.TrimSpace(track.Genre))], 2, 8)
-		score -= boundedCount(signals.DislikedLanguages[strings.ToLower(strings.TrimSpace(track.Language))], 1, 4)
+		score -= boundedCount(signals.DislikedArtists[strings.TrimSpace(artist)], 4, 16)
+		score -= boundedCount(signals.DislikedGenres[strings.TrimSpace(genre)], 2, 8)
+		score -= boundedCount(signals.DislikedLanguages[strings.TrimSpace(language)], 1, 4)
 		if track.Liked {
 			score += 20
 		}
-		if signals.PreferredArtists[strings.ToLower(track.Artist)] {
+		if signals.PreferredArtists[artist] {
 			score += 10
 		}
-		score += boundedCount(signals.ArtistPlayCounts[strings.ToLower(track.Artist)], 2, 18)
-		if signals.PreferredGenres[strings.ToLower(track.Genre)] {
+		score += boundedCount(signals.ArtistPlayCounts[artist], 2, 18)
+		if signals.PreferredGenres[genre] {
 			score += 6
 		}
-		score += boundedCount(signals.GenrePlayCounts[strings.ToLower(track.Genre)], 2, 12)
-		score += boundedCount(signals.LanguagePlayCounts[strings.ToLower(track.Language)], 3, 21)
+		score += boundedCount(signals.GenrePlayCounts[genre], 2, 12)
+		score += boundedCount(signals.LanguagePlayCounts[language], 3, 21)
 		if signals.RecentlyPlayed[track.ID] || track.ID == signals.CurrentTrack {
 			score -= 15
 		}
 		score += acousticSimilarity(track.AudioFeatures, signals.AudioProfile)
-		ranked = append(ranked, RankedTrack{Track: track, Score: score})
+		entries = append(entries, entry{i, score, strings.ToLower(track.Title)})
 	}
-	sort.SliceStable(ranked, func(i, j int) bool {
-		if ranked[i].Score == ranked[j].Score {
-			return strings.ToLower(ranked[i].Track.Title) < strings.ToLower(ranked[j].Track.Title)
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].score == entries[j].score {
+			if entries[i].title == entries[j].title {
+				return entries[i].index < entries[j].index
+			}
+			return entries[i].title < entries[j].title
 		}
-		return ranked[i].Score > ranked[j].Score
+		return entries[i].score > entries[j].score
 	})
+	ranked := make([]RankedTrack, len(entries))
+	for i, e := range entries {
+		ranked[i] = RankedTrack{Track: candidates[e.index], Score: e.score}
+	}
 	return ranked
 }
 

@@ -1,15 +1,38 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"math"
 
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 )
 
 const maxArtworkBytes = 8 << 20
+const maxArtworkPixels = 16 << 20
+
+func validArtworkDimensions(width, height int) bool {
+	return width > 0 && height > 0 && width <= 8192 && height <= 8192 && width <= maxArtworkPixels/height
+}
+
+// Inspect the dimensions before allocating the decoded image.
+func decodeArtwork(data []byte) image.Image {
+	if len(data) == 0 || len(data) > maxArtworkBytes {
+		return nil
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || !validArtworkDimensions(cfg.Width, cfg.Height) {
+		return nil
+	}
+	img, _, _ := image.Decode(bytes.NewReader(data))
+	return img
+}
 
 func readArtwork(r io.Reader) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxArtworkBytes+1))

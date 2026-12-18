@@ -17,6 +17,7 @@ type decodePipe struct {
 	chunks chan []byte
 	cancel chan struct{}
 	done   chan struct{}
+	err    error // published by closing chunks
 }
 
 func newDecodePipe(source *pcmSource) *decodePipe {
@@ -35,6 +36,9 @@ func newDecodePipe(source *pcmSource) *decodePipe {
 				}
 			}
 			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					p.err = err
+				}
 				return
 			}
 		}
@@ -61,6 +65,7 @@ type audioOutput struct {
 	current                 []byte
 	position                int64
 	playing, ended          bool
+	failure                 error
 	selected                string
 	levels                  [64]float64
 	levelIndex, levelFrames int
@@ -117,6 +122,7 @@ func (a *audioOutput) fill(out []byte) {
 			case chunk, ok := <-a.pipe.chunks:
 				if !ok {
 					a.ended = true
+					a.failure = a.pipe.err
 					return
 				}
 				a.current = chunk
@@ -164,6 +170,7 @@ func (a *audioOutput) stop() {
 	a.current = nil
 	a.playing = false
 	a.ended = false
+	a.failure = nil
 	a.levels = [64]float64{}
 	a.levelIndex, a.levelFrames = 0, 0
 	a.mu.Unlock()
@@ -227,17 +234,32 @@ func (a *audioOutput) seek(seconds float64) error {
 	if a.source == nil {
 		return errors.New("no track loaded")
 	}
+	if a.source.network != nil {
+		return errors.New("stream is not seekable until cached")
+	}
 	a.mu.Lock()
 	p := a.pipe
+	previous := a.position
 	a.pipe = nil
 	a.current = nil
 	a.ended = false
+	a.failure = nil
 	a.levels = [64]float64{}
 	a.levelIndex, a.levelFrames = 0, 0
 	a.mu.Unlock()
 	p.close()
 	pos, err := a.source.Seek(int64(seconds*sampleRate)*bytesPerFrame, io.SeekStart)
 	if err != nil {
+		// The decoder may have read ahead of the device. Restore the audible
+		// position before rebuilding the pipe when a seek is rejected.
+		if restored, restoreErr := a.source.Seek(previous, io.SeekStart); restoreErr == nil {
+			previous = restored
+		}
+		p = newDecodePipe(a.source)
+		a.mu.Lock()
+		a.pipe = p
+		a.position = previous
+		a.mu.Unlock()
 		return err
 	}
 	p = newDecodePipe(a.source)
@@ -261,6 +283,14 @@ func (a *audioOutput) status() (pos, duration float64, done bool, levels [64]flo
 	a.mu.Unlock()
 	return
 }
+
+func (a *audioOutput) takeFailure() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	err := a.failure
+	a.failure = nil
+	return err
+}
 func (a *audioOutput) devices() ([]outputDevice, error) {
 	a.deviceMu.Lock()
 	defer a.deviceMu.Unlock()
@@ -279,24 +309,42 @@ func (a *audioOutput) devices() ([]outputDevice, error) {
 }
 
 // Device changes keep the decoder and playback position intact.
-func (a *audioOutput) selectDevice(id string) error {
+func (a *audioOutput) selectDevice(id string, reopen bool) (string, bool, error) {
 	a.deviceMu.Lock()
 	defer a.deviceMu.Unlock()
 	if a.context == nil {
-		return errors.New("audio context closed")
+		return "", false, errors.New("audio context closed")
 	}
-	if id == a.selected {
-		return nil
-	}
-	old := a.selected
-	if a.device != nil {
+	selected, ready, err := switchOutputDevice(a.selected, a.device != nil, id, reopen, func() {
 		_ = a.device.Stop()
 		a.device.Uninit()
 		a.device = nil
+	}, a.openDevice)
+	a.selected = selected
+	return selected, ready, err
+}
+
+// Restore the previous output if a driver rejects a change. A failed restore
+// remains retryable even when the requested device was the system default.
+func switchOutputDevice(current string, active bool, target string, reopen bool, closeDevice func(), openDevice func(string) error) (string, bool, error) {
+	if active && current == target && !reopen {
+		return current, true, nil
 	}
-	if err := a.openDevice(id); err != nil {
-		_ = a.openDevice(old)
-		return err
+	if active {
+		closeDevice()
 	}
-	return nil
+	if err := openDevice(target); err != nil {
+		fallback := current
+		if !active {
+			fallback = ""
+		}
+		if fallback == target {
+			return "", false, err
+		}
+		if restoreErr := openDevice(fallback); restoreErr != nil {
+			return "", false, errors.Join(err, restoreErr)
+		}
+		return fallback, true, err
+	}
+	return target, true, nil
 }

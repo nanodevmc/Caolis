@@ -18,6 +18,7 @@ import (
 	"github.com/gopxl/beep/v2/mp3"
 	"github.com/gopxl/beep/v2/vorbis"
 	"github.com/gopxl/beep/v2/wav"
+	"github.com/nanodevmc/caolis/internal/online"
 )
 
 const sampleRate = 44100
@@ -32,7 +33,10 @@ type pcmSource struct {
 	stream         beep.Streamer
 	frames, length int64
 	carry          []byte
+	scratch        [][2]float64
+	pcmBuffer      []byte
 	ended          bool
+	decodeErr      error
 	volume         atomic.Uint64
 	samples        []float32
 	samplesTaken   bool
@@ -88,11 +92,24 @@ func openPCM(path string) (*pcmSource, error) {
 		d, format, err = flac.Decode(f)
 	case ".ogg", ".oga":
 		d, format, err = vorbis.Decode(f)
+	case ".aif", ".aiff":
+		d, format, err = decodeAIFF(f)
+		if err != nil {
+			_ = f.Close()
+			return openMediaFoundationPCM(path)
+		}
+	case ".aac", ".m4a", ".opus", ".wma":
+		_ = f.Close()
+		return openMediaFoundationPCM(path)
 	default:
 		err = fmt.Errorf("unsupported audio format %q", filepath.Ext(path))
 	}
 	if err != nil {
 		f.Close()
+		// Ogg containers may contain Opus rather than Vorbis.
+		if ext := strings.ToLower(filepath.Ext(path)); ext == ".ogg" || ext == ".oga" {
+			return openMediaFoundationPCM(path)
+		}
 		return nil, err
 	}
 	if format.SampleRate <= 0 {
@@ -114,6 +131,7 @@ func (p *pcmSource) resetStream() {
 	p.length = int64(float64(p.decoder.Len()) * sampleRate / float64(p.format.SampleRate))
 	p.carry = nil
 	p.ended = false
+	p.decodeErr = nil
 }
 
 func (p *pcmSource) Read(dst []byte) (int, error) {
@@ -127,9 +145,17 @@ func (p *pcmSource) Read(dst []byte) (int, error) {
 		if n > 2048 {
 			n = 2048
 		}
-		samples := make([][2]float64, n)
+		// Reuse decoder buffers across reads. The decode pipe owns this source
+		// and consumes carry before the next fill.
+		if cap(p.scratch) < n {
+			p.scratch = make([][2]float64, n)
+		}
+		if cap(p.pcmBuffer) < n*bytesPerFrame {
+			p.pcmBuffer = make([]byte, n*bytesPerFrame)
+		}
+		samples := p.scratch[:n]
 		count, ok := p.stream.Stream(samples)
-		p.carry = make([]byte, count*bytesPerFrame)
+		p.carry = p.pcmBuffer[:count*bytesPerFrame]
 		volume := math.Float64frombits(p.volume.Load())
 		for i := 0; i < count; i++ {
 			if !p.samplesTaken && len(p.samples) < sampleRate*3 {
@@ -151,6 +177,16 @@ func (p *pcmSource) Read(dst []byte) (int, error) {
 		}
 		if !ok || count == 0 {
 			p.ended = true
+			p.decodeErr = p.stream.Err()
+			if p.decodeErr == nil && p.network != nil {
+				p.decodeErr = p.network.failure()
+				// Catalogue duration can be wrong or the response truncated.
+				// Never publish a short stream as a complete cached track.
+				if p.decodeErr == nil && p.frames < int64(online.MinimumTrackSeconds*sampleRate) {
+					p.decodeErr = errShortRemoteAudio
+					p.network.discard()
+				}
+			}
 		}
 	}
 	n := copy(dst, p.carry)
@@ -163,6 +199,9 @@ func (p *pcmSource) Read(dst []byte) (int, error) {
 	}
 	p.publish()
 	if n == 0 && p.ended {
+		if p.decodeErr != nil {
+			return 0, p.decodeErr
+		}
 		return 0, io.EOF
 	}
 	return n, nil

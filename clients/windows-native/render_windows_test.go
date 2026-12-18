@@ -144,6 +144,47 @@ func TestRenderScenesOffscreen(t *testing.T) {
 			}
 		}
 	}
+	// Exercise actual GDI scaling at common Windows display scales.
+	for _, dpi := range []int{120, 144, 192} {
+		for _, page := range []string{"home", "full", "lyrics"} {
+			const width, height = 800, 560
+			v := view{page: page, lang: "ru", theme: "dark-lime", current: track, hasCurrent: true, tracks: []domain.Track{track}, overlayPage: "home", lyricLines: lines, position: 12, duration: 269}
+			s := buildScene(v, width, height)
+			pixels := walk.Size{Width: width * dpi / 96, Height: height * dpi / 96}
+			bitmap, err := walk.NewBitmapForDPI(pixels, dpi)
+			if err != nil {
+				t.Fatal(err)
+			}
+			canvas, err := walk.NewCanvasFromImage(bitmap)
+			if err != nil {
+				bitmap.Dispose()
+				t.Fatal(err)
+			}
+			if canvas.DPI() != dpi {
+				t.Errorf("canvas DPI %d, want %d", canvas.DPI(), dpi)
+			}
+			r.paint(canvas, s, walk.Rectangle{}, "", colors(v.theme), v.levels, false, 0, "", v.position, v.duration)
+			im, err := canvasImage(canvas)
+			canvas.Dispose()
+			bitmap.Dispose()
+			if err != nil || im.Bounds().Dx() != pixels.Width || im.Bounds().Dy() != pixels.Height {
+				t.Fatalf("%s at %d DPI: invalid bitmap: %v", page, dpi, err)
+			}
+			base := im.RGBAAt(5, 5)
+			varied := false
+			for y := 0; y < pixels.Height && !varied; y += 17 {
+				for x := 0; x < pixels.Width; x += 17 {
+					if im.RGBAAt(x, y) != base {
+						varied = true
+						break
+					}
+				}
+			}
+			if !varied || im.RGBAAt(pixels.Width-5, pixels.Height-5) != base {
+				t.Errorf("%s at %d DPI: scene was not rendered", page, dpi)
+			}
+		}
+	}
 	// Closing the renderer must cancel an in-flight artwork lookup without
 	// posting a callback that could allocate GDI resources after shutdown.
 	started := make(chan struct{})

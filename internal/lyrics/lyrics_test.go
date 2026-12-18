@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestLookupFallsBackToNormalizedSearchMatch(t *testing.T) {
@@ -111,5 +112,53 @@ func TestSearchAfterExactLookupFailure(t *testing.T) {
 	got, err := p.Lookup(context.Background(), Query{Title: "Blue Moon", Artist: "Singer"})
 	if err != nil || got == nil || got.PlainLyrics != "Example" {
 		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}
+
+func TestLookupReturnsFallbackWhenLRCLIBStalls(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get" {
+			close(started)
+			<-r.Context().Done()
+			return
+		}
+		if r.URL.Path == "/v1/Singer/Blue Moon" {
+			<-started
+			_, _ = w.Write([]byte(`{"lyrics":"Fallback words"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	p := &Provider{baseURL: server.URL, fallbackURL: server.URL + "/v1", client: server.Client()}
+	got, err := p.Lookup(ctx, Query{Title: "Blue Moon", Artist: "Singer"})
+	if err != nil || got == nil || got.Source != "Lyrics.ovh" {
+		t.Fatalf("fallback was blocked: %+v, %v", got, err)
+	}
+}
+
+func TestLookupPrefersSynchronizedLyricsDuringGrace(t *testing.T) {
+	fallbackSent := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/get":
+			<-fallbackSent
+			time.Sleep(40 * time.Millisecond)
+			_ = json.NewEncoder(w).Encode(Record{TrackName: "Blue Moon", ArtistName: "Singer", SyncedLyrics: "[00:01.00]Hello"})
+		case "/v1/Singer/Blue Moon":
+			_, _ = w.Write([]byte(`{"lyrics":"Fallback words"}`))
+			close(fallbackSent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	p := &Provider{baseURL: server.URL, fallbackURL: server.URL + "/v1", client: server.Client()}
+	got, err := p.Lookup(context.Background(), Query{Title: "Blue Moon", Artist: "Singer"})
+	if err != nil || got == nil || got.Source != "LRCLIB" || got.SyncedLyrics == "" {
+		t.Fatalf("synchronized lyrics were not preferred: %+v, %v", got, err)
 	}
 }

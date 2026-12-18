@@ -14,10 +14,12 @@ import (
 	"time"
 
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/internal/netcache"
 	"github.com/nanodevmc/caolis/internal/online"
 )
 
 var (
+	zaycevHTTP         = netcache.NewClient(15 * time.Second)
 	zaycevStatePattern = regexp.MustCompile(`(?s)<script[^>]*id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
 	zaycevPageTrack    = regexp.MustCompile(`/pages/[0-9]+/([0-9]+)\.shtml`)
 	zaycevPageNumber   = regexp.MustCompile(`tracks-page=([0-9]+)`)
@@ -56,7 +58,7 @@ func fetchZaycevPage(ctx context.Context, address string) (zaycevPage, string, e
 		return page, "", err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Caolis/0.1)")
-	resp, err := audioHTTP.Do(req)
+	resp, err := zaycevHTTP.Do(req)
 	if err != nil {
 		return page, "", err
 	}
@@ -81,8 +83,18 @@ func fetchZaycevPage(ctx context.Context, address string) (zaycevPage, string, e
 // Zaycev search returns only its first ten tracks. The artist page has a
 // separate paginated list, including collaborations.
 func searchZaycevArtist(ctx context.Context, base, name string) ([]domain.Track, bool, error) {
+	tracks, found, err := searchZaycevArtistPages(ctx, base, name, nil)
+	if !found {
+		tracks = nil
+	}
+	return tracks, found, err
+}
+
+// onPage receives each completed artist page immediately and may run on
+// multiple goroutines. Without an exact artist, return the search page tracks.
+func searchZaycevArtistPages(ctx context.Context, base, name string, onPage func([]domain.Track)) ([]domain.Track, bool, error) {
 	base = strings.TrimRight(base, "/")
-	search, _, err := fetchZaycevPage(ctx, base+"/search.html?"+url.Values{"query_search": {name}}.Encode())
+	search, searchHTML, err := fetchZaycevPage(ctx, base+"/search.html?"+url.Values{"query_search": {name}}.Encode())
 	if err != nil {
 		return nil, false, err
 	}
@@ -93,7 +105,7 @@ func searchZaycevArtist(ctx context.Context, base, name string) ([]domain.Track,
 		}
 	}
 	if id == "" {
-		return nil, false, nil
+		return zaycevPageTracks(base, "", search, searchHTML), false, nil
 	}
 	address := base + "/artist/" + id + ".shtml"
 	first, html, err := fetchZaycevPage(ctx, address)
@@ -101,7 +113,10 @@ func searchZaycevArtist(ctx context.Context, base, name string) ([]domain.Track,
 		return nil, true, err
 	}
 	pageSize := max(1, len(first.Props.State.Playlist.Info))
-	pages := max(1, (count+pageSize-1)/pageSize)
+	pages := 1
+	if count > 0 {
+		pages = 1 + (count-1)/pageSize
+	}
 	for _, match := range zaycevPageNumber.FindAllStringSubmatch(html, -1) {
 		if n, err := strconv.Atoi(match[1]); err == nil {
 			pages = max(pages, n)
@@ -110,12 +125,14 @@ func searchZaycevArtist(ctx context.Context, base, name string) ([]domain.Track,
 	// Bound concurrent requests and malformed page counts.
 	pages = min(pages, 100)
 	type result struct {
-		page zaycevPage
-		html string
-		err  error
+		tracks []domain.Track
+		err    error
 	}
 	results := make([]result, pages)
-	results[0] = result{page: first, html: html}
+	results[0].tracks = zaycevPageTracks(base, name, first, html)
+	if onPage != nil {
+		onPage(results[0].tracks)
+	}
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, 4)
 	for i := 1; i < pages; i++ {
@@ -130,7 +147,14 @@ func searchZaycevArtist(ctx context.Context, base, name string) ([]domain.Track,
 				return
 			}
 			p, h, err := fetchZaycevPage(ctx, address+"?tracks-page="+strconv.Itoa(i+1))
-			results[i] = result{p, h, err}
+			if err != nil {
+				results[i].err = err
+				return
+			}
+			results[i].tracks = zaycevPageTracks(base, name, p, h)
+			if onPage != nil {
+				onPage(results[i].tracks)
+			}
 		}(i)
 	}
 	wg.Wait()
@@ -140,42 +164,47 @@ func searchZaycevArtist(ctx context.Context, base, name string) ([]domain.Track,
 		if result.err != nil {
 			continue
 		}
-		for _, match := range zaycevPageTrack.FindAllStringSubmatch(result.html, -1) {
-			id := match[1]
-			item, ok := result.page.Props.State.Playlist.Info[id]
-			if !ok || seen[id] || item.Blocked || (item.Enabled != nil && !*item.Enabled) || strings.TrimSpace(item.Title) == "" {
-				continue
-			}
-			seconds := 0
-			for _, part := range strings.Split(item.Duration, ":") {
-				n, _ := strconv.Atoi(part)
-				seconds = seconds*60 + n
-			}
-			if seconds > 0 && seconds < 35 {
-				continue
-			}
-			art := item.Artwork
-			if u, err := url.Parse(art); err != nil || u.Scheme != "https" {
-				art = ""
-			}
-			t := domain.Track{ID: "zaycev-" + id, Title: item.Title, Artist: item.Artist,
-				DurationSeconds: seconds, Source: "Zaycev.net", ArtworkURL: art,
-				PageURL: base + match[0], StreamURL: online.ZaycevStreamURI(id)}
-			if artistMatches(t, name) {
-				tracks = append(tracks, t)
-				seen[id] = true
+		for _, track := range result.tracks {
+			if !seen[track.ID] {
+				tracks = append(tracks, track)
+				seen[track.ID] = true
 			}
 		}
 	}
 	return tracks, true, nil
 }
 
-func (m *model) searchSource(ctx context.Context, query, source string) ([]domain.Track, error) {
-	if source == "zaycev" {
-		tracks, found, err := searchZaycevArtist(ctx, "https://zaycev.net", query)
-		if found && err == nil {
-			return tracks, nil
+func zaycevPageTracks(base, name string, page zaycevPage, html string) []domain.Track {
+	var tracks []domain.Track
+	seen := make(map[string]bool)
+	for _, match := range zaycevPageTrack.FindAllStringSubmatch(html, -1) {
+		id := match[1]
+		item, ok := page.Props.State.Playlist.Info[id]
+		if !ok || seen[id] || item.Blocked || (item.Enabled != nil && !*item.Enabled) || strings.TrimSpace(item.Title) == "" {
+			continue
+		}
+		seconds := 0
+		for _, part := range strings.Split(item.Duration, ":") {
+			n, _ := strconv.Atoi(part)
+			seconds = seconds*60 + n
+		}
+		if seconds > 0 && seconds < online.MinimumTrackSeconds {
+			continue
+		}
+		art := item.Artwork
+		if u, err := url.Parse(art); err != nil || u.Scheme != "https" {
+			art = ""
+		}
+		track := domain.Track{ID: "zaycev-" + id, Title: item.Title, Artist: item.Artist,
+			DurationSeconds: seconds, Source: "Zaycev.net", ArtworkURL: art,
+			PageURL: base + match[0], StreamURL: online.ZaycevStreamURI(id)}
+		if name == "" || artistMatches(track, name) {
+			tracks = append(tracks, track)
+			seen[id] = true
+			if name == "" && len(tracks) >= 50 {
+				break
+			}
 		}
 	}
-	return m.remote.SearchSource(ctx, query, source)
+	return tracks
 }

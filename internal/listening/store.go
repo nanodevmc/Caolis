@@ -33,9 +33,10 @@ type Signals struct {
 }
 
 type Store struct {
-	mu     sync.RWMutex
-	path   string
-	tracks map[string]TrackStats
+	mu      sync.RWMutex
+	writeMu sync.Mutex
+	path    string
+	tracks  map[string]TrackStats // immutable after publication
 }
 
 func Open(path string) (*Store, error) {
@@ -72,15 +73,34 @@ func (s *Store) SetDisliked(track domain.Track, disliked bool) error {
 	return s.update(track, func(stats *TrackStats) { stats.Disliked = disliked })
 }
 
+// ToggleDisliked applies repeated feedback in the same order as other updates.
+func (s *Store) ToggleDisliked(track domain.Track) error {
+	return s.update(track, func(stats *TrackStats) { stats.Disliked = !stats.Disliked })
+}
+
 func (s *Store) Stats(trackID string) TrackStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.tracks[trackID]
 }
 
+func (s *Store) DislikedIDs() map[string]bool {
+	s.mu.RLock()
+	tracks := s.tracks
+	s.mu.RUnlock()
+	result := make(map[string]bool)
+	for id, stats := range tracks {
+		if stats.Disliked {
+			result[id] = true
+		}
+	}
+	return result
+}
+
 func (s *Store) Signals(now time.Time) Signals {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	tracks := s.tracks
+	s.mu.RUnlock()
 	result := Signals{
 		ArtistPlays:   make(map[string]int),
 		GenrePlays:    make(map[string]int),
@@ -89,16 +109,22 @@ func (s *Store) Signals(now time.Time) Signals {
 		TrackSkips:    make(map[string]int),
 		RecentTracks:  make(map[string]bool),
 	}
-	for id, stats := range s.tracks {
+	for id, stats := range tracks {
 		if stats.Disliked {
 			result.Disliked = append(result.Disliked, domain.Track{ID: id, Artist: stats.Artist, Genre: stats.Genre, Language: stats.Language})
 		}
 		result.TrackPlays[id] = stats.PlayCount
 		result.TrackSkips[id] = stats.SkipCount
 		if stats.PlayCount > 0 {
-			result.ArtistPlays[key(stats.Artist)] += stats.PlayCount
-			result.GenrePlays[key(stats.Genre)] += stats.PlayCount
-			result.LanguagePlays[key(stats.Language)] += stats.PlayCount
+			if artist := key(stats.Artist); artist != "" {
+				result.ArtistPlays[artist] += stats.PlayCount
+			}
+			if genre := key(stats.Genre); genre != "" {
+				result.GenrePlays[genre] += stats.PlayCount
+			}
+			if language := domain.LanguageKey(stats.Language); language != "" {
+				result.LanguagePlays[language] += stats.PlayCount
+			}
 		}
 		if !stats.LastPlayed.IsZero() && now.Sub(stats.LastPlayed) >= 0 && now.Sub(stats.LastPlayed) < 14*24*time.Hour {
 			result.RecentTracks[id] = true
@@ -111,10 +137,13 @@ func (s *Store) update(track domain.Track, change func(*TrackStats)) error {
 	if strings.TrimSpace(track.ID) == "" {
 		return errors.New("track ID is empty")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	next := make(map[string]TrackStats, len(s.tracks)+1)
-	for id, stats := range s.tracks {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.mu.RLock()
+	current := s.tracks
+	s.mu.RUnlock()
+	next := make(map[string]TrackStats, len(current)+1)
+	for id, stats := range current {
 		next[id] = stats
 	}
 	stats := next[track.ID]
@@ -132,7 +161,9 @@ func (s *Store) update(track domain.Track, change func(*TrackStats)) error {
 	if err := s.write(next); err != nil {
 		return err
 	}
+	s.mu.Lock()
 	s.tracks = next
+	s.mu.Unlock()
 	return nil
 }
 

@@ -2,6 +2,7 @@ package library
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 type Catalog struct {
 	mu     sync.RWMutex
 	tracks map[string]domain.Track
+	sorted []domain.Track
 }
 
 func NewCatalog() *Catalog {
@@ -23,24 +25,47 @@ func (c *Catalog) Merge(tracks []domain.Track) []domain.Track {
 	for _, track := range tracks {
 		c.tracks[track.ID] = track
 	}
+	if len(tracks) > 0 {
+		c.sorted = nil
+	}
 	c.mu.Unlock()
 	return c.All()
 }
 
 func (c *Catalog) All() []domain.Track {
 	c.mu.RLock()
-	tracks := make([]domain.Track, 0, len(c.tracks))
-	for _, track := range c.tracks {
-		tracks = append(tracks, track)
+	if c.sorted != nil {
+		tracks := slices.Clone(c.sorted)
+		c.mu.RUnlock()
+		return tracks
 	}
 	c.mu.RUnlock()
-	sort.Slice(tracks, func(i, j int) bool {
-		if tracks[i].Artist != tracks[j].Artist {
-			return strings.ToLower(tracks[i].Artist) < strings.ToLower(tracks[j].Artist)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.sorted == nil {
+		type entry struct {
+			track         domain.Track
+			artist, title string
 		}
-		return strings.ToLower(tracks[i].Title) < strings.ToLower(tracks[j].Title)
-	})
-	return tracks
+		entries := make([]entry, 0, len(c.tracks))
+		for _, track := range c.tracks {
+			entries = append(entries, entry{track, strings.ToLower(track.Artist), strings.ToLower(track.Title)})
+		}
+		sort.Slice(entries, func(i, j int) bool {
+			if entries[i].artist != entries[j].artist {
+				return entries[i].artist < entries[j].artist
+			}
+			if entries[i].title != entries[j].title {
+				return entries[i].title < entries[j].title
+			}
+			return entries[i].track.ID < entries[j].track.ID
+		})
+		c.sorted = make([]domain.Track, len(entries))
+		for i, entry := range entries {
+			c.sorted[i] = entry.track
+		}
+	}
+	return slices.Clone(c.sorted)
 }
 
 func (c *Catalog) Get(id string) (domain.Track, bool) {
@@ -59,6 +84,7 @@ func (c *Catalog) Update(id string, change func(*domain.Track)) (domain.Track, b
 	}
 	change(&track)
 	c.tracks[id] = track
+	c.sorted = nil
 	return track, true
 }
 
@@ -70,6 +96,10 @@ func (c *Catalog) RemoveRoot(root string) []domain.Track {
 	root = filepath.Clean(root)
 	c.mu.Lock()
 	for id, track := range c.tracks {
+		// Online entries have no local path and must survive a library rescan.
+		if track.Path == "" {
+			continue
+		}
 		path, pathErr := filepath.Abs(filepath.Clean(track.Path))
 		if pathErr != nil {
 			continue
@@ -77,6 +107,7 @@ func (c *Catalog) RemoveRoot(root string) []domain.Track {
 		relative, relErr := filepath.Rel(root, path)
 		if relErr == nil && (relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))) {
 			delete(c.tracks, id)
+			c.sorted = nil
 		}
 	}
 	c.mu.Unlock()

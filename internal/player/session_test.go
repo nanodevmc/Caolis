@@ -1,12 +1,29 @@
 package player
 
 import (
+	"fmt"
 	"math"
 	"path/filepath"
 	"testing"
 
 	"github.com/nanodevmc/caolis/internal/domain"
 )
+
+func BenchmarkSaveLargeSession(b *testing.B) {
+	tracks := make([]domain.Track, 10000)
+	for i := range tracks {
+		tracks[i] = domain.Track{ID: fmt.Sprint(i), Title: fmt.Sprintf("Track %05d", i), Artist: "Artist", Path: fmt.Sprintf("%d.mp3", i)}
+	}
+	store := NewSessionStore(filepath.Join(b.TempDir(), "session.json"))
+	session := Session{State: State{Queue: tracks, CurrentID: tracks[0].ID, Volume: .75}}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := store.Save(session); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 func TestSessionRoundTripRestoresPausedQueueAndPosition(t *testing.T) {
 	queue := NewQueue()

@@ -24,6 +24,16 @@ var supportedExtensions = map[string]struct{}{
 // Scan indexes supported audio files without following symlinks. It keeps
 // filenames usable even when a file has no embedded tags.
 func Scan(ctx context.Context, root string) ([]domain.Track, error) {
+	return scan(ctx, root, true)
+}
+
+// ScanWithDeferredArtwork indexes cover availability without keeping image
+// bytes for every track in memory. ReadEmbeddedArtwork loads them on demand.
+func ScanWithDeferredArtwork(ctx context.Context, root string) ([]domain.Track, error) {
+	return scan(ctx, root, false)
+}
+
+func scan(ctx context.Context, root string, retainArtwork bool) ([]domain.Track, error) {
 	root, err := filepath.Abs(filepath.Clean(root))
 	if err != nil {
 		return nil, err
@@ -102,7 +112,7 @@ func Scan(ctx context.Context, root string) ([]domain.Track, error) {
 				defer group.Done()
 				for index := range jobs {
 					if ctx.Err() == nil {
-						tracks[index] = readMetadata(tracks[index])
+						tracks[index] = readMetadata(tracks[index], retainArtwork)
 					}
 				}
 			}()

@@ -10,8 +10,6 @@ import (
 	"image"
 	"image/color"
 	imagedraw "image/draw"
-	_ "image/jpeg"
-	_ "image/png"
 	"math"
 	"net/http"
 	"os"
@@ -23,6 +21,7 @@ import (
 	"unsafe"
 
 	"github.com/lxn/walk"
+	"github.com/nanodevmc/caolis/internal/library"
 	"github.com/nanodevmc/caolis/internal/netcache"
 	qrcode "github.com/skip2/go-qrcode"
 )
@@ -81,8 +80,8 @@ type renderer struct {
 	closed    bool // accessed only on the UI thread
 }
 type artData struct {
-	data                            []byte
-	path, url, title, artist, album string
+	data                                      []byte
+	path, embedded, url, title, artist, album string
 }
 
 func newRenderer(post func(func()), changed func(), find func(string) (artData, bool)) (*renderer, error) {
@@ -339,7 +338,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 					r.qr = nil
 				}
 				if im, err := qrcode.New(qr, qrcode.Medium); err == nil {
-					r.qr, _ = walk.NewBitmapFromImage(im.Image(512))
+					r.qr, _ = walk.NewBitmapFromImage(im.Image(1024))
 					r.qrPayload = qr
 				}
 			}
@@ -381,6 +380,9 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 		ctx, cancel := context.WithTimeout(r.ctx, 12*time.Second)
 		defer cancel()
 		data := a.data
+		if len(data) == 0 && a.embedded != "" {
+			data, _ = library.ReadEmbeddedArtwork(a.embedded)
+		}
 		if len(data) == 0 && a.path != "" {
 			if f, err := os.Open(a.path); err == nil {
 				data, _ = readArtwork(f)
@@ -403,10 +405,8 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 			}
 		}
 		var img image.Image
-		if len(data) > 0 && len(data) <= maxArtworkBytes && ctx.Err() == nil {
-			if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= 8192 && cfg.Height <= 8192 {
-				img, _, _ = image.Decode(bytes.NewReader(data))
-			}
+		if ctx.Err() == nil {
+			img = decodeArtwork(data)
 		}
 		if img != nil {
 			img = coverImage(img, size, radius)

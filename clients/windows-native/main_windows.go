@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"net/url"
 	"os"
@@ -34,37 +35,62 @@ type surface struct {
 	pressed, drag, hover string
 	active               rect
 	focus                int
+	miniResize           *miniResizeState
 }
+
+// Keep at most one animation callback in the UI queue. A slow paint or a
+// modal dialog must not accumulate hundreds of stale frames.
+type frameGate struct{ pending atomic.Bool }
+
+func (g *frameGate) post(schedule func(func()), frame func()) bool {
+	if !g.pending.CompareAndSwap(false, true) {
+		return false
+	}
+	schedule(func() {
+		defer g.pending.Store(false)
+		frame()
+	})
+	return true
+}
+
 type desktop struct {
-	m                       *model
-	main, mini              *surface
-	edit                    *walk.LineEdit
-	tray                    *walk.NotifyIcon
-	trayActions             []*walk.Action
-	trayLanguage            string
-	r                       *renderer
-	icon                    *walk.Icon
-	intro                   int
-	qrPayload, qrCode       string
-	phase                   float64
-	lastFrame, lastSave     time.Time
-	stop                    chan struct{}
-	exiting, settingEdit    bool
-	editRect                rect
-	editLanguage, editTheme string
-	editBrush               win.HBRUSH
-	outputs                 []outputDevice
-	outputDesired           string
-	outputBusy              bool
-	lastOutputCheck         time.Time
-	seekDragging            bool
-	pendingSeek             float64
-	lyricHold               time.Time
-	lastLyricIndex          int
-	lastLyricID             int
-	lastVolume              float64
-	playbackActive          atomic.Bool
-	searchQueued            bool
+	m                           *model
+	main, mini                  *surface
+	edit                        *walk.LineEdit
+	tray                        *walk.NotifyIcon
+	trayActions                 []*walk.Action
+	trayLanguage                string
+	r                           *renderer
+	icon                        *walk.Icon
+	intro                       int
+	qrPayload, qrCode           string
+	phase                       float64
+	lastFrame, lastSave         time.Time
+	stop                        chan struct{}
+	exiting, settingEdit        bool
+	editRect                    rect
+	editLanguage, editTheme     string
+	editBrush                   win.HBRUSH
+	outputs                     []outputDevice
+	outputDesired               string
+	outputBusy                  bool
+	outputSwitch                *outputSwitch
+	outputRetry                 time.Time
+	defaultOutputID             string
+	seenOutputs, defaultChanged bool
+	audioEnabled, audioInit     bool
+	lastAudioInit               time.Time
+	lastOutputCheck             time.Time
+	seekDragging                bool
+	pendingSeek                 float64
+	lyricHold                   time.Time
+	lastLyricIndex              int
+	lastLyricID                 int
+	lyricLayout                 lyricLayoutCache
+	lastVolume                  float64
+	playbackActive              atomic.Bool
+	frames                      frameGate
+	searchQueued                bool
 }
 
 func main() {
@@ -115,7 +141,7 @@ func run() error {
 	_ = mw.SetClientSize(walk.Size{Width: 1200, Height: 720})
 	_ = mw.SetMinMaxSize(walk.Size{Width: 720, Height: 440}, walk.Size{})
 	fitWindow(mw)
-	d := &desktop{main: &surface{window: mw}, intro: 1, stop: make(chan struct{})}
+	d := &desktop{main: &surface{window: mw}, intro: 1, stop: make(chan struct{}), audioEnabled: true}
 	if saved, e := os.ReadFile(filepath.Join(root, "output-device.txt")); e == nil {
 		d.outputDesired = strings.TrimSpace(string(saved))
 	}
@@ -178,7 +204,7 @@ func run() error {
 	d.setupTray()
 	log.Print("surface and tray created")
 	mw.Closing().Attach(func(cancel *bool, reason walk.CloseReason) {
-		if !d.exiting && d.m.settings.Snapshot().HideToTrayOnClose && d.tray != nil {
+		if !d.exiting && d.m.settings.SnapshotPreferences().HideToTrayOnClose && d.tray != nil {
 			*cancel = true
 			mw.Hide()
 			return
@@ -192,33 +218,7 @@ func run() error {
 	d.refresh()
 	d.m.scan()
 	log.Print("entering message loop")
-	go func() {
-		audio, err := newAudioOutput()
-		select {
-		case <-d.stop:
-			if audio != nil {
-				audio.close()
-			}
-			return
-		default:
-		}
-		post(func() {
-			if d.exiting {
-				if audio != nil {
-					audio.close()
-				}
-				return
-			}
-			if err != nil {
-				log.Printf("audio output: %v", err)
-				d.m.notice = tr("audioUnavailable", d.m.settings.Snapshot().Language)
-			} else {
-				d.m.audio = audio
-				d.refreshOutputs()
-			}
-			d.refresh()
-		})
-	}()
+	d.initAudio()
 	go d.animate()
 	mw.Show()
 	_ = d.main.widget.SetFocus()
@@ -263,6 +263,10 @@ func (d *desktop) initSurface(s *surface) error {
 		if s.mini {
 			d.refreshSurface(s)
 		} else {
+			// Recenter the active lyric after the number of visible rows changes.
+			if d.m != nil && d.m.page == "lyrics" {
+				d.lastLyricIndex = -1
+			}
 			d.refresh()
 		}
 	}
@@ -272,8 +276,13 @@ func (d *desktop) initSurface(s *surface) error {
 			return
 		}
 		_ = w.SetFocus()
+		physicalX, physicalY := x, y
 		x, y = d.logical(w, x, y)
 		action, box := s.scene.hit(x, y)
+		if s.mini && action == "" {
+			d.beginMiniDrag(s, physicalX, physicalY)
+			return
+		}
 		s.pressed = action
 		s.focus = 0
 		if action == "seek" || action == "volume" {
@@ -284,6 +293,10 @@ func (d *desktop) initSurface(s *surface) error {
 		}
 	})
 	w.MouseMove().Attach(func(x, y int, b walk.MouseButton) {
+		if s.miniResize != nil {
+			d.resizeMini(s, x, y)
+			return
+		}
 		if s.drag == "" {
 			x, y = d.logical(w, x, y)
 			action, _ := s.scene.hit(x, y)
@@ -298,6 +311,13 @@ func (d *desktop) initSurface(s *surface) error {
 	})
 	w.MouseUp().Attach(func(x, y int, b walk.MouseButton) {
 		if b != walk.LeftButton {
+			return
+		}
+		if s.miniResize != nil {
+			// Mouse-move messages may be coalesced during a fast drag.
+			d.resizeMini(s, x, y)
+			s.miniResize = nil
+			win.ReleaseCapture()
 			return
 		}
 		x, y = d.logical(w, x, y)
@@ -436,8 +456,8 @@ func (d *desktop) view(mini bool) view {
 	if m == nil {
 		return view{}
 	}
-	cfg := m.settings.Snapshot()
-	state := m.queue.Snapshot()
+	cfg := m.settings.SnapshotPreferences()
+	state := m.queue.Status()
 	current, ok := m.current()
 	if ok {
 		current.Liked = contains(cfg.LikedTrackIDs, current.ID)
@@ -460,12 +480,19 @@ func (d *desktop) view(mini bool) view {
 	if d.seekDragging {
 		v.position = d.pendingSeek * m.duration
 	}
-	if m.audio != nil {
-		v.selectedOutput = m.audio.selected
+	if d.outputSwitch != nil {
+		v.selectedOutput = d.outputSwitch.selected
+	}
+	if page == "outputs" && d.audioEnabled {
+		if d.audioInit || d.outputSwitch != nil && d.outputSwitch.busy {
+			v.outputStatus = tr("loading", cfg.Language)
+		} else if m.audio == nil || d.outputSwitch != nil && !d.outputSwitch.ready {
+			v.outputStatus = tr("audioUnavailable", cfg.Language)
+		}
 	}
 	v.tray = cfg.HideToTrayOnClose
 	if page == "profile" {
-		v.profileLanguages = languageStats(m.profileSignals(cfg).LanguagePlays)
+		v.profileLanguages = languageStats(m.profileSignals(cfg).LanguagePlays, cfg.Language)
 	}
 	if page == "artist" && m.artistLoading {
 		v.artistLoading = true
@@ -475,6 +502,13 @@ func (d *desktop) view(mini bool) view {
 	v.autoplay = cfg.Autoplay
 	v.shuffle = state.Shuffle
 	v.repeat = state.Repeat
+	if page == "artist" && m.artistInfo == nil {
+		if m.artistInfoLoading {
+			v.artistSummary = tr("loading", cfg.Language)
+		} else {
+			v.artistSummary = tr("noArtistInfo", cfg.Language)
+		}
+	}
 	if m.artistInfo != nil {
 		v.artistSummary = m.artistInfo.Summary
 		v.artistURL = m.artistInfo.PageURL
@@ -487,6 +521,16 @@ func (d *desktop) refreshSurface(s *surface) {
 	}
 	b := s.widget.ClientBounds()
 	s.view = d.view(s.mini)
+	if !s.mini {
+		if s.view.page == "lyrics" && len(s.view.lyricLines) > 0 && b.Width >= 100 {
+			width := min(560, b.Width-48) - 52
+			d.lyricLayout.prepare(d.m.lyricID, width, s.view.lyricLines)
+			s.view.wrappedLyrics, s.view.lyricStarts = d.lyricLayout.rows, d.lyricLayout.starts
+			s.view.lyricsWrapped = true
+		} else if s.view.page != "lyrics" {
+			d.lyricLayout = lyricLayoutCache{}
+		}
+	}
 	s.palette = colors(s.view.theme)
 	s.scene = buildScene(s.view, b.Width, b.Height)
 	_ = s.widget.Invalidate()
@@ -496,6 +540,10 @@ func (d *desktop) refresh() {
 		return
 	}
 	d.refreshSurface(d.main)
+	// Position an opened lyrics view even when playback is paused.
+	if d.followLyrics(time.Now()) {
+		d.refreshSurface(d.main)
+	}
 	d.refreshSurface(d.mini)
 	d.updateTrayLanguage()
 	d.playbackActive.Store(d.main.view.playing && !d.main.view.loading)
@@ -503,7 +551,7 @@ func (d *desktop) refresh() {
 		b := d.main.scene.search
 		visible := b.W > 0 && b.H > 0
 		if visible {
-			cfg := d.m.settings.Snapshot()
+			cfg := d.m.settings.SnapshotPreferences()
 			if b != d.editRect {
 				_ = d.edit.SetBounds(wr(b))
 				d.editRect = b
@@ -585,15 +633,72 @@ func (d *desktop) followLyrics(now time.Time) bool {
 	if index < 0 || index == d.lastLyricIndex {
 		return false
 	}
+	if index >= len(d.main.scene.lyricRows) {
+		return false
+	}
 	d.lastLyricIndex = index
+	row := d.main.scene.lyricRows[index]
 	b := d.main.scene.scrollArea
 	visible := max(1, (b.H-12)/34)
-	next := min(d.main.scene.maxScroll, max(0, index-visible/2))
+	next := min(d.main.scene.maxScroll, max(0, row-visible/2))
 	if next == m.scroll {
 		return true
 	}
 	m.scroll = next
 	return true
+}
+
+// Opening a driver can block. Retry after a device is connected without
+// blocking the interface. The isolated visual QA surface never enables audio.
+func (d *desktop) initAudio() {
+	if !d.audioEnabled || d.audioInit || d.m.audio != nil || d.exiting {
+		return
+	}
+	first := d.lastAudioInit.IsZero()
+	d.audioInit, d.lastAudioInit = true, time.Now()
+	go func() {
+		audio, err := newAudioOutput()
+		select {
+		case <-d.stop:
+			if audio != nil {
+				audio.close()
+			}
+			return
+		default:
+		}
+		d.main.window.Synchronize(func() {
+			if d.exiting {
+				if audio != nil {
+					go audio.close()
+				}
+				return
+			}
+			d.audioInit = false
+			if err != nil {
+				log.Printf("audio output: %v", err)
+				if first || d.m.page == "outputs" {
+					d.m.notice = tr("audioUnavailable", d.m.settings.SnapshotPreferences().Language)
+				}
+			} else {
+				d.m.audio = audio
+				d.outputSwitch = newOutputSwitch(audio.selectDevice, d.main.window.Synchronize, func(err error) {
+					if err != nil {
+						d.outputRetry = time.Now().Add(30 * time.Second)
+						if d.m.page == "outputs" {
+							d.m.fail(err)
+						} else {
+							log.Printf("switch audio output: %v", err)
+						}
+					} else {
+						d.outputRetry = time.Time{}
+					}
+					d.refresh()
+				})
+				d.refreshOutputs()
+			}
+			d.refresh()
+		})
+	}()
 }
 
 // Enumerate outside the UI thread, then restore a previously selected device
@@ -624,10 +729,25 @@ func (d *desktop) refreshOutputs() {
 				return
 			}
 			d.outputs = devices
-			target := availableOutput(d.outputDesired, devices)
-			if target != audio.selected {
-				if err := audio.selectDevice(target); err != nil {
-					d.m.fail(err)
+			defaultID := ""
+			for _, device := range devices {
+				if device.Default {
+					defaultID = device.ID
+					break
+				}
+			}
+			if d.seenOutputs && defaultID != d.defaultOutputID {
+				d.defaultChanged = true
+			}
+			d.seenOutputs, d.defaultOutputID = true, defaultID
+			if d.outputSwitch != nil && !time.Now().Before(d.outputRetry) {
+				target := availableOutput(d.outputDesired, devices)
+				d.outputSwitch.request(target)
+				if d.defaultChanged && !d.outputSwitch.busy {
+					if target == "" {
+						d.outputSwitch.reopenDefault()
+					}
+					d.defaultChanged = false
 				}
 			}
 			d.refresh()
@@ -655,18 +775,22 @@ func (d *desktop) animate() {
 			return
 		case <-outputs.C:
 			d.main.window.Synchronize(func() {
-				if !d.exiting && (d.m.page == "outputs" || d.outputDesired != "") {
+				if !d.exiting && d.audioEnabled && d.m.audio == nil && time.Since(d.lastAudioInit) >= 30*time.Second {
+					d.initAudio()
+				}
+				if !d.exiting && (d.audioEnabled || d.m.page == "outputs") {
 					d.refreshOutputs()
 				}
 			})
-		case now := <-t.C:
+		case <-t.C:
 			if !d.playbackActive.Load() {
 				continue
 			}
-			d.main.window.Synchronize(func() {
-				if d.exiting {
+			d.frames.post(d.main.window.Synchronize, func() {
+				if d.exiting || !d.playbackActive.Load() {
 					return
 				}
+				now := time.Now()
 				before := d.m.position
 				beforeLevels := d.m.levels
 				d.m.tick()
@@ -680,7 +804,7 @@ func (d *desktop) animate() {
 				}
 				if now.Sub(d.lastSave) > 5*time.Second && before != d.m.position {
 					if t, ok := d.m.current(); ok {
-						_ = d.m.sessions.SavePosition(t.ID, d.m.position)
+						d.m.savePosition(t.ID, d.m.position)
 					}
 					d.lastSave = now
 				}
@@ -691,8 +815,13 @@ func (d *desktop) animate() {
 func (d *desktop) shutdown() {
 	select {
 	case <-d.stop:
+		return
 	default:
 		close(d.stop)
+	}
+	d.m.closing = true
+	if d.outputSwitch != nil {
+		d.outputSwitch.close()
 	}
 	if d.m.loadCancel != nil {
 		d.m.loadCancel()
@@ -706,7 +835,16 @@ func (d *desktop) shutdown() {
 	if d.m.artistCancel != nil {
 		d.m.artistCancel()
 	}
+	if d.m.scanCancel != nil {
+		d.m.scanCancel()
+	}
 	d.m.save()
+	if d.m.sessionWriter != nil {
+		d.m.sessionWriter.close()
+	}
+	if d.m.statsWriter != nil {
+		d.m.statsWriter.close()
+	}
 	if d.m.audio != nil {
 		d.m.audio.close()
 	}
@@ -725,10 +863,14 @@ func (d *desktop) findArt(id string) (artData, bool) {
 		return artData{url: d.m.artistInfo.ArtworkURL}, true
 	}
 	if t, ok = d.m.local.Get(id); !ok {
-		for _, x := range append(append([]domain.Track(nil), d.m.tracks...), d.m.results...) {
-			if x.ID == id {
-				t = x
-				ok = true
+		for _, list := range [][]domain.Track{d.m.tracks, d.m.results} {
+			for _, x := range list {
+				if x.ID == id {
+					t, ok = x, true
+					break
+				}
+			}
+			if ok {
 				break
 			}
 		}
@@ -741,7 +883,11 @@ func (d *desktop) findArt(id string) (artData, bool) {
 	if !ok {
 		return artData{}, false
 	}
-	return artData{data: t.Artwork, path: t.ArtworkPath, url: t.ArtworkURL, title: t.Title, artist: t.Artist, album: t.Album}, true
+	art := artData{data: t.Artwork, path: t.ArtworkPath, url: t.ArtworkURL, title: t.Title, artist: t.Artist, album: t.Album}
+	if t.ArtworkType != "" && t.Path != "" {
+		art.embedded = t.Path
+	}
+	return art, true
 }
 
 func (d *desktop) setupTray() {
@@ -773,7 +919,7 @@ func (d *desktop) updateTrayLanguage() {
 	if d.m == nil || len(d.trayActions) == 0 {
 		return
 	}
-	lang := d.m.settings.Snapshot().Language
+	lang := d.m.settings.SnapshotPreferences().Language
 	if d.trayLanguage == lang {
 		return
 	}
@@ -800,10 +946,11 @@ func (d *desktop) toggleMini() {
 			d.m.fail(err)
 			return
 		}
-		_ = w.SetTitle("Caolis · " + tr("mini", d.m.settings.Snapshot().Language))
+		_ = w.SetTitle("Caolis · " + tr("mini", d.m.settings.SnapshotPreferences().Language))
 		win.SetMenu(w.Handle(), 0)
 		w.StatusBar().SetVisible(false)
 		w.SetToolBar(nil)
+		configureMiniWindow(w)
 		if err = setFillLayout(w); err != nil {
 			w.Dispose()
 			d.m.fail(err)
@@ -821,6 +968,9 @@ func (d *desktop) toggleMini() {
 			d.m.fail(err)
 			return
 		}
+		shape := func() { shapeMiniWindow(w.Handle(), max(96, d.mini.widget.DPI())) }
+		w.SizeChanged().Attach(shape)
+		shape()
 		w.Closing().Attach(func(cancel *bool, _ walk.CloseReason) { *cancel = true; w.Hide() })
 	}
 	if d.mini.window.Visible() {
@@ -866,14 +1016,22 @@ func (d *desktop) invalidateSliders(action string, value float64) {
 	}
 }
 func (d *desktop) track(id string) (domain.Track, bool) {
-	for _, list := range [][]domain.Track{d.m.tracks, d.m.results, d.m.queue.Snapshot().Queue} {
+	for _, list := range [][]domain.Track{d.m.tracks, d.m.results} {
 		for _, t := range list {
 			if t.ID == id {
 				return t, true
 			}
 		}
 	}
-	return d.m.local.Get(id)
+	if t, ok := d.m.local.Get(id); ok {
+		return t, true
+	}
+	for _, t := range d.m.queue.Snapshot().Queue {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return domain.Track{}, false
 }
 func (d *desktop) surfaceAction(s *surface, a string) {
 	if s.mini && (a == "full" || a == "settings" || a == "queue") {
@@ -893,13 +1051,15 @@ func (d *desktop) action(a string) {
 		switch m.page {
 		case "themes":
 			if contains([]string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"}, key) {
-				d.changeSetting(func(s *preferences.Settings) { s.Theme = key })
-				m.goPage("back")
+				if d.changeSetting(func(s *preferences.Settings) { s.Theme = key }) {
+					m.goPage("back")
+				}
 			}
 		case "languages":
 			if key == "en" || key == "ru" {
-				d.changeSetting(func(s *preferences.Settings) { s.Language = key })
-				m.goPage("back")
+				if d.changeSetting(func(s *preferences.Settings) { s.Language = key }) {
+					m.goPage("back")
+				}
 			}
 		}
 		return
@@ -926,7 +1086,7 @@ func (d *desktop) action(a string) {
 	}
 	if strings.HasPrefix(a, "output-select:") {
 		id := strings.TrimPrefix(a, "output-select:")
-		if m.audio == nil {
+		if m.audio == nil || d.outputSwitch == nil {
 			return
 		}
 		if id != "" {
@@ -941,13 +1101,12 @@ func (d *desktop) action(a string) {
 				return
 			}
 		}
-		if err := m.audio.selectDevice(id); err != nil {
-			m.fail(err)
-			return
-		}
 		d.outputDesired = id
-		_ = os.WriteFile(filepath.Join(m.root, "output-device.txt"), []byte(id), 0600)
 		m.notice = ""
+		if err := os.WriteFile(filepath.Join(m.root, "output-device.txt"), []byte(id), 0600); err != nil {
+			m.fail(err)
+		}
+		d.outputSwitch.request(id)
 		d.refresh()
 		return
 	}
@@ -1016,7 +1175,7 @@ func (d *desktop) action(a string) {
 	case "lyrics":
 		m.openLyrics()
 	case "edit-lyrics":
-		lang := m.settings.Snapshot().Language
+		lang := m.settings.SnapshotPreferences().Language
 		track := m.lyricTrack
 		values, ok := prompt(d.main.window, lang, tr("editQuery", lang), []string{tr("titleField", lang), tr("artistField", lang)}, []string{track.Title, track.Artist})
 		if ok && strings.TrimSpace(values[0]) != "" {
@@ -1045,7 +1204,12 @@ func (d *desktop) action(a string) {
 		m.goPage("outputs")
 		d.refreshOutputs()
 	case "output-refresh":
-		d.refreshOutputs()
+		if m.audio == nil {
+			d.initAudio()
+		} else {
+			d.outputRetry = time.Time{}
+			d.refreshOutputs()
+		}
 	case "mini":
 		d.toggleMini()
 	case "close-mini":
@@ -1059,7 +1223,7 @@ func (d *desktop) action(a string) {
 	case "previous":
 		m.step(true)
 	case "shuffle", "repeat":
-		s := m.queue.Snapshot()
+		s := m.queue.Status()
 		if a == "shuffle" {
 			s.Shuffle = !s.Shuffle
 		} else {
@@ -1071,7 +1235,7 @@ func (d *desktop) action(a string) {
 	case "play-wave":
 		d.playWave()
 	case "folder":
-		dlg := walk.FileDialog{Title: tr("folder", m.settings.Snapshot().Language)}
+		dlg := walk.FileDialog{Title: tr("folder", m.settings.SnapshotPreferences().Language)}
 		ok, err := dlg.ShowBrowseFolder(d.main.window)
 		if err != nil {
 			m.fail(err)
@@ -1089,7 +1253,7 @@ func (d *desktop) action(a string) {
 	case "toggle-autoplay":
 		d.changeSetting(func(s *preferences.Settings) { s.Autoplay = !s.Autoplay })
 	case "mute":
-		volume := m.queue.Snapshot().Volume
+		volume := m.queue.Status().Volume
 		if volume > 0 {
 			d.lastVolume = volume
 			m.setVolume(0)
@@ -1117,16 +1281,20 @@ func (d *desktop) action(a string) {
 		if err := walk.Clipboard().SetText(d.qrPayload); err != nil {
 			m.fail(err)
 		} else {
-			m.notice = tr("qrCopied", m.settings.Snapshot().Language)
+			m.notice = tr("qrCopied", m.settings.SnapshotPreferences().Language)
 			d.refresh()
 		}
 	}
 }
-func (d *desktop) changeSetting(f func(*preferences.Settings)) {
+func (d *desktop) changeSetting(f func(*preferences.Settings)) bool {
 	if err := d.m.settings.Update(f); err != nil {
 		d.m.fail(err)
+		d.refresh()
+		return false
 	}
+	d.m.notice = ""
 	d.refresh()
+	return true
 }
 func (d *desktop) finishIntro() {
 	_ = os.WriteFile(filepath.Join(d.m.root, "intro-complete"), []byte("1"), 0600)
@@ -1143,7 +1311,7 @@ func (d *desktop) playWave() {
 			return
 		}
 	}
-	m.notice = tr("addMusicFirst", m.settings.Snapshot().Language)
+	m.notice = tr("addMusicFirst", m.settings.SnapshotPreferences().Language)
 	d.refresh()
 }
 
@@ -1214,7 +1382,7 @@ func prompt(owner walk.Form, lang, title string, labels, defaults []string) ([]s
 	return values, true
 }
 func (d *desktop) editProfile() {
-	cfg := d.m.settings.Snapshot()
+	cfg := d.m.settings.SnapshotPreferences()
 	lang := cfg.Language
 	v, ok := prompt(d.main.window, lang, tr("profile", lang), []string{tr("name", lang)}, []string{cfg.ProfileName})
 	if !ok {
@@ -1224,13 +1392,18 @@ func (d *desktop) editProfile() {
 	d.changeSetting(func(s *preferences.Settings) { s.ProfileName = name })
 }
 func (d *desktop) exportProfile() {
-	if d.m.settings.Snapshot().ProfileName == "" {
-		d.m.notice = tr("noProfile", d.m.settings.Snapshot().Language)
+	if d.m.settings.SnapshotPreferences().ProfileName == "" {
+		d.m.notice = tr("noProfile", d.m.settings.SnapshotPreferences().Language)
 		d.refresh()
 		return
 	}
 	d.m.exportProfile(func(q profile.EncryptedQR, err error) {
 		if err != nil {
+			if errors.Is(err, profile.ErrQRTooLarge) {
+				d.m.notice = tr("qrTooLarge", d.m.settings.SnapshotPreferences().Language)
+				d.refresh()
+				return
+			}
 			d.m.fail(err)
 			return
 		}
@@ -1240,7 +1413,7 @@ func (d *desktop) exportProfile() {
 	})
 }
 func (d *desktop) importProfile() {
-	lang := d.m.settings.Snapshot().Language
+	lang := d.m.settings.SnapshotPreferences().Language
 	payload, _ := walk.Clipboard().Text()
 	v, ok := prompt(d.main.window, lang, tr("import", lang), []string{tr("payload", lang), tr("code", lang)}, []string{payload, ""})
 	if !ok {

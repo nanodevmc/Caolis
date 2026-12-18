@@ -51,8 +51,9 @@ func Default() Settings {
 
 type Store struct {
 	mu       sync.RWMutex
+	writeMu  sync.Mutex
 	path     string
-	settings Settings
+	settings Settings // immutable after publication
 }
 
 func Open(path string) (*Store, error) {
@@ -78,22 +79,51 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Snapshot() Settings {
 	s.mu.RLock()
+	p := s.settings
+	s.mu.RUnlock()
+	return clone(p)
+}
+
+// SnapshotPreferences copies the settings needed by the interface. Library
+// metadata and per-track features are available through Snapshot when needed.
+func (s *Store) SnapshotPreferences() Settings {
+	s.mu.RLock()
+	p := s.settings
+	s.mu.RUnlock()
+	p.SavedOnlineTracks = nil
+	p.TrackFeatures = nil
+	return clone(p)
+}
+
+func (s *Store) HasTrackFeatures(id string, count int) bool {
+	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return clone(s.settings)
+	return count > 0 && len(s.settings.TrackFeatures[id]) == count
+}
+
+// TrackFeatures returns only the features needed for a single candidate.
+func (s *Store) TrackFeatures(id string) []float32 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.settings.TrackFeatures[id])
 }
 
 func (s *Store) Update(change func(*Settings)) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	next := clone(s.settings)
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	next := s.Snapshot()
 	change(&next)
 	if err := normalize(&next); err != nil {
 		return err
 	}
-	if err := s.write(next); err != nil {
+	// The callback may retain slices or the settings pointer it received.
+	committed := clone(next)
+	if err := s.write(committed); err != nil {
 		return err
 	}
-	s.settings = next
+	s.mu.Lock()
+	s.settings = committed
+	s.mu.Unlock()
 	return nil
 }
 
@@ -169,7 +199,16 @@ func clone(s Settings) Settings {
 	s.LikedTrackIDs = slices.Clone(s.LikedTrackIDs)
 	s.QuickActions = slices.Clone(s.QuickActions)
 	s.SavedOnlineTracks = slices.Clone(s.SavedOnlineTracks)
+	for i := range s.SavedOnlineTracks {
+		t := &s.SavedOnlineTracks[i]
+		t.Artists = slices.Clone(t.Artists)
+		t.Artwork = slices.Clone(t.Artwork)
+		t.AudioFeatures = slices.Clone(t.AudioFeatures)
+	}
 	s.TrackFeatures = maps.Clone(s.TrackFeatures)
+	for id, features := range s.TrackFeatures {
+		s.TrackFeatures[id] = slices.Clone(features)
+	}
 	s.AudioProfile = slices.Clone(s.AudioProfile)
 	return s
 }

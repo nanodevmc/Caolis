@@ -3,6 +3,9 @@ package profile
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -71,5 +74,40 @@ func TestMarshalRejectsMalformedAudioFeatureProfile(t *testing.T) {
 	_, err := (Bundle{AudioFeatures: make([]float32, 127)}).Marshal()
 	if err == nil {
 		t.Fatal("expected invalid feature vector to be rejected")
+	}
+}
+
+func TestCountsNormalizeAndCombineWithoutLosingWhitespaceKeys(t *testing.T) {
+	got := cleanCounts(map[string]int{" Artist ": 3, "artist": 4, "ARTIST": 2, "other": 1})
+	if got["artist"] != 9 || got["other"] != 1 || len(got) != 2 {
+		t.Fatalf("incorrect normalized counts: %v", got)
+	}
+}
+
+func TestOversizedLegacyProfileRejected(t *testing.T) {
+	if _, err := decodePlainProfile(plainPrefix + strings.Repeat("A", base64.RawURLEncoding.EncodedLen(maxBundleBytes)+1)); err == nil {
+		t.Fatal("oversized legacy profile was accepted")
+	}
+	if _, err := NormalizeJSON(strings.Repeat(" ", maxBundleBytes+1)); err == nil {
+		t.Fatal("oversized JSON was accepted")
+	}
+}
+
+func TestExportRejectsProfilesThatCannotFitInQR(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	counts := make(map[string]int, 64)
+	for i := 0; i < 64; i++ {
+		var name strings.Builder
+		for j := 0; j < 80; j++ {
+			name.WriteByte(byte('a' + random.IntN(26)))
+		}
+		counts[fmt.Sprintf("%02d-%s", i, name.String())] = i + 1
+	}
+	plain, err := (Bundle{ProfileName: "Listener", ArtistPlays: counts}).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EncryptQR(plain); !errors.Is(err, ErrQRTooLarge) {
+		t.Fatalf("expected a QR capacity error, got %v", err)
 	}
 }

@@ -63,25 +63,29 @@ func cleanList(values []string) []string {
 }
 
 func cleanCounts(values map[string]int) map[string]int {
-	cleaned := make(map[string]int)
-	keys := make([]string, 0, len(values))
+	normalized := make(map[string]int, len(values))
 	for key, count := range values {
-		key = strings.TrimSpace(key)
+		key = strings.ToLower(strings.TrimSpace(key))
 		if key != "" && len(key) <= 100 && count > 0 {
-			keys = append(keys, key)
+			normalized[key] = min(1_000_000, normalized[key]+min(count, 1_000_000))
 		}
 	}
+	keys := make([]string, 0, len(normalized))
+	for key := range normalized {
+		keys = append(keys, key)
+	}
 	sort.Slice(keys, func(i, j int) bool {
-		if values[keys[i]] == values[keys[j]] {
-			return strings.ToLower(keys[i]) < strings.ToLower(keys[j])
+		if normalized[keys[i]] == normalized[keys[j]] {
+			return keys[i] < keys[j]
 		}
-		return values[keys[i]] > values[keys[j]]
+		return normalized[keys[i]] > normalized[keys[j]]
 	})
 	if len(keys) > 64 {
 		keys = keys[:64]
 	}
+	cleaned := make(map[string]int, len(keys))
 	for _, key := range keys {
-		cleaned[strings.ToLower(key)] = min(values[key], 1_000_000)
+		cleaned[key] = normalized[key]
 	}
 	return cleaned
 }

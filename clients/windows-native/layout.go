@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"math"
+	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -25,6 +27,7 @@ type scene struct {
 	items                    []element
 	width, height, maxScroll int
 	search, scrollArea       rect
+	lyricRows                []int
 	volume                   float64
 }
 
@@ -38,6 +41,22 @@ func (s *scene) panel(r rect, color string, radius int) {
 }
 func (s *scene) label(r rect, text, color string, size int, bold, center bool) {
 	s.add(element{kind: "text", box: r, text: text, color: color, size: size, bold: bold, center: center})
+}
+
+func addLanguageStats(s *scene, box rect, labels []string, empty string, font int) int {
+	if len(labels) == 0 {
+		s.label(box, empty, "muted", font, false, false)
+		return box.H
+	}
+	columns := 1
+	if box.W >= 350 {
+		columns = 2
+	}
+	width := box.W / columns
+	for i, label := range labels {
+		s.label(rect{box.X + (i%columns)*width, box.Y + (i/columns)*box.H, width - 8, box.H}, label, "muted", font, false, false)
+	}
+	return ((len(labels) + columns - 1) / columns) * box.H
 }
 func (s *scene) button(r rect, text, icon, action string, active bool) {
 	bg, fg := "surface2", "text"
@@ -74,6 +93,7 @@ func (s scene) hit(x, y int) (string, rect) {
 type view struct {
 	page, lang, theme, query, notice, artist, profile       string
 	artistSummary, artistURL                                string
+	outputStatus                                            string
 	tracks                                                  []domain.Track
 	current                                                 domain.Track
 	hasCurrent, playing, loading, searching, scanning, wave bool
@@ -82,6 +102,9 @@ type view struct {
 	levels                                                  [64]float64
 	scroll                                                  int
 	lyricLines                                              []lyricLine
+	wrappedLyrics                                           []lyricDisplayLine
+	lyricStarts                                             []int
+	lyricsWrapped                                           bool
 	lyricLoading                                            bool
 	intro                                                   int
 	qr                                                      string
@@ -104,7 +127,9 @@ var words = map[string][2]string{
 
 func init() {
 	for k, v := range map[string][2]string{
-		"on": {"On", "Вкл."}, "off": {"Off", "Выкл."}, "en": {"English", "English"}, "ru": {"Русский", "Русский"},
+		"qrTooLarge":   {"This profile is too large for a QR code.", "Профиль слишком большой для QR-кода."},
+		"noArtistInfo": {"Artist information was not found", "Информация об исполнителе не найдена"},
+		"on":           {"On", "Вкл."}, "off": {"Off", "Выкл."}, "en": {"English", "English"}, "ru": {"Русский", "Русский"},
 		"dark-lime": {"Lime", "Лайм"}, "dark-ocean": {"Ocean", "Океан"}, "dark-violet": {"Violet", "Фиолетовый"}, "dark-amber": {"Amber", "Янтарь"},
 		"outputs": {"Audio output", "Устройство вывода"}, "systemOutput": {"System default", "По умолчанию в системе"}, "change": {"Change", "Изменить"}, "refresh": {"Refresh", "Обновить"},
 		"editQuery": {"Edit search", "Изменить запрос"}, "findLyrics": {"Find lyrics", "Найти текст"}, "titleField": {"Track title", "Название трека"}, "artistField": {"Artist", "Исполнитель"}, "copyQR": {"Copy QR data", "Скопировать данные QR"},
@@ -152,6 +177,20 @@ func clockText(t float64) string {
 	return fmt.Sprintf("%d:%02d", int(t)/60, int(t)%60)
 }
 
+func likeIcon(liked bool) string {
+	if liked {
+		return "favorite"
+	}
+	return "favorite_border"
+}
+
+func dislikeIcon(disliked bool) string {
+	if disliked {
+		return "thumb_down"
+	}
+	return "thumb_down_off_alt"
+}
+
 func buildScene(v view, w, h int) scene {
 	s := scene{width: w, height: h, volume: v.volume}
 	if w < 100 || h < 100 {
@@ -160,7 +199,7 @@ func buildScene(v view, w, h int) scene {
 	t := func(k string) string { return tr(k, v.lang) }
 	s.panel(rect{0, 0, w, h}, "bg", 0)
 	if v.page == "mini" {
-		s.panel(rect{6, 6, w - 12, h - 12}, "surface", 18)
+		s.panel(rect{0, 0, w, h}, "surface", 18)
 		if v.hasCurrent {
 			s.add(element{kind: "art", box: rect{18, 20, 64, 64}, text: v.current.ID, background: "surface2", radius: 12})
 			s.label(rect{94, 20, w - 140, 30}, v.current.Title, "text", 17, true, false)
@@ -174,7 +213,7 @@ func buildScene(v view, w, h int) scene {
 		type control struct{ icon, action string }
 		controls := []control{{"skip_previous", "previous"}, {playIcon(v.playing, v.loading), "toggle"}, {"skip_next", "next"}}
 		quick := map[string]control{
-			"like": {"favorite_border", "like-current"}, "queue": {"queue_music", "queue"},
+			"like": {likeIcon(v.current.Liked), "like-current"}, "queue": {"queue_music", "queue"},
 			"open-app": {"open_in_full", "full"}, "settings": {"settings", "settings"},
 			"shuffle": {"shuffle", "shuffle"},
 		}
@@ -224,8 +263,13 @@ func buildScene(v view, w, h int) scene {
 		s.panel(r, "surface", 24)
 		s.label(rect{r.X + 26, r.Y + 20, r.W - 52, 40}, t("lyrics"), "text", 25, true, false)
 		s.label(rect{r.X + 26, r.Y + 61, r.W - 52, 25}, v.lyricTitle+" · "+v.lyricArtist, "muted", 14, false, false)
+		rows, starts := v.wrappedLyrics, v.lyricStarts
+		if !v.lyricsWrapped {
+			rows, starts = wrapLyrics(v.lyricLines, r.W-52, 16)
+		}
+		s.lyricRows = starts
 		visible := max(1, (r.H-186)/34)
-		s.maxScroll = max(0, len(v.lyricLines)-visible)
+		s.maxScroll = max(0, len(rows)-visible)
 		start := min(max(0, v.scroll), s.maxScroll)
 		if v.lyricLoading || len(v.lyricLines) == 0 {
 			msg := t("noLyrics")
@@ -234,9 +278,13 @@ func buildScene(v view, w, h int) scene {
 			}
 			s.label(rect{r.X + 26, r.Y + 94, r.W - 52, 48}, msg, "muted", 16, false, true)
 		} else {
-			for i := start; i < min(len(v.lyricLines), start+visible); i++ {
-				line := v.lyricLines[i]
-				active := v.lyricFollows && line.at >= 0 && line.at <= v.position && (i+1 == len(v.lyricLines) || v.lyricLines[i+1].at > v.position)
+			activeSource := -1
+			if v.lyricFollows && v.lyricLines[0].at >= 0 {
+				activeSource = sort.Search(len(v.lyricLines), func(i int) bool { return v.lyricLines[i].at > v.position }) - 1
+			}
+			for i := start; i < min(len(rows), start+visible); i++ {
+				line := rows[i]
+				active := line.source == activeSource
 				color := "muted"
 				if active {
 					color = "accent"
@@ -260,8 +308,8 @@ func buildScene(v view, w, h int) scene {
 		}
 		s.label(rect{80, 22, w - 160, 44}, strings.ToUpper(title), "accent", 13, true, true)
 		if v.page == "full" {
-			s.flatButton(rect{w - 92, 22, 38, 44}, "thumb_down_off_alt", "dislike-current", false)
-			s.flatButton(rect{w - 48, 22, 38, 44}, "favorite_border", "like-current", v.current.Liked)
+			s.flatButton(rect{w - 92, 22, 38, 44}, dislikeIcon(v.current.Disliked), "dislike-current", v.current.Disliked)
+			s.flatButton(rect{w - 48, 22, 38, 44}, likeIcon(v.current.Liked), "like-current", v.current.Liked)
 			gap := min(70, max(36, w/20))
 			aw := min(440, min((w-120-gap)/2, h-150))
 			rw := min(480, w-aw-gap-80)
@@ -288,7 +336,7 @@ func buildScene(v view, w, h int) scene {
 				if v.hasCurrent {
 					s.add(element{kind: "text", box: rect{rx, ry, rw, titleH}, text: v.current.Title, color: "text", size: fontSize, bold: true, wrap: true})
 					ry += titleH
-					s.add(element{kind: "text", box: rect{rx, ry, rw, 22}, text: v.current.Artist, color: "muted", size: 14, action: "artist-current"})
+					addArtistLinks(&s, v.current, rect{rx, ry, rw, 22}, 14)
 					ry += 26
 				}
 				s.button(rect{rx + (rw-140)/2, ry, 140, 32}, t("lyrics"), "lyrics", "lyrics", false)
@@ -317,7 +365,7 @@ func buildScene(v view, w, h int) scene {
 			if v.hasCurrent {
 				s.add(element{kind: "text", box: rect{rx, ry + 3, rw, titleH - 3}, text: v.current.Title, color: "text", size: fontSize, bold: true, wrap: true})
 				ry += titleH
-				s.add(element{kind: "text", box: rect{rx, ry, rw, 26}, text: v.current.Artist, color: "muted", size: 15, action: "artist-current"})
+				addArtistLinks(&s, v.current, rect{rx, ry, rw, 26}, 15)
 				ry += 38
 			}
 			s.button(rect{rx + (rw-145)/2, ry, 145, 42}, t("lyrics"), "lyrics", "lyrics", false)
@@ -332,9 +380,12 @@ func buildScene(v view, w, h int) scene {
 		}
 		if v.page == "qr" {
 			s.label(rect{40, 78, w - 80, 34}, t("code")+": "+v.qr, "accent", 20, true, true)
-			qrSize := min(300, min(w-80, h-185))
+			qrSize := min(520, min(w-80, h-216))
 			s.add(element{kind: "qr", box: rect{(w - qrSize) / 2, 120, qrSize, qrSize}, text: "profile", background: "surface2", radius: 12})
-			s.button(rect{(w - 160) / 2, 132 + qrSize, 160, 40}, t("copyQR"), "content_copy", "copy-qr", false)
+			s.button(rect{(w - 200) / 2, 132 + qrSize, 200, 40}, t("copyQR"), "content_copy", "copy-qr", false)
+			if v.notice != "" {
+				s.label(rect{40, 174 + qrSize, w - 80, 24}, v.notice, "muted", 13, false, true)
+			}
 		}
 		return s
 	}
@@ -415,12 +466,18 @@ func buildScene(v view, w, h int) scene {
 	if content.W < 560 {
 		titleSize = 25
 	}
+	headerH := 52
 	if compact {
 		titleSize = min(titleSize, 26)
-		s.label(rect{content.X, content.Y, content.W, 34}, title, "text", titleSize, true, false)
-	} else {
-		s.label(rect{content.X, content.Y, content.W, 52}, title, "text", titleSize, true, false)
+		headerH = 34
 	}
+	titleBox := rect{content.X, content.Y, content.W, headerH}
+	if contains([]string{"themes", "languages", "quick-actions", "outputs", "artist", "profile", "queue"}, v.page) {
+		s.flatButton(rect{content.X, content.Y + (headerH-34)/2, 34, 34}, "arrow_back", "back", false)
+		titleBox.X += 42
+		titleBox.W -= 42
+	}
+	s.label(titleBox, title, "text", titleSize, true, false)
 	sub := map[string]string{"home": t("homeSub"), "search": t("searchSub"), "wave": t("forYouSub")}[v.page]
 	if v.page == "search" && v.query != "" && len(v.tracks) > 0 {
 		sub += " · " + fmt.Sprintf(t("trackCount"), len(v.tracks))
@@ -436,6 +493,9 @@ func buildScene(v view, w, h int) scene {
 	}
 	if v.page == "queue" {
 		sub = fmt.Sprintf(t("trackCount"), len(v.tracks))
+	}
+	if v.notice != "" && contains([]string{"settings", "themes", "languages", "quick-actions", "outputs"}, v.page) {
+		sub = v.notice
 	}
 	cy := content.Y + 92
 	if compact {
@@ -494,6 +554,7 @@ func buildScene(v view, w, h int) scene {
 		visible := max(1, (content.Y+content.H-cy)/58)
 		s.maxScroll = max(0, len(settings)-visible)
 		offset := min(max(v.scroll, 0), s.maxScroll)
+		addScrollIndicator(&s, rect{content.X + content.W + 6, cy, 4, content.Y + content.H - cy}, offset, s.maxScroll, visible)
 		for i := offset; i < min(len(settings), offset+visible); i++ {
 			z := settings[i]
 			r := rect{content.X, cy + (i-offset)*58, content.W, 50}
@@ -516,6 +577,7 @@ func buildScene(v view, w, h int) scene {
 		visible := max(1, (content.Y+content.H-cy)/52)
 		s.maxScroll = max(0, len(options)-visible)
 		offset := min(max(v.scroll, 0), s.maxScroll)
+		addScrollIndicator(&s, rect{content.X + content.W + 6, cy, 4, content.Y + content.H - cy}, offset, s.maxScroll, visible)
 		for i := offset; i < min(len(options), offset+visible); i++ {
 			key := options[i]
 			r := rect{content.X, cy + (i-offset)*52, content.W, 44}
@@ -534,10 +596,15 @@ func buildScene(v view, w, h int) scene {
 		return s
 	}
 	if v.page == "outputs" {
+		if v.outputStatus != "" {
+			s.label(rect{content.X, cy, content.W, 24}, v.outputStatus, "muted", 14, false, false)
+			cy += 28
+		}
 		ds := append([]outputDevice{{ID: "", Name: t("systemOutput")}}, v.outputs...)
 		visible := max(1, (content.Y+content.H-cy-48)/52)
 		s.maxScroll = max(0, len(ds)-visible)
 		offset := min(max(v.scroll, 0), s.maxScroll)
+		addScrollIndicator(&s, rect{content.X + content.W + 6, cy, 4, max(0, content.Y+content.H-cy-48)}, offset, s.maxScroll, visible)
 		for i := offset; i < min(len(ds), offset+visible); i++ {
 			d := ds[i]
 			r := rect{content.X, cy + (i-offset)*52, content.W, 44}
@@ -568,13 +635,9 @@ func buildScene(v view, w, h int) scene {
 				s.button(rect{content.X + i*(bw+8), cy + 30, bw, 34}, t(b.label), "", b.action, b.action == "export")
 			}
 			s.label(rect{content.X, cy + 70, content.W, 24}, t("languageStats"), "text", 16, true, false)
-			stats := t("noStats")
-			if len(v.profileLanguages) > 0 {
-				stats = strings.Join(v.profileLanguages, "   ·   ")
-			}
-			s.label(rect{content.X, cy + 95, content.W, 22}, stats, "muted", 13, false, false)
+			statsH := addLanguageStats(&s, rect{content.X, cy + 95, content.W, 22}, v.profileLanguages, t("noStats"), 13)
 			if v.notice != "" {
-				s.label(rect{content.X, cy + 119, content.W, 22}, v.notice, "muted", 13, false, false)
+				s.label(rect{content.X, cy + 97 + statsH, content.W, 22}, v.notice, "muted", 13, false, false)
 			}
 			return s
 		}
@@ -585,18 +648,14 @@ func buildScene(v view, w, h int) scene {
 		}
 		s.button(rect{content.X, cy + 152, 190, 40}, t("import"), "download", "import", false)
 		s.label(rect{content.X, cy + 208, content.W, 28}, t("languageStats"), "text", 18, true, false)
-		if len(v.profileLanguages) == 0 {
-			s.label(rect{content.X, cy + 240, content.W, 24}, t("noStats"), "muted", 14, false, false)
-		} else {
-			s.label(rect{content.X, cy + 240, content.W, 24}, strings.Join(v.profileLanguages, "   ·   "), "muted", 14, false, false)
-		}
+		statsH := addLanguageStats(&s, rect{content.X, cy + 240, content.W, 24}, v.profileLanguages, t("noStats"), 14)
 		if v.notice != "" {
-			s.label(rect{content.X, cy + 270, content.W, 28}, v.notice, "muted", 14, false, false)
+			s.label(rect{content.X, cy + 246 + statsH, content.W, 28}, v.notice, "muted", 14, false, false)
 		}
 		return s
 	}
 	if v.page == "artist" {
-		if compact {
+		if compact || h < 680 {
 			s.panel(rect{content.X, cy, content.W, 50}, "surface2", 12)
 			s.add(element{kind: "art", box: rect{content.X + 7, cy + 7, 36, 36}, text: "artist:" + v.artist, background: "surface3", radius: 7})
 			linkW := 0
@@ -678,27 +737,14 @@ func buildScene(v view, w, h int) scene {
 		}
 		s.add(element{kind: "art", box: rect{r.X + 9, r.Y + (r.H-artSize)/2, artSize, artSize}, text: z.ID, background: "surface3", radius: 10})
 		s.label(rect{r.X + textX, r.Y + titleY, max(0, titleWidth), titleH}, z.Title, "text", 16, true, false)
-		artists := z.Artists
-		if len(artists) == 0 {
-			artists = []string{z.Artist}
-		}
-		ax := r.X + textX
-		limit := r.X + artistLimit
-		for _, artist := range artists {
-			if artist == "" || ax >= limit {
-				continue
-			}
-			aw := min(limit-ax, max(24, len([]rune(artist))*8+8))
-			s.add(element{kind: "text", box: rect{ax, r.Y + artistY, aw, 23}, text: artist, color: "muted", size: 13, action: "artist:" + artist})
-			ax += aw + 8
-		}
+		addArtistLinks(&s, z, rect{r.X + textX, r.Y + artistY, max(0, artistLimit-textX), 23}, 13)
 		actionStep := 44
 		if compact {
 			actionStep = 34
 		}
 		s.flatButton(rect{r.X + actionStart, r.Y + actionY, actionW, actionH}, "lyrics", "lyrics-for:"+z.ID, false)
-		s.flatButton(rect{r.X + actionStart + actionStep, r.Y + actionY, actionW, actionH}, "favorite_border", "like:"+z.ID, z.Liked)
-		s.flatButton(rect{r.X + actionStart + 2*actionStep, r.Y + actionY, actionW, actionH}, "thumb_down_off_alt", "dislike:"+z.ID, false)
+		s.flatButton(rect{r.X + actionStart + actionStep, r.Y + actionY, actionW, actionH}, likeIcon(z.Liked), "like:"+z.ID, z.Liked)
+		s.flatButton(rect{r.X + actionStart + 2*actionStep, r.Y + actionY, actionW, actionH}, dislikeIcon(z.Disliked), "dislike:"+z.ID, z.Disliked)
 		icon := "play_arrow"
 		if z.Path == "" && z.StreamURL == "" {
 			icon = "open_in_new"
@@ -708,6 +754,41 @@ func buildScene(v view, w, h int) scene {
 	if v.page == "intro" { /* intro is rendered as an overlay by the controller */
 	}
 	return s
+}
+
+var artistNameSeparator = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|×|&|/)\s+|[,;]\s*`)
+
+func trackArtistNames(t domain.Track) []string {
+	names := t.Artists
+	if len(names) == 0 {
+		names = artistNameSeparator.Split(t.Artist, -1)
+	}
+	var result []string
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		key := strings.ToLower(name)
+		if name != "" && !seen[key] {
+			seen[key] = true
+			result = append(result, name)
+		}
+	}
+	return result
+}
+
+func addArtistLinks(s *scene, t domain.Track, area rect, size int) {
+	x := area.X
+	names := trackArtistNames(t)
+	for i, name := range names {
+		available := area.X + area.W - x
+		reserve := (len(names) - i - 1) * 32
+		width := min(available, max(24, min(len([]rune(name))*(size+2)/2+8, available-reserve)))
+		if width < 12 {
+			break
+		}
+		s.add(element{kind: "text", box: rect{x, area.Y, width, area.H}, text: name, color: "muted", size: size, action: "artist:" + name})
+		x += width + 8
+	}
 }
 
 func addScrollIndicator(s *scene, area rect, offset, maximum, visible int) {

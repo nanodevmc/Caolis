@@ -22,8 +22,12 @@ const (
 	encryptedPrefix = "caolis-profile:v2:"
 	kdfIterations   = 600_000
 	maxQRLength     = 12_000
-	maxBundleBytes  = 1 << 20
+	// Maximum byte-mode capacity of a version 40 QR at medium correction.
+	maxQRBytes     = 2331
+	maxBundleBytes = 1 << 20
 )
+
+var ErrQRTooLarge = errors.New("profile is too large for a QR code")
 
 type EncryptedQR struct {
 	Payload string `json:"payload"`
@@ -83,8 +87,8 @@ func EncryptQR(value string) (EncryptedQR, error) {
 	packed = append(packed, wrappedKey...)
 	packed = append(packed, encrypted...)
 	encoded := encryptedPrefix + base64.RawURLEncoding.EncodeToString(packed)
-	if len(encoded) > maxQRLength {
-		return EncryptedQR{}, errors.New("profile is too large for a QR code")
+	if len(encoded) > maxQRBytes {
+		return EncryptedQR{}, ErrQRTooLarge
 	}
 	return EncryptedQR{Payload: encoded, Code: code}, nil
 }
@@ -149,6 +153,9 @@ func NormalizeJSON(value string) (string, error) {
 
 func decodePlainProfile(value string) ([]byte, error) {
 	if strings.HasPrefix(value, plainPrefix) {
+		if len(value)-len(plainPrefix) > base64.RawURLEncoding.EncodedLen(maxBundleBytes) {
+			return nil, errors.New("profile bundle is too large")
+		}
 		decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(value, plainPrefix))
 		if err != nil {
 			return nil, errors.New("invalid profile bundle")
@@ -162,6 +169,9 @@ func decodePlainProfile(value string) ([]byte, error) {
 }
 
 func normalizeBundle(value string) (Bundle, error) {
+	if len(value) > maxBundleBytes {
+		return Bundle{}, errors.New("profile bundle is too large")
+	}
 	var bundle Bundle
 	if err := json.Unmarshal([]byte(value), &bundle); err != nil {
 		return Bundle{}, errors.New("invalid profile bundle")

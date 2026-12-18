@@ -65,7 +65,7 @@ func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			return t.base.RoundTrip(req)
 		}
 	}
-	sum := sha256.Sum256([]byte(req.URL.String() + "\n" + req.Header.Get("Accept") + "\n" + req.Header.Get("Accept-Language")))
+	sum := sha256.Sum256([]byte(req.URL.String() + "\n" + req.Header.Get("Accept") + "\n" + req.Header.Get("Accept-Language") + "\n" + req.Header.Get("Accept-Encoding")))
 	path := filepath.Join(c.dir, hex.EncodeToString(sum[:])+".cache")
 	if resp := c.read(path, req); resp != nil {
 		return resp, nil

@@ -122,12 +122,27 @@ func (s *cachedStream) abort() {
 	_ = s.body.Close()
 }
 
+func (s *cachedStream) failure() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
+}
+
+func (s *cachedStream) discard() {
+	s.mu.Lock()
+	s.aborted, s.complete = true, false
+	s.mu.Unlock()
+}
+
 func (s *cachedStream) Close() error {
 	s.once.Do(func() {
 		s.abort()
 		<-s.done
 		_ = s.file.Close()
-		if s.complete {
+		s.mu.Lock()
+		complete := s.complete
+		s.mu.Unlock()
+		if complete {
 			if err := os.Rename(s.tmp, s.path); err != nil {
 				_ = os.Remove(s.tmp)
 			}

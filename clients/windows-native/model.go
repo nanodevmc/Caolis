@@ -30,11 +30,14 @@ type model struct {
 	root                                                string
 	settings                                            *preferences.Store
 	stats                                               *listening.Store
+	statsWriter                                         *statsWriter
+	closing                                             bool
 	local                                               *library.Catalog
 	remote                                              *online.Catalog
 	lyricProvider                                       *lyrics.Provider
 	queue                                               *player.Queue
 	sessions                                            *player.SessionStore
+	sessionWriter                                       *sessionWriter
 	audio                                               *audioOutput
 	post                                                func(func())
 	changed                                             func()
@@ -50,12 +53,13 @@ type model struct {
 	lyricLines                                          []lyricLine
 	lyricTrack                                          domain.Track
 	lyricLoading, searching, loading, scanning, wave    bool
-	artistLoading                                       bool
+	artistLoading, artistInfoLoading                    bool
 	position, duration                                  float64
 	levels                                              [64]float64
 	scroll                                              int
 	searchCancel, loadCancel, artistCancel, lyricCancel context.CancelFunc
-	loadID, searchID, artistID, lyricID                 int
+	scanCancel                                          context.CancelFunc
+	loadID, searchID, artistID, lyricID, scanID         int
 	restored                                            player.Session
 	failedTracks                                        map[string]bool
 }
@@ -73,49 +77,63 @@ func newModel(root string, post func(func()), changed func()) (*model, error) {
 		return nil, err
 	}
 	m := &model{root: root, settings: settings, stats: stats, local: library.NewCatalog(), remote: online.NewCatalog(), lyricProvider: lyrics.NewProvider(), queue: player.NewQueue(), sessions: player.NewSessionStore(filepath.Join(root, "session.json")), post: post, changed: changed, page: "home", pageScroll: make(map[string]int)}
+	m.sessionWriter = newSessionWriter(m.sessions)
+	m.statsWriter = newStatsWriter(post)
 	_ = m.queue.SetVolume(settings.Snapshot().Volume)
 	m.restored, _ = m.sessions.Load()
 	return m, nil
 }
 
 func (m *model) scan() {
-	folders := append([]string(nil), m.settings.Snapshot().MusicFolders...)
+	if m.scanCancel != nil {
+		m.scanCancel()
+	}
+	m.scanID++
+	id := m.scanID
+	ctx, cancel := context.WithCancel(context.Background())
+	m.scanCancel = cancel
+	folders := append([]string(nil), m.settings.SnapshotPreferences().MusicFolders...)
 	m.scanning = len(folders) > 0
 	m.changed()
 	go func() {
 		var found []domain.Track
+		var scanned []string
 		for _, folder := range folders {
-			tracks, err := library.Scan(context.Background(), folder)
+			if ctx.Err() != nil {
+				return
+			}
+			tracks, err := library.ScanWithDeferredArtwork(ctx, folder)
 			if err != nil {
 				continue
 			}
+			scanned = append(scanned, folder)
 			found = append(found, tracks...)
 		}
+		if ctx.Err() != nil {
+			return
+		}
 		m.post(func() {
+			if id != m.scanID || ctx.Err() != nil {
+				return
+			}
+			cancel()
+			m.scanCancel = nil
+			for _, folder := range scanned {
+				m.local.RemoveRoot(folder)
+			}
 			m.local.Merge(found)
 			m.local.Merge(m.settings.Snapshot().SavedOnlineTracks)
 			m.applyLikes()
 			m.scanning = false
 			if len(m.restored.State.Queue) > 0 {
-				var resolved []domain.Track
-				for _, t := range m.restored.State.Queue {
-					if actual, ok := m.local.Get(t.ID); ok {
-						resolved = append(resolved, actual)
-					} else if t.StreamURL != "" {
-						resolved = append(resolved, t)
-					}
-				}
-				m.restored.State.Queue = resolved
-				m.local.Merge(resolved)
+				m.restored.State = resolveSessionQueue(m.restored.State, m.local.Get)
+				m.local.Merge(m.restored.State.Queue)
 				if m.queue.Restore(m.restored.State) == nil {
 					state := m.queue.Snapshot()
-					for _, track := range state.Queue {
-						if track.ID == state.CurrentID {
-							m.activeTrack, m.hasActive = track, true
-							break
-						}
+					if state.CurrentIndex >= 0 && state.CurrentIndex < len(state.Queue) {
+						m.activeTrack, m.hasActive = state.Queue[state.CurrentIndex], true
 					}
-					m.position = m.restored.State.Position
+					m.position = state.Position
 					m.wave = m.restored.Wave
 					if t, ok := m.current(); ok {
 						m.duration = float64(t.DurationSeconds)
@@ -131,7 +149,7 @@ func (m *model) scan() {
 
 func (m *model) applyLikes() {
 	liked := map[string]bool{}
-	for _, id := range m.settings.Snapshot().LikedTrackIDs {
+	for _, id := range m.settings.SnapshotPreferences().LikedTrackIDs {
 		liked[id] = true
 	}
 	for _, t := range m.local.All() {
@@ -140,7 +158,11 @@ func (m *model) applyLikes() {
 }
 
 func (m *model) current() (domain.Track, bool) {
-	return m.activeTrack, m.hasActive
+	t := m.activeTrack
+	if m.hasActive && m.stats != nil {
+		t.Disliked = m.stats.Stats(t.ID).Disliked
+	}
+	return t, m.hasActive
 }
 
 func (m *model) goPage(page string) {
@@ -175,8 +197,26 @@ func searchText(s string) string {
 	}, s)
 }
 
-func searchRelevance(t domain.Track, query string) int {
-	q := searchText(query)
+type searchMatcher struct {
+	query  string
+	fields []string
+}
+
+func newSearchMatcher(query string) searchMatcher {
+	m := searchMatcher{query: searchText(query)}
+	fields := strings.Fields(query)
+	if len(fields) > 1 {
+		for _, field := range fields {
+			if token := searchText(field); token != "" {
+				m.fields = append(m.fields, token)
+			}
+		}
+	}
+	return m
+}
+
+func (m searchMatcher) score(t domain.Track) int {
+	q := m.query
 	if q == "" {
 		return 0
 	}
@@ -195,46 +235,121 @@ func searchRelevance(t domain.Track, query string) int {
 	case strings.Contains(album, q):
 		return 40
 	}
-	fields := strings.Fields(query)
-	if len(fields) > 1 {
+	if len(m.fields) > 0 {
 		all := artist + title + album
-		matched := 0
-		for _, field := range fields {
-			token := searchText(field)
-			if token == "" {
-				continue
-			}
+		for _, token := range m.fields {
 			if !strings.Contains(all, token) {
 				return 0
 			}
-			matched++
 		}
-		if matched > 0 {
-			return 50
-		}
+		return 50
 	}
 	return 0
+}
+
+func searchRelevance(t domain.Track, query string) int {
+	return newSearchMatcher(query).score(t)
 }
 
 func matches(t domain.Track, q string) bool {
 	return strings.TrimSpace(q) == "" || searchRelevance(t, q) > 0
 }
 
+// Merge local and online matches before sorting, keeping the playable copy of
+// duplicate recordings. Local matches retain priority when quality is equal.
+func mergeSearchResults(local, online []domain.Track, query string) []domain.Track {
+	if strings.TrimSpace(query) == "" {
+		return local
+	}
+	type match struct {
+		track domain.Track
+		score int
+	}
+	quality := func(t domain.Track) int {
+		if t.Path != "" {
+			return 2
+		}
+		if t.StreamURL != "" {
+			return 1
+		}
+		return 0
+	}
+	var matches []match
+	matcher := newSearchMatcher(query)
+	index := make(map[string]int, len(local)+len(online))
+	for _, list := range [][]domain.Track{local, online} {
+		for _, track := range list {
+			score := matcher.score(track)
+			if score == 0 {
+				continue
+			}
+			key := trackKey(track)
+			if key == "|" {
+				key = track.ID
+			}
+			if i, ok := index[key]; ok {
+				if quality(track) > quality(matches[i].track) {
+					matches[i] = match{track, score}
+				}
+				continue
+			}
+			index[key] = len(matches)
+			matches = append(matches, match{track, score})
+		}
+	}
+	sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
+	result := make([]domain.Track, len(matches))
+	for i, m := range matches {
+		result[i] = m.track
+	}
+	return result
+}
+
 func (m *model) refreshTracks() {
-	// The lyrics dialog draws over the previous page. Preserve that page's
-	// tracks until navigation returns to it.
-	if m.page == "lyrics" {
+	// These pages do not draw a track list. Keep the underlying list for back
+	// navigation without copying or sorting the whole library on every update.
+	switch m.page {
+	case "lyrics", "full", "settings", "themes", "languages", "quick-actions", "outputs", "profile", "qr":
+		return
+	}
+	var disliked map[string]bool
+	if m.stats != nil {
+		disliked = m.stats.DislikedIDs()
+	}
+	markDislikes := func(tracks []domain.Track) {
+		for i := range tracks {
+			tracks[i].Disliked = disliked[tracks[i].ID]
+		}
+	}
+	switch m.page {
+	case "queue":
+		m.tracks = m.queue.Snapshot().Queue
+		markDislikes(m.tracks)
+		liked := make(map[string]bool)
+		for _, id := range m.settings.SnapshotPreferences().LikedTrackIDs {
+			liked[id] = true
+		}
+		for i := range m.tracks {
+			m.tracks[i].Liked = liked[m.tracks[i].ID]
+		}
+		return
+	case "artist":
+		m.tracks = append([]domain.Track(nil), m.artistTracks...)
+		markDislikes(m.tracks)
 		return
 	}
 	all := m.local.All()
-	cfg := m.settings.Snapshot()
+	markDislikes(all)
+	cfg := m.settings.SnapshotPreferences()
 	liked := make(map[string]bool, len(cfg.LikedTrackIDs))
 	for _, id := range cfg.LikedTrackIDs {
 		liked[id] = true
 	}
 	for i := range all {
 		all[i].Liked = liked[all[i].ID]
-		all[i].AudioFeatures = cfg.TrackFeatures[all[i].ID]
+		if m.page == "home" || m.page == "wave" {
+			all[i].AudioFeatures = m.settings.TrackFeatures(all[i].ID)
+		}
 	}
 	switch m.page {
 	case "liked":
@@ -244,37 +359,19 @@ func (m *model) refreshTracks() {
 				m.tracks = append(m.tracks, t)
 			}
 		}
-	case "queue":
-		m.tracks = m.queue.Snapshot().Queue
 	case "search":
-		m.tracks = nil
-		for _, t := range all {
-			if matches(t, m.query) {
-				m.tracks = append(m.tracks, t)
-			}
-		}
-		seen := map[string]bool{}
-		for _, t := range m.tracks {
-			seen[trackKey(t)] = true
-		}
-		for _, t := range m.results {
-			if !seen[trackKey(t)] {
-				m.tracks = append(m.tracks, t)
-				seen[trackKey(t)] = true
-			}
-		}
-	case "artist":
-		m.tracks = m.artistTracks
+		m.tracks = mergeSearchResults(all, m.results, m.query)
 	case "wave", "home":
 		s := m.profileSignals(cfg)
-		ranked := recommend.Rank(all, recommend.Signals{ArtistPlayCounts: s.ArtistPlays, GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays, TrackPlayCounts: s.TrackPlays, TrackSkipCounts: s.TrackSkips, RecentlyPlayed: s.RecentTracks, CurrentTrack: m.queue.Snapshot().CurrentID, AudioProfile: cfg.AudioProfile}.WithDislikes(s.Disliked))
-		m.tracks = nil
-		for _, r := range ranked {
-			m.tracks = append(m.tracks, r.Track)
+		ranked := recommend.Rank(all, recommend.Signals{ArtistPlayCounts: s.ArtistPlays, GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays, TrackPlayCounts: s.TrackPlays, TrackSkipCounts: s.TrackSkips, RecentlyPlayed: s.RecentTracks, CurrentTrack: m.queue.Status().CurrentID, AudioProfile: cfg.AudioProfile}.WithDislikes(s.Disliked))
+		m.tracks = make([]domain.Track, len(ranked))
+		for i, r := range ranked {
+			m.tracks[i] = r.Track
 		}
 	default:
 		m.tracks = all
 	}
+	markDislikes(m.tracks)
 }
 
 func contains(values []string, value string) bool {
@@ -318,36 +415,56 @@ func (m *model) search(q string) {
 		sources := []string{"zaycev", "audius", "archive", "commons"}
 		parts := make([][]domain.Track, len(sources))
 		remaining, failures := len(sources), 0
+		matcher := newSearchMatcher(q)
+		// All calls to apply run on the UI thread through post.
+		apply := func(i int, tracks []domain.Track, finished bool, err error) {
+			if id != m.searchID || ctx.Err() != nil {
+				return
+			}
+			parts[i] = append(parts[i], tracks...)
+			if finished {
+				remaining--
+				if err != nil {
+					failures++
+				}
+			}
+			m.results = nil
+			scores := make(map[string]int)
+			for _, part := range parts {
+				for _, track := range part {
+					if _, seen := scores[track.ID]; seen {
+						continue
+					}
+					if score := matcher.score(track); score > 0 {
+						scores[track.ID] = score
+						m.results = append(m.results, track)
+					}
+				}
+			}
+			sort.SliceStable(m.results, func(i, j int) bool { return scores[m.results[i].ID] > scores[m.results[j].ID] })
+			m.searching = remaining > 0
+			if failures == len(sources) {
+				m.notice = tr("searchFailed", m.settings.SnapshotPreferences().Language)
+			}
+			m.refreshTracks()
+			m.changed()
+		}
 		for i, source := range sources {
 			go func(i int, source string) {
-				tracks, err := m.searchSource(ctx, q, source)
-				m.post(func() {
-					if id != m.searchID || ctx.Err() != nil {
+				if source == "zaycev" {
+					batch := newTrackBatch(m.post, func(page []domain.Track) { apply(i, page, false, nil) })
+					tracks, found, err := searchZaycevArtistPages(ctx, "https://zaycev.net", q, batch.add)
+					batch.finish(ctx.Err() == nil)
+					if err == nil {
+						if found {
+							tracks = nil // artist pages were already published
+						}
+						m.post(func() { apply(i, tracks, true, nil) })
 						return
 					}
-					parts[i] = tracks
-					remaining--
-					if err != nil {
-						failures++
-					}
-					m.results = nil
-					for _, part := range parts {
-						for _, t := range part {
-							if searchRelevance(t, q) > 0 {
-								m.results = append(m.results, t)
-							}
-						}
-					}
-					sort.SliceStable(m.results, func(i, j int) bool {
-						return searchRelevance(m.results[i], q) > searchRelevance(m.results[j], q)
-					})
-					m.searching = remaining > 0
-					if failures == len(sources) {
-						m.notice = tr("searchFailed", m.settings.Snapshot().Language)
-					}
-					m.refreshTracks()
-					m.changed()
-				})
+				}
+				tracks, err := m.remote.SearchSource(ctx, q, source)
+				m.post(func() { apply(i, tracks, true, err) })
 			}(i, source)
 		}
 	}()
@@ -372,13 +489,13 @@ func (m *model) addFolder(folder string) {
 func (m *model) fail(err error) {
 	if err != nil {
 		log.Printf("operation failed: %v", err)
-		m.notice = tr("operationFailed", m.settings.Snapshot().Language)
+		m.notice = tr("operationFailed", m.settings.SnapshotPreferences().Language)
 		m.changed()
 	}
 }
 
 func (m *model) like(t domain.Track) {
-	liked := !contains(m.settings.Snapshot().LikedTrackIDs, t.ID)
+	liked := !contains(m.settings.SnapshotPreferences().LikedTrackIDs, t.ID)
 	err := m.settings.Update(func(s *preferences.Settings) {
 		var ids []string
 		for _, id := range s.LikedTrackIDs {
@@ -409,29 +526,47 @@ func (m *model) like(t domain.Track) {
 		return
 	}
 	t.Liked = liked
+	if m.hasActive && m.activeTrack.ID == t.ID {
+		m.activeTrack.Liked = liked
+	}
 	m.local.Merge([]domain.Track{t})
 	m.refreshTracks()
 	m.changed()
 }
 
 func (m *model) dislike(t domain.Track) {
-	s := m.stats.Signals(time.Now())
-	disliked := true
-	for _, x := range s.Disliked {
-		if x.ID == t.ID {
-			disliked = false
-			break
+	m.writeStats(func() error { return m.stats.ToggleDisliked(t) }, func(err error) {
+		if err != nil {
+			m.fail(err)
+			return
 		}
-	}
-	if err := m.stats.SetDisliked(t, disliked); err != nil {
-		m.fail(err)
+		if m.hasActive && m.activeTrack.ID == t.ID {
+			m.activeTrack.Disliked = m.stats.Stats(t.ID).Disliked
+		}
+		m.refreshTracks()
+		m.changed()
+	})
+}
+
+func (m *model) writeStats(write func() error, done func(error)) {
+	if m.closing {
 		return
 	}
-	m.refreshTracks()
-	m.changed()
+	complete := func(err error) {
+		if !m.closing && done != nil {
+			done(err)
+		}
+	}
+	if m.statsWriter != nil {
+		m.statsWriter.submit(write, complete)
+	} else {
+		complete(write())
+	}
 }
 
 func (m *model) play(t domain.Track, list []domain.Track) {
+	// An explicit selection takes precedence over a session still being restored.
+	m.restored = player.Session{}
 	m.failedTracks = nil
 	found := false
 	for _, item := range list {
@@ -451,6 +586,9 @@ func (m *model) play(t domain.Track, list []domain.Track) {
 }
 
 func (m *model) start(t domain.Track, pos float64, play bool) {
+	if m.stats != nil {
+		t.Disliked = m.stats.Stats(t.ID).Disliked
+	}
 	m.activeTrack, m.hasActive = t, true
 	if m.loadCancel != nil {
 		m.loadCancel()
@@ -461,6 +599,9 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 		m.audio.stop()
 	}
 	m.position = pos
+	// Streaming seeks reopen the source; persist the requested position before
+	// the asynchronous load completes.
+	m.queue.SetPosition(t.ID, pos)
 	m.duration = float64(t.DurationSeconds)
 	m.levels = [64]float64{}
 	m.loading = true
@@ -480,21 +621,7 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 			}
 			m.loading = false
 			if err != nil {
-				log.Printf("playback failed for track %q: %T", t.ID, err)
-				if play {
-					if m.failedTracks == nil {
-						m.failedTracks = make(map[string]bool)
-					}
-					m.failedTracks[t.ID] = true
-					state := m.queue.Snapshot()
-					if next, ok := nextAfterFailure(state, m.failedTracks); ok {
-						_ = m.queue.Replace(state.Queue, next.ID)
-						m.start(next, 0, true)
-						return
-					}
-				}
-				m.pauseAfterFailure()
-				m.fail(err)
+				m.handlePlaybackFailure(t, err, play)
 				return
 			}
 			if m.audio == nil {
@@ -503,14 +630,21 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 				m.fail(errors.New("audio output unavailable"))
 				return
 			}
-			if err = m.audio.start(source, pos, m.settings.Snapshot().Volume, play); err != nil {
+			if err = m.audio.start(source, pos, m.settings.SnapshotPreferences().Volume, play); err != nil {
 				m.pauseAfterFailure()
 				m.fail(err)
 				return
 			}
 			if play {
-				m.failedTracks = nil
-				_ = m.stats.RecordPlay(t, time.Now())
+				at := time.Now()
+				m.writeStats(func() error { return m.stats.RecordPlay(t, at) }, func(err error) {
+					if err != nil {
+						log.Printf("record listening: %v", err)
+						return
+					}
+					m.refreshTracks()
+					m.changed()
+				})
 				if t.Path == "" && t.StreamURL != "" {
 					m.rememberOnline(t)
 				}
@@ -521,8 +655,29 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 	}()
 }
 
+func (m *model) handlePlaybackFailure(t domain.Track, err error, tryNext bool) {
+	log.Printf("playback failed for track %q: %T", t.ID, err)
+	if tryNext {
+		if m.failedTracks == nil {
+			m.failedTracks = make(map[string]bool)
+		}
+		m.failedTracks[t.ID] = true
+		state := m.queue.Snapshot()
+		if next, ok := nextAfterFailure(state, m.failedTracks); ok {
+			_ = m.queue.Replace(state.Queue, next.ID)
+			m.start(next, 0, true)
+			return
+		}
+	}
+	if m.audio != nil {
+		m.audio.stop()
+	}
+	m.pauseAfterFailure()
+	m.fail(err)
+}
+
 func (m *model) pauseAfterFailure() {
-	if m.queue.Snapshot().IsPlaying {
+	if m.queue.Status().IsPlaying {
 		m.queue.TogglePlayback()
 	}
 	m.save()
@@ -533,7 +688,7 @@ func (m *model) finishPlayback() {
 	if m.audio != nil {
 		m.audio.stop()
 	}
-	if m.queue.Snapshot().IsPlaying {
+	if m.queue.Status().IsPlaying {
 		m.queue.TogglePlayback()
 	}
 	if t, ok := m.current(); ok {
@@ -569,7 +724,7 @@ func (m *model) toggle() {
 		return
 	}
 	if m.audio == nil || m.audio.source == nil {
-		if !m.queue.Snapshot().IsPlaying {
+		if !m.queue.Status().IsPlaying {
 			m.queue.TogglePlayback()
 		}
 		m.start(t, m.position, true)
@@ -595,7 +750,7 @@ func (m *model) step(previous bool) {
 	if err != nil {
 		return
 	}
-	if !m.queue.Snapshot().IsPlaying {
+	if !m.queue.Status().IsPlaying {
 		m.finishPlayback()
 		return
 	}
@@ -611,13 +766,23 @@ func (m *model) tick() {
 	m.duration = dur
 	m.levels = levels
 	if t, ok := m.current(); ok {
+		// A track that plays successfully for a while starts a new recovery cycle.
+		if pos >= 10 {
+			m.failedTracks = nil
+		}
 		if samples := m.audio.source.takeSamples(); len(samples) >= 2048 {
 			m.analyse(t.ID, samples)
 		}
 		_ = m.queue.SetPosition(t.ID, pos)
 	}
 	if done {
-		if !m.settings.Snapshot().Autoplay && !m.wave {
+		if err := m.audio.takeFailure(); err != nil {
+			if t, ok := m.current(); ok {
+				m.handlePlaybackFailure(t, err, true)
+				return
+			}
+		}
+		if !m.settings.SnapshotPreferences().Autoplay && !m.wave {
 			m.finishPlayback()
 			return
 		}
@@ -627,38 +792,43 @@ func (m *model) tick() {
 }
 
 func (m *model) analyse(id string, samples []float32) {
+	if m.settings.HasTrackFeatures(id, audiofeatures.FeatureCount) {
+		return
+	}
 	go func() {
 		features := audiofeatures.Extract(samples, sampleRate)
 		if len(features) != audiofeatures.FeatureCount {
 			return
 		}
-		m.post(func() {
-			_ = m.settings.Update(func(s *preferences.Settings) {
-				if s.TrackFeatures == nil {
-					s.TrackFeatures = make(map[string][]float32)
+		// Serialising the feature library can be expensive. Keep disk work off
+		// the UI thread; readers continue to see the last committed settings.
+		if err := m.settings.Update(func(s *preferences.Settings) {
+			if s.TrackFeatures == nil {
+				s.TrackFeatures = make(map[string][]float32)
+			}
+			if len(s.TrackFeatures[id]) == audiofeatures.FeatureCount {
+				return
+			}
+			if len(s.TrackFeatures) >= 1500 {
+				for k := range s.TrackFeatures {
+					delete(s.TrackFeatures, k)
+					break
 				}
-				if len(s.TrackFeatures[id]) == audiofeatures.FeatureCount {
-					return
+			}
+			s.TrackFeatures[id] = features
+			count := min(s.AudioProfileSamples, 100)
+			if len(s.AudioProfile) != audiofeatures.FeatureCount || count == 0 {
+				s.AudioProfile = append([]float32(nil), features...)
+			} else {
+				weight := float32(1) / float32(count+1)
+				for i := range features {
+					s.AudioProfile[i] += (features[i] - s.AudioProfile[i]) * weight
 				}
-				if len(s.TrackFeatures) >= 1500 {
-					for k := range s.TrackFeatures {
-						delete(s.TrackFeatures, k)
-						break
-					}
-				}
-				s.TrackFeatures[id] = features
-				count := min(s.AudioProfileSamples, 100)
-				if len(s.AudioProfile) != audiofeatures.FeatureCount || count == 0 {
-					s.AudioProfile = append([]float32(nil), features...)
-				} else {
-					weight := float32(1) / float32(count+1)
-					for i := range features {
-						s.AudioProfile[i] += (features[i] - s.AudioProfile[i]) * weight
-					}
-				}
-				s.AudioProfileSamples = min(count+1, 100)
-			})
-		})
+			}
+			s.AudioProfileSamples = min(count+1, 100)
+		}); err != nil {
+			log.Printf("save audio features: %v", err)
+		}
 	}()
 }
 
@@ -671,7 +841,7 @@ func (m *model) seek(fraction float64) {
 	if m.audio.source != nil && m.audio.source.network != nil {
 		t, ok := m.current()
 		if ok {
-			m.start(t, pos, m.queue.Snapshot().IsPlaying)
+			m.start(t, pos, m.queue.Status().IsPlaying)
 		}
 		return
 	}
@@ -687,7 +857,22 @@ func (m *model) seek(fraction float64) {
 	m.changed()
 }
 
-func (m *model) save() { _ = m.sessions.Save(player.Session{State: m.queue.Snapshot(), Wave: m.wave}) }
+func (m *model) save() {
+	session := player.Session{State: m.queue.Snapshot(), Wave: m.wave}
+	if m.sessionWriter != nil {
+		m.sessionWriter.save(session)
+	} else if err := m.sessions.Save(session); err != nil {
+		log.Printf("save playback session: %v", err)
+	}
+}
+
+func (m *model) savePosition(id string, position float64) {
+	if m.sessionWriter != nil {
+		m.sessionWriter.position(id, position)
+	} else if err := m.sessions.SavePosition(id, position); err != nil {
+		log.Printf("save playback position: %v", err)
+	}
+}
 
 func (m *model) setVolume(v float64) {
 	v = max(0, min(1, v))
@@ -698,7 +883,7 @@ func (m *model) setVolume(v float64) {
 }
 
 func (m *model) saveVolume() {
-	v := m.queue.Snapshot().Volume
+	v := m.queue.Status().Volume
 	if err := m.settings.Update(func(s *preferences.Settings) { s.Volume = v }); err != nil {
 		m.fail(err)
 	}
@@ -728,7 +913,7 @@ func (m *model) openLyricsFor(t domain.Track) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.lyricCancel = cancel
 	duration := t.DurationSeconds
-	if t.ID == m.queue.Snapshot().CurrentID && m.duration > 0 {
+	if t.ID == m.queue.Status().CurrentID && m.duration > 0 {
 		duration = int(m.duration)
 	}
 	go func() {
@@ -758,6 +943,7 @@ func (m *model) openArtist(name string) {
 	}
 	m.artist = name
 	m.artistInfo = nil
+	m.artistInfoLoading = true
 	m.artistTracks = nil
 	add := func(tracks []domain.Track) {
 		m.artistTracks = mergeArtistTracks(m.artistTracks, tracks, name)
@@ -768,10 +954,14 @@ func (m *model) openArtist(name string) {
 	m.artistLoading = true
 	m.artistID++
 	id := m.artistID
+	m.pageScroll["artist"] = 0
+	if m.page == "artist" {
+		m.scroll = 0
+	}
 	m.goPage("artist")
 	ctx, cancel := context.WithCancel(context.Background())
 	m.artistCancel = cancel
-	lang := m.settings.Snapshot().Language
+	lang := m.settings.SnapshotPreferences().Language
 	go func() {
 		info, _ := m.remote.LookupArtist(ctx, name, lang)
 		m.post(func() {
@@ -779,6 +969,7 @@ func (m *model) openArtist(name string) {
 				return
 			}
 			m.artistInfo = info
+			m.artistInfoLoading = false
 			m.changed()
 		})
 	}()
@@ -786,7 +977,25 @@ func (m *model) openArtist(name string) {
 	remaining := len(sources) // Updated on the UI thread through post.
 	for _, source := range sources {
 		go func(source string) {
-			tracks, _ := m.searchSource(ctx, name, source)
+			var tracks []domain.Track
+			if source == "zaycev" {
+				batch := newTrackBatch(m.post, func(page []domain.Track) {
+					if id == m.artistID && ctx.Err() == nil {
+						add(page)
+						m.refreshTracks()
+						m.changed()
+					}
+				})
+				result, found, err := searchZaycevArtistPages(ctx, "https://zaycev.net", name, batch.add)
+				batch.finish(ctx.Err() == nil)
+				if err != nil {
+					tracks, _ = m.remote.SearchSource(ctx, name, source)
+				} else if !found {
+					tracks = result
+				}
+			} else {
+				tracks, _ = m.remote.SearchSource(ctx, name, source)
+			}
 			m.post(func() {
 				if id != m.artistID || ctx.Err() != nil {
 					return
@@ -854,7 +1063,7 @@ func artistMatches(t domain.Track, name string) bool {
 }
 
 func (m *model) exportProfile(done func(profile.EncryptedQR, error)) {
-	cfg := m.settings.Snapshot()
+	cfg := m.settings.SnapshotPreferences()
 	s := m.profileSignals(cfg)
 	go func() {
 		b := profile.Bundle{ProfileName: cfg.ProfileName, ArtistPlays: s.ArtistPlays, GenrePlays: s.GenrePlays, LanguagePlays: s.LanguagePlays, AudioFeatures: cfg.AudioProfile}
@@ -876,7 +1085,7 @@ func (m *model) profileSignals(cfg preferences.Settings) listening.Signals {
 	}
 	s.ArtistPlays = mergeCounts(s.ArtistPlays, imported.ArtistPlays)
 	s.GenrePlays = mergeCounts(s.GenrePlays, imported.GenrePlays)
-	s.LanguagePlays = mergeCounts(s.LanguagePlays, imported.LanguagePlays)
+	s.LanguagePlays = mergeLanguageCounts(s.LanguagePlays, imported.LanguagePlays)
 	return s
 }
 
@@ -893,7 +1102,20 @@ func mergeCounts(a, b map[string]int) map[string]int {
 	return out
 }
 
-func languageStats(counts map[string]int) []string {
+func mergeLanguageCounts(groups ...map[string]int) map[string]int {
+	result := make(map[string]int)
+	for _, counts := range groups {
+		for value, count := range counts {
+			if key := domain.LanguageKey(value); key != "" && count > 0 {
+				result[key] = min(1_000_000, result[key]+min(count, 1_000_000))
+			}
+		}
+	}
+	return result
+}
+
+func languageStats(counts map[string]int, lang string) []string {
+	counts = mergeLanguageCounts(counts)
 	keys := make([]string, 0, len(counts))
 	for key, count := range counts {
 		if key != "" && count > 0 {
@@ -908,7 +1130,7 @@ func languageStats(counts map[string]int) []string {
 	})
 	var result []string
 	for _, key := range keys[:min(5, len(keys))] {
-		result = append(result, fmt.Sprintf("%s · %d", key, counts[key]))
+		result = append(result, fmt.Sprintf("%s · %d", domain.LanguageName(key, lang), counts[key]))
 	}
 	return result
 }

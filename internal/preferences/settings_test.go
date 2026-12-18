@@ -1,9 +1,14 @@
 package preferences
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/nanodevmc/caolis/internal/domain"
 )
 
 func TestOpenCreatesAccountFreeDefaults(t *testing.T) {
@@ -93,5 +98,155 @@ func TestUpdateRejectsInvalidVolumeWithoutChangingState(t *testing.T) {
 	}
 	if got := store.Snapshot().Volume; got != 0.75 {
 		t.Fatalf("invalid update changed stored volume to %v", got)
+	}
+}
+
+func TestSettingsSnapshotsAndFailedUpdatesDoNotShareSlices(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	features := []float32{0.25}
+	if err := store.Update(func(s *Settings) {
+		s.TrackFeatures = map[string][]float32{"track": features}
+		s.SavedOnlineTracks = []domain.Track{{ID: "track", Artists: []string{"Artist"}, Artwork: []byte{1}, AudioFeatures: features}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	features[0] = 9
+	copy := store.Snapshot()
+	copy.TrackFeatures["track"][0] = 8
+	copy.SavedOnlineTracks[0].Artists[0] = "Changed"
+	copy.SavedOnlineTracks[0].Artwork[0] = 2
+	copy.SavedOnlineTracks[0].AudioFeatures[0] = 7
+	if err := store.Update(func(s *Settings) {
+		s.TrackFeatures["track"][0] = 6
+		s.Language = "invalid"
+	}); err == nil {
+		t.Fatal("expected invalid update to fail")
+	}
+	got := store.Snapshot()
+	if got.TrackFeatures["track"][0] != 0.25 || got.SavedOnlineTracks[0].Artists[0] != "Artist" || got.SavedOnlineTracks[0].Artwork[0] != 1 || got.SavedOnlineTracks[0].AudioFeatures[0] != 0.25 {
+		t.Fatalf("settings were mutated through an alias: %+v", got)
+	}
+}
+
+func BenchmarkSettingsSnapshot(b *testing.B) {
+	s := &Store{settings: Default()}
+	s.settings.TrackFeatures = make(map[string][]float32, 1500)
+	for i := 0; i < 1500; i++ {
+		s.settings.TrackFeatures[fmt.Sprint(i)] = make([]float32, 128)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = s.Snapshot()
+	}
+}
+
+func TestPreferencesSnapshotOmitsLibraryDataAndIsIndependent(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(s *Settings) {
+		s.Language = "ru"
+		s.QuickActions = []string{"like"}
+		s.TrackFeatures = map[string][]float32{"track": {0.5}}
+		s.SavedOnlineTracks = []domain.Track{{ID: "track"}}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := store.SnapshotPreferences()
+	if p.Language != "ru" || p.TrackFeatures != nil || p.SavedOnlineTracks != nil {
+		t.Fatalf("unexpected preferences snapshot: %+v", p)
+	}
+	p.QuickActions[0] = "queue"
+	full := store.Snapshot()
+	if full.QuickActions[0] != "like" || full.TrackFeatures["track"][0] != 0.5 || len(full.SavedOnlineTracks) != 1 {
+		t.Fatal("preferences snapshot changed the store")
+	}
+}
+
+func BenchmarkPreferencesSnapshot(b *testing.B) {
+	s := &Store{settings: Default()}
+	s.settings.TrackFeatures = make(map[string][]float32, 1500)
+	for i := 0; i < 1500; i++ {
+		s.settings.TrackFeatures[fmt.Sprint(i)] = make([]float32, 128)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = s.SnapshotPreferences()
+	}
+}
+
+func TestReadersSeeCommittedSettingsDuringSlowUpdate(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- store.Update(func(s *Settings) {
+			s.Language = "ru"
+			close(entered)
+			<-release
+		})
+	}()
+	<-entered
+	read := make(chan string, 1)
+	go func() { read <- store.SnapshotPreferences().Language }()
+	select {
+	case lang := <-read:
+		if lang != "en" {
+			t.Errorf("uncommitted value: %q", lang)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("reader blocked on an update")
+	}
+	close(release)
+	if err := <-done; err != nil || store.SnapshotPreferences().Language != "ru" {
+		t.Fatalf("update failed: %v", err)
+	}
+}
+
+func TestConcurrentUpdatesAreSerialized(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := store.Update(func(s *Settings) { s.AudioProfileSamples++ }); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := store.SnapshotPreferences().AudioProfileSamples; got != 12 {
+		t.Fatalf("lost update: %d", got)
+	}
+}
+
+func TestTrackFeaturesReturnsAnIndependentSlice(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(s *Settings) { s.TrackFeatures = map[string][]float32{"song": {1, 2}} }); err != nil {
+		t.Fatal(err)
+	}
+	features := store.TrackFeatures("song")
+	features[0] = 9
+	if got := store.TrackFeatures("song"); len(got) != 2 || got[0] != 1 {
+		t.Fatalf("feature data was modified: %v", got)
+	}
+	if got := store.TrackFeatures("missing"); len(got) != 0 {
+		t.Fatalf("unexpected features: %v", got)
 	}
 }

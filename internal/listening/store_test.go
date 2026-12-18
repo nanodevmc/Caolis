@@ -2,11 +2,58 @@ package listening
 
 import (
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/nanodevmc/caolis/internal/domain"
 )
+
+func TestConcurrentUpdatesPreserveHistoryAndFeedback(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	track := domain.Track{ID: "track", Artist: "Artist"}
+	var workers sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			if err := store.RecordPlay(track, time.Now()); err != nil {
+				t.Error(err)
+			}
+			if err := store.ToggleDisliked(track); err != nil {
+				t.Error(err)
+			}
+			_ = store.Signals(time.Now())
+		}()
+	}
+	workers.Wait()
+	reopened, err := Open(store.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Stats(track.ID); got.PlayCount != 20 || got.Disliked {
+		t.Fatalf("lost concurrent updates: %+v", got)
+	}
+}
+
+func TestSignalsCombineLanguageAliasesAndIgnoreMissingMetadata(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, track := range []domain.Track{{ID: "a", Language: "rus"}, {ID: "b", Language: "Russian"}, {ID: "c"}} {
+		if err := store.RecordPlay(track, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signals := store.Signals(time.Now())
+	if len(signals.LanguagePlays) != 1 || signals.LanguagePlays["russian"] != 2 || len(signals.ArtistPlays) != 0 || len(signals.GenrePlays) != 0 {
+		t.Fatalf("incorrect metadata counts: %+v", signals)
+	}
+}
 
 func TestSignalsLearnLocalLanguageAndRecentListening(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "listening.json")

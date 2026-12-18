@@ -53,42 +53,77 @@ func (p *Provider) Lookup(ctx context.Context, query Query) (*Record, error) {
 	if strings.TrimSpace(query.Title) == "" {
 		return nil, nil
 	}
+	// Sources run independently. A quick fallback should not wait for a slow
+	// regional request, while synchronized LRCLIB results get a short head start.
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	type result struct {
 		record *Record
 		err    error
+		rank   int
 	}
-	var regional chan result
-	if p.zaycev != nil && strings.TrimSpace(query.Artist) != "" {
-		regional = make(chan result, 1)
-		go func() { record, err := p.lookupZaycev(ctx, query); regional <- result{record, err} }()
+	results := make(chan result, 3)
+	remaining := 0
+	launch := func(rank int, lookup func(context.Context, Query) (*Record, error)) {
+		remaining++
+		go func() {
+			record, err := lookup(ctx, query)
+			results <- result{record: record, err: err, rank: rank}
+		}()
 	}
-	var plain chan result
-	if p.fallbackURL != "" && strings.TrimSpace(query.Artist) != "" {
-		plain = make(chan result, 1)
-		go func() { record, err := p.lookupPlain(ctx, query); plain <- result{record, err} }()
-	}
-	record, err := p.lookupLRCLIB(ctx, query)
-	if record != nil {
-		record.Source = "LRCLIB"
-		return record, nil
-	}
-	for _, ch := range []chan result{regional, plain} {
-		if ch == nil {
-			continue
+	launch(0, func(ctx context.Context, q Query) (*Record, error) {
+		record, err := p.lookupLRCLIB(ctx, q)
+		if record != nil {
+			record.Source = "LRCLIB"
 		}
+		return record, err
+	})
+	if p.zaycev != nil && strings.TrimSpace(query.Artist) != "" {
+		launch(1, p.lookupZaycev)
+	}
+	if p.fallbackURL != "" && strings.TrimSpace(query.Artist) != "" {
+		launch(2, p.lookupPlain)
+	}
+	var best *Record
+	bestRank := 3
+	var lastErr error
+	var grace *time.Timer
+	var graceC <-chan time.Time
+	defer func() {
+		if grace != nil {
+			grace.Stop()
+		}
+	}()
+	for remaining > 0 {
 		select {
-		case fallback := <-ch:
-			if fallback.record != nil {
-				return fallback.record, nil
+		case found := <-results:
+			remaining--
+			if found.record != nil && found.rank < bestRank {
+				best, bestRank = found.record, found.rank
+				if bestRank == 0 {
+					return best, nil
+				}
+				if grace == nil {
+					grace = time.NewTimer(800 * time.Millisecond)
+					graceC = grace.C
+				}
 			}
-			if err == nil && fallback.err != nil {
-				err = fallback.err
+			if found.err != nil {
+				lastErr = found.err
 			}
+		case <-graceC:
+			return best, nil
 		case <-ctx.Done():
+			if best != nil {
+				return best, nil
+			}
 			return nil, ctx.Err()
 		}
 	}
-	return nil, err
+	if best != nil {
+		return best, nil
+	}
+	return nil, lastErr
 }
 
 // Local file tags sometimes repeat the artist in the title or contain a filename.
