@@ -9,6 +9,7 @@ import (
 	_ "image/png"
 	"io"
 	"math"
+	"time"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -96,6 +97,31 @@ func waveAmplitude(level float64) float64 {
 		return 0.1
 	}
 	return 0.1 + 0.88*math.Pow(max(0, min(1, level)), 0.75)
+}
+
+var waveAmplitudeTable = func() [257]float64 {
+	var table [257]float64
+	for i := range table {
+		table[i] = waveAmplitude(float64(i) / 256)
+	}
+	return table
+}()
+
+func fastWaveAmplitude(level float64) float64 {
+	if math.IsNaN(level) || math.IsInf(level, 0) {
+		return waveAmplitudeTable[0]
+	}
+	x := max(0.0, min(1.0, level)) * 256
+	i := min(255, int(x))
+	return waveAmplitudeTable[i] + (waveAmplitudeTable[i+1]-waveAmplitudeTable[i])*(x-float64(i))
+}
+
+func smoothWave(previous, target [64]float64, elapsed time.Duration) [64]float64 {
+	alpha := 1 - math.Exp(-max(0.0, min(100.0, float64(elapsed)/float64(time.Millisecond)))/45)
+	for i := range previous {
+		previous[i] += (target[i] - previous[i]) * alpha
+	}
+	return previous
 }
 
 // Expand the range of recent peaks so compressed music still shows its dynamics.

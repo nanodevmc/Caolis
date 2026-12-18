@@ -59,26 +59,30 @@ var addFont = gdi.NewProc("AddFontResourceExW")
 var removeFont = gdi.NewProc("RemoveFontResourceExW")
 
 type renderer struct {
-	brushes   map[walk.Color]*walk.SolidColorBrush
-	fonts     map[string]*walk.Font
-	icons     map[string]rune
-	logo      *walk.Bitmap
-	scrim     *walk.Bitmap
-	images    map[string]*walk.Bitmap
-	buttons   map[string]*walk.Bitmap
-	pending   map[string]bool
-	failed    map[string]time.Time
-	qr        *walk.Bitmap
-	qrPayload string
-	fontPath  string
-	post      func(func())
-	changed   func()
-	find      func(string) (artData, bool)
-	lookup    func(context.Context, string, string, string) string
-	workers   chan struct{}
-	ctx       context.Context
-	cancel    context.CancelFunc
-	closed    bool // accessed only on the UI thread
+	brushes    map[walk.Color]*walk.SolidColorBrush
+	fonts      map[string]*walk.Font
+	icons      map[string]rune
+	logo       *walk.Bitmap
+	scrim      *walk.Bitmap
+	images     map[string]*walk.Bitmap
+	artUsage   artworkUsage
+	waveLevels [64]float64
+	waveTime   time.Time
+	waveClock  func() time.Time
+	buttons    map[string]*walk.Bitmap
+	pending    map[string]bool
+	failed     map[string]time.Time
+	qr         *walk.Bitmap
+	qrPayload  string
+	fontPath   string
+	post       func(func())
+	changed    func()
+	find       func(string) (artData, bool)
+	lookup     func(context.Context, string, string, string) string
+	workers    chan struct{}
+	ctx        context.Context
+	cancel     context.CancelFunc
+	closed     bool // accessed only on the UI thread
 }
 type artData struct {
 	data                                      []byte
@@ -238,6 +242,25 @@ func (r *renderer) roundButton(c *walk.Canvas, b rect, fill walk.Color, radius i
 }
 
 func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover string, p palette, levels [64]float64, playing bool, phase float64, qr string, position, duration float64) {
+	var displayLevels [64]float64
+	if playing {
+		now := time.Now()
+		if r.waveClock != nil {
+			now = r.waveClock()
+		}
+		if r.waveTime.IsZero() || now.Sub(r.waveTime) >= 16*time.Millisecond {
+			elapsed := now.Sub(r.waveTime)
+			if r.waveTime.IsZero() {
+				elapsed = 16 * time.Millisecond
+			}
+			r.waveLevels = smoothWave(r.waveLevels, waveDisplayLevels(levels), elapsed)
+			r.waveTime = now
+		}
+		displayLevels = r.waveLevels
+	} else {
+		r.waveTime = time.Time{}
+		r.waveLevels = [64]float64{}
+	}
 	var clip rect
 	var savedDC int32
 	defer func() {
@@ -340,7 +363,6 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 		case "wave":
 			count := min(64, max(12, e.box.W/9))
 			step := float64(e.box.W) / float64(count)
-			displayLevels := waveDisplayLevels(levels)
 			for i := 0; i < count; i++ {
 				f := float64(i) / float64(count)
 				amp := 0.15 + 0.7*math.Abs(math.Sin(f*math.Pi*3+phase))
@@ -348,7 +370,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 					amp = 0.16
 				}
 				if playing {
-					amp = waveAmplitude(displayLevels[i*64/count])
+					amp = fastWaveAmplitude(displayLevels[i*64/count])
 				}
 				h := max(3, int(float64(e.box.H)*amp))
 				x := e.box.X + int(float64(i)*step)
@@ -380,6 +402,7 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 	}
 	key := fmt.Sprintf("%s|%d|%d", id, size, radius)
 	if b := r.images[key]; b != nil {
+		r.artUsage.touch(key)
 		return b
 	}
 	if r.pending[key] || len(r.pending) >= 256 {
@@ -453,13 +476,21 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 				return
 			}
 			if len(r.images) >= 128 {
-				for key, old := range r.images {
-					old.Dispose()
-					delete(r.images, key)
-					break
+				oldKey := r.artUsage.oldest()
+				if oldKey == "" {
+					for k := range r.images {
+						oldKey = k
+						break
+					}
 				}
+				if old := r.images[oldKey]; old != nil {
+					old.Dispose()
+				}
+				delete(r.images, oldKey)
+				r.artUsage.remove(oldKey)
 			}
 			r.images[key] = b
+			r.artUsage.touch(key)
 			r.changed()
 		})
 	}()

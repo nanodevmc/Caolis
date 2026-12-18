@@ -19,6 +19,7 @@ import (
 	"github.com/gopxl/beep/v2/mp3"
 	"github.com/gopxl/beep/v2/vorbis"
 	"github.com/gopxl/beep/v2/wav"
+	"github.com/nanodevmc/caolis/internal/loudness"
 	"github.com/nanodevmc/caolis/internal/online"
 )
 
@@ -39,6 +40,8 @@ type pcmSource struct {
 	ended          bool
 	decodeErr      error
 	volume         atomic.Uint64
+	normalize      atomic.Bool
+	loudness       *loudness.Normalizer
 	samples        []float32
 	samplesTaken   bool
 	sampleData     atomic.Pointer[[]float32]
@@ -186,12 +189,22 @@ func (p *pcmSource) Read(dst []byte) (int, error) {
 		count, ok := p.stream.Stream(samples)
 		p.carry = p.pcmBuffer[:count*bytesPerFrame]
 		volume := math.Float64frombits(p.volume.Load())
+		var normal *loudness.Normalizer
+		if p.normalize.Load() {
+			if p.loudness == nil {
+				p.loudness = loudness.New(sampleRate)
+			}
+			normal = p.loudness
+		}
 		for i := 0; i < count; i++ {
 			if !p.samplesTaken && len(p.samples) < sampleRate*3 {
 				p.samples = append(p.samples, float32((samples[i][0]+samples[i][1])*0.5))
 			}
 			// Short fades prevent clicks at the beginning and end of a track.
 			gain := volume
+			if normal != nil {
+				gain *= normal.Gain(samples[i][0], samples[i][1])
+			}
 			if p.frames < sampleRate/2 {
 				gain *= float64(p.frames) / float64(sampleRate/2)
 			}

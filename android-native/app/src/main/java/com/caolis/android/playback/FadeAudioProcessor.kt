@@ -17,11 +17,13 @@ internal object FadeEnvelope {
     }
 }
 
-/** Applies a smoothly interpolated envelope to PCM without changing the user's volume. */
+/** Applies a smoothly interpolated envelope and bounded loudness adjustment to PCM. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class FadeAudioProcessor : BaseAudioProcessor() {
     @Volatile var targetGain = 0f
+    @Volatile var normalize = true
     private var currentGain = 0f
+    private var normalizer: VolumeNormalizer? = null
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT)
@@ -36,20 +38,38 @@ internal class FadeAudioProcessor : BaseAudioProcessor() {
         val sampleBytes = if (floating) 4 else 2
         val frames = input.remaining() / (sampleBytes * channels)
         val target = targetGain.coerceIn(0f, 1f)
-        if (currentGain == 1f && target == 1f) {
+        if (!normalize && currentGain == 1f && target == 1f) {
             output.put(input)
         } else if (frames > 0) {
+            val normal = if (normalize) normalizer ?: VolumeNormalizer(inputAudioFormat.sampleRate).also { normalizer = it } else null
             val step = (target - currentGain) / frames
             repeat(frames) {
                 currentGain += step
+                var adjustment = 1f
+                if (normal != null) {
+                    var energy = 0.0
+                    var peak = 0.0
+                    repeat(channels) { channel ->
+                        val at = input.position() + channel * sampleBytes
+                        val value = if (floating) input.getFloat(at).toDouble() else input.getShort(at).toDouble() / 32768
+                        energy += value * value
+                        peak = maxOf(peak, kotlin.math.abs(value))
+                    }
+                    adjustment = normal.gain(energy / channels, peak)
+                }
                 repeat(channels) {
-                    if (floating) output.putFloat(input.float * currentGain)
-                    else output.putShort((input.short * currentGain).toInt().coerceIn(-32768, 32767).toShort())
+                    if (floating) output.putFloat(input.float * currentGain * adjustment)
+                    else output.putShort((input.short * currentGain * adjustment).toInt().coerceIn(-32768, 32767).toShort())
                 }
             }
             currentGain = target
             output.put(input)
         } else output.put(input)
         output.flip()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onFlush() {
+        normalizer = null
     }
 }

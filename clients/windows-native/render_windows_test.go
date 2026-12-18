@@ -82,8 +82,9 @@ func TestRenderScenesOffscreen(t *testing.T) {
 	}
 	for _, size := range [][2]int{{704, 400}, {1200, 720}} {
 		for _, lang := range []string{"ru", "en"} {
-			for _, page := range []string{"home", "search", "artist", "settings", "profile", "full", "lyrics"} {
+			for _, page := range []string{"home", "search", "wave", "artist", "settings", "profile", "statistics", "diagnostics", "why", "full", "lyrics"} {
 				v := view{page: page, lang: lang, theme: "dark-lime", current: track, hasCurrent: true, tracks: []domain.Track{track}, artist: track.Artist, artistSummary: "Описание исполнителя и найденные треки.", artistURL: "https://example.com", profile: "Listener", overlayPage: "search", lyricTitle: track.Title, lyricArtist: track.Artist, lyricSource: "LRCLIB", lyricLines: lines, lyricFollows: true, position: 12, duration: 269}
+				v.infoLines = []string{"Listening statistics · 2026-12", "Artist · 12"}
 				s := buildScene(v, size[0], size[1])
 				for _, e := range s.items {
 					if e.kind != "art" {

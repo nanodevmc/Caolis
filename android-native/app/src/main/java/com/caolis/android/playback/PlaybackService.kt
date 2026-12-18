@@ -77,6 +77,7 @@ class PlaybackService : MediaSessionService() {
     private val updateFade = object : Runnable {
         override fun run() {
             val player = mediaSession?.player ?: return
+            PlaybackDiagnostics.updateBuffer(player.totalBufferedDuration)
             fade.targetGain = FadeEnvelope.gain(player.currentPosition, player.duration)
             if (!player.isPlaying) return
             if (SystemClock.elapsedRealtime() - lastSessionSave >= 4000L) {
@@ -87,6 +88,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == SettingsStore.KEY_NORMALIZE_VOLUME) fade.normalize = SettingsStore(this).normalizeVolume
         if (key == SettingsStore.KEY_LIKED) mediaSession?.let(::refreshButtons)
         if (key == SettingsStore.KEY_DISLIKED) {
             val player = mediaSession?.player
@@ -120,6 +122,7 @@ class PlaybackService : MediaSessionService() {
             },
         )
         audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
+        fade.normalize = SettingsStore(this).normalizeVolume
         audioSink = DefaultAudioSink.Builder(this)
             .setAudioProcessors(arrayOf(fade, WaveformAudioProcessor()))
             .build()
@@ -168,6 +171,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                PlaybackDiagnostics.newItem(SystemClock.elapsedRealtime())
                 sessionStore.save(player, false)
                 fade.targetGain = 0f
                 countedMediaId = null
@@ -186,6 +190,8 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                PlaybackDiagnostics.state(playbackState == Player.STATE_READY, playbackState == Player.STATE_BUFFERING,
+                    player.playWhenReady, SystemClock.elapsedRealtime())
                 if (playbackState != Player.STATE_READY) return
                 if (player.duration in 1 until 35_000L) {
                     if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.pause()
@@ -332,6 +338,9 @@ class PlaybackService : MediaSessionService() {
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class WaveformAudioProcessor : BaseAudioProcessor() {
     private var lastPublishedNs = 0L
+    private val peaks = FloatArray(PlaybackWaveform.BAR_COUNT)
+    private var bar = 0
+    private var framesInBar = 0
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat =
         if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
             inputAudioFormat
@@ -342,34 +351,40 @@ internal class WaveformAudioProcessor : BaseAudioProcessor() {
     override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
         val now = System.nanoTime()
-        if (now - lastPublishedNs >= 2_500_000L) {
-            val source = inputBuffer.duplicate().order(java.nio.ByteOrder.nativeOrder())
-            val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
-            val bytesPerSample = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
-            val samples = source.remaining() / (bytesPerSample * channels)
-            val bars = FloatArray(PlaybackWaveform.BAR_COUNT)
-            val offset = source.position()
-            for (bar in bars.indices) {
-                val start = bar * samples / bars.size
-                val end = (bar + 1) * samples / bars.size
-                var peak = 0f
-                for (frame in start until end step 8) {
-                    var sum = 0f
-                    for (channel in 0 until channels) {
-                        val at = offset + (frame * channels + channel) * bytesPerSample
-                        val value = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) source.getFloat(at) else source.getShort(at).toFloat() / 32768f
-                        sum += kotlin.math.abs(value)
-                    }
-                    peak = maxOf(peak, sum / channels)
-                }
-                bars[bar] = peak
+        val source = inputBuffer.order(java.nio.ByteOrder.nativeOrder())
+        val channels = inputAudioFormat.channelCount.coerceAtLeast(1)
+        val bytesPerSample = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        val frames = source.remaining() / (bytesPerSample * channels)
+        val framesPerBar = (inputAudioFormat.sampleRate / 200).coerceAtLeast(4)
+        val offset = source.position()
+        for (frame in 0 until frames step 4) {
+            var peak = 0f
+            for (channel in 0 until channels) {
+                val at = offset + (frame * channels + channel) * bytesPerSample
+                val value = if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) source.getFloat(at) else source.getShort(at).toFloat() / 32768f
+                peak = maxOf(peak, kotlin.math.abs(value))
             }
-            PlaybackWaveform.publish(bars)
+            peaks[bar] = maxOf(peaks[bar], peak)
+            framesInBar += 4
+            if (framesInBar >= framesPerBar) {
+                framesInBar -= framesPerBar
+                bar = (bar + 1) % peaks.size
+                peaks[bar] = 0f
+            }
+        }
+        if (now - lastPublishedNs >= 16_000_000L) {
+            val ordered = FloatArray(peaks.size) { peaks[(bar + 1 + it) % peaks.size] }
+            PlaybackWaveform.publish(ordered)
             lastPublishedNs = now
         }
         val output = replaceOutputBuffer(inputBuffer.remaining())
         output.put(inputBuffer)
         output.flip()
+    }
+
+    override fun onFlush() {
+        peaks.fill(0f); bar = 0; framesInBar = 0; lastPublishedNs = 0
+        PlaybackWaveform.clear()
     }
 }
 

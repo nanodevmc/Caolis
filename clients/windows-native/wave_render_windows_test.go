@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/lxn/walk"
 )
@@ -32,6 +33,11 @@ func TestWaveRespondsToSyntheticPCM(t *testing.T) {
 	}
 	defer r.close()
 	const width, height, fps = 640, 100, 30
+	frameTime := time.Unix(1, 0)
+	r.waveClock = func() time.Time {
+		frameTime = frameTime.Add(time.Second / fps)
+		return frameTime
+	}
 	bitmap, err := walk.NewBitmapForDPI(walk.Size{Width: width, Height: height}, 96)
 	if err != nil {
 		t.Fatal(err)

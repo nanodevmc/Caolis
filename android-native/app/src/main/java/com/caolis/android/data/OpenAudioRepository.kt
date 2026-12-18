@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-data class SearchPart(val source: String, val tracks: List<Track>, val failed: Boolean = false)
+data class SearchPart(val source: String, val tracks: List<Track>, val failed: Boolean = false, val elapsedMs: Long = 0)
 data class ArtistInfo(val name: String, val summary: String, val pageUrl: String, val artworkUrl: String, val source: String = "Wikipedia")
 
 class OpenAudioRepository {
@@ -28,13 +28,14 @@ class OpenAudioRepository {
         if (query.length < 2) return@channelFlow
         SOURCES.forEach { source ->
             launch(Dispatchers.IO) {
+                val started = android.os.SystemClock.elapsedRealtime()
                 val key = "$source:$query"
                 try {
                     if (artist && source == "zaycev") {
                         val tracks = linkedMapOf<String, Track>()
                         artistPages(query).collect { page ->
                             page.forEach { tracks[it.id] = it.copy(liked = it.id in likedIds) }
-                            send(SearchPart(source, tracks.values.toList()))
+                            send(SearchPart(source, tracks.values.toList(), elapsedMs = android.os.SystemClock.elapsedRealtime() - started))
                         }
                         return@launch
                     }
@@ -43,11 +44,11 @@ class OpenAudioRepository {
                         if (cache.size >= 128) cache.clear()
                         cache[key] = Cached(System.currentTimeMillis(), it)
                     }
-                    send(SearchPart(source, tracks.map { it.copy(liked = it.id in likedIds) }))
+                    send(SearchPart(source, tracks.map { it.copy(liked = it.id in likedIds) }, elapsedMs = android.os.SystemClock.elapsedRealtime() - started))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    send(SearchPart(source, emptyList(), failed = true))
+                    send(SearchPart(source, emptyList(), failed = true, elapsedMs = android.os.SystemClock.elapsedRealtime() - started))
                 }
             }
         }

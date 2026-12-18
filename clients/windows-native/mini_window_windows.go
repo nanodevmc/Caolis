@@ -31,6 +31,12 @@ func configureMiniWindow(w *walk.MainWindow) {
 	ex := uint32(win.GetWindowLong(h, win.GWL_EXSTYLE)) | win.WS_EX_TOOLWINDOW
 	win.SetWindowLong(h, win.GWL_EXSTYLE, int32(ex))
 	win.SetWindowPos(h, 0, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE|win.SWP_FRAMECHANGED)
+	keepMiniOnTop(h)
+}
+
+// Keep the floating player above ordinary windows without stealing focus.
+func keepMiniOnTop(h win.HWND) bool {
+	return win.SetWindowPos(h, win.HWND_TOPMOST, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
 }
 
 func shapeMiniWindow(h win.HWND, dpi int) {

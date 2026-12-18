@@ -7,6 +7,9 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/gen2brain/malgo"
@@ -18,13 +21,49 @@ const (
 	prebufferChunks = 4
 )
 
+var performanceCounter = syscall.NewLazyDLL("kernel32.dll").NewProc("QueryPerformanceCounter")
+var performanceFrequency = func() int64 {
+	var frequency int64
+	proc := syscall.NewLazyDLL("kernel32.dll").NewProc("QueryPerformanceFrequency")
+	if ok, _, _ := proc.Call(uintptr(unsafe.Pointer(&frequency))); ok == 0 {
+		return 0
+	}
+	return frequency
+}()
+
+func audioClock() int64 {
+	if performanceFrequency == 0 {
+		return time.Now().UnixNano()
+	}
+	var counter int64
+	performanceCounter.Call(uintptr(unsafe.Pointer(&counter)))
+	return counter
+}
+
+func audioElapsedNS(start int64) int64 {
+	delta := max(int64(0), audioClock()-start)
+	if performanceFrequency == 0 {
+		return delta
+	}
+	return int64(float64(delta) * float64(time.Second) / float64(performanceFrequency))
+}
+
 // Decoding and disk access happen outside the real-time device callback.
 type decodePipe struct {
-	chunks chan []byte
-	free   chan []byte
-	cancel chan struct{}
-	done   chan struct{}
-	err    error // published by closing chunks
+	chunks    chan []byte
+	free      chan []byte
+	cancel    chan struct{}
+	done      chan struct{}
+	err       error // published by closing chunks
+	maxReadNS atomic.Int64
+}
+
+func recordMaximum(dst *atomic.Int64, n int64) {
+	for old := dst.Load(); n > old; old = dst.Load() {
+		if dst.CompareAndSwap(old, n) {
+			return
+		}
+	}
 }
 
 func newDecodePipe(source *pcmSource) *decodePipe {
@@ -39,7 +78,9 @@ func newDecodePipe(source *pcmSource) *decodePipe {
 			default:
 				buf = make([]byte, decodeChunkSize)
 			}
+			started := audioClock()
 			n, err := source.Read(buf)
+			recordMaximum(&p.maxReadNS, audioElapsedNS(started))
 			if n > 0 {
 				select {
 				case p.chunks <- buf[:n]:
@@ -94,6 +135,22 @@ type audioOutput struct {
 	selected                string
 	levels                  [64]float64
 	levelIndex, levelFrames int
+	underruns               uint64
+	maxCallbackNS           atomic.Int64
+}
+
+func (a *audioOutput) diagnostics() audioDiagnostics {
+	if a == nil {
+		return audioDiagnostics{}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	d := audioDiagnostics{Underruns: a.underruns, MaxCallback: time.Duration(a.maxCallbackNS.Load())}
+	if a.pipe != nil {
+		d.Buffered = time.Duration((len(a.pipe.chunks)*decodeChunkSize+len(a.current))/bytesPerFrame) * time.Second / sampleRate
+		d.MaxRead = time.Duration(a.pipe.maxReadNS.Load())
+	}
+	return d
 }
 
 func newAudioOutput() (*audioOutput, error) {
@@ -135,6 +192,8 @@ func (a *audioOutput) openDevice(id string) error {
 	return nil
 }
 func (a *audioOutput) fill(out []byte) {
+	started := audioClock()
+	defer func() { recordMaximum(&a.maxCallbackNS, audioElapsedNS(started)) }()
 	clear(out)
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -166,6 +225,7 @@ func (a *audioOutput) fill(out []byte) {
 				a.currentBuffer = chunk
 			default:
 				a.buffering = true
+				a.underruns++
 				return // underrun: emit silence without advancing the clock
 			}
 		}

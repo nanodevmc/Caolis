@@ -27,6 +27,7 @@ type Settings struct {
 	KeepRecommendations bool                 `json:"keepRecommendationsInTray"`
 	Autoplay            bool                 `json:"autoplay"`
 	Volume              float64              `json:"volume"`
+	NormalizeVolume     bool                 `json:"normalizeVolume"`
 	SavedOnlineTracks   []domain.Track       `json:"savedOnlineTracks,omitempty"`
 	ImportedProfile     string               `json:"importedProfile,omitempty"`
 	TrackFeatures       map[string][]float32 `json:"trackFeatures,omitempty"`
@@ -46,6 +47,7 @@ func Default() Settings {
 		KeepRecommendations: true,
 		Autoplay:            true,
 		Volume:              0.75,
+		NormalizeVolume:     true,
 	}
 }
 

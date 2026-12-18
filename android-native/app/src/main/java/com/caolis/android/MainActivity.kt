@@ -23,6 +23,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateContentSize
@@ -144,6 +147,7 @@ import com.caolis.android.data.OpenAudioRepository
 import com.caolis.android.data.RecommendationEngine
 import com.caolis.android.data.SettingsStore
 import com.caolis.android.data.Track
+import com.caolis.android.data.MonthSummary
 import com.caolis.android.data.TrackSearch
 import com.caolis.android.data.ArtistInfo
 import com.caolis.android.data.TrackFeatureStore
@@ -166,6 +170,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import java.util.concurrent.Executor
 import com.caolis.android.playback.PlaybackWaveform
+import com.caolis.android.playback.PlaybackDiagnostics
 import com.google.common.util.concurrent.ListenableFuture
 
 private var Lime by mutableStateOf(Color(0xFFC9F276))
@@ -177,6 +182,7 @@ private val HeroSurface = Color(0xFF262E20)
 private val Muted = Color(0xFFA5AD9D)
 
 private data class AudioOutput(val id: Int, val key: String, val label: String)
+private data class ProviderDiagnostic(val count: Int, val elapsedMs: Long, val failed: Boolean)
 private val LocalArtistClick = compositionLocalOf<(String) -> Unit> { {} }
 private val LocalFeedback = compositionLocalOf<Pair<Set<String>, (Track) -> Unit>?> { null }
 
@@ -528,16 +534,26 @@ private fun CaolisApp(
     var scanning by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf(false) }
+    var searchDiagnostics by remember { mutableStateOf<Map<String, ProviderDiagnostic>>(emptyMap()) }
+    var audioDiagnostics by remember { mutableStateOf(PlaybackDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())) }
     var searchRevision by remember { mutableIntStateOf(0) }
     var selectedFolder by remember { mutableStateOf(store.folderUri?.let(Uri::parse)) }
     var artistInfo by remember(destination.artist) { mutableStateOf<ArtistInfo?>(null) }
     var artistTracks by remember(destination.artist) { mutableStateOf<List<Track>>(emptyList()) }
     var artistLoading by remember(destination.artist) { mutableStateOf(false) }
     var autoplay by remember { mutableStateOf(store.autoplay) }
+    var normalizeVolume by remember { mutableStateOf(store.normalizeVolume) }
     var onboardingStep by remember { mutableIntStateOf(0) }
     var showOnboarding by remember { mutableStateOf(!store.onboardingComplete) }
     var profileName by remember { mutableStateOf(store.profileName) }
     val text = copy(language)
+
+    LaunchedEffect(page) {
+        if (page == Page.SETTINGS) while (true) {
+            audioDiagnostics = PlaybackDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())
+            delay(1000)
+        }
+    }
 
     LaunchedEffect(profileImportRevision) { profileName = store.profileName }
     var feedbackRevision by remember { mutableIntStateOf(0) }
@@ -583,12 +599,14 @@ private fun CaolisApp(
             return@LaunchedEffect
         }
         online = emptyList()
+        searchDiagnostics = emptyMap()
         searching = true
         searchError = false
         delay(300)
         val parts = mutableMapOf<String, List<Track>>()
         var failures = 0
         onlineRepository.search(query, store.likedIds()).collect { part ->
+            searchDiagnostics = searchDiagnostics + (part.source to ProviderDiagnostic(part.tracks.size, part.elapsedMs, part.failed))
             parts[part.source] = part.tracks
             if (part.failed) failures++
             online = OpenAudioRepository.SOURCES.flatMap { parts[it].orEmpty() }
@@ -619,6 +637,9 @@ private fun CaolisApp(
 
     val history by produceState(ListeningCounts(), library, historyRevision) {
         value = withContext(Dispatchers.IO) { store.listeningCounts(library) }
+    }
+    val months by produceState(emptyList<MonthSummary>(), historyRevision) {
+        value = withContext(Dispatchers.IO) { store.monthlySummaries() }
     }
     val visibleLocal by produceState(library, library, page, nowPlaying?.id, analyzedFeatures, dislikedTracks, likesRevision, profileImportRevision, history) {
         value = if (page == Page.HOME || page == Page.MY_WAVE) withContext(Dispatchers.Default) {
@@ -747,21 +768,43 @@ private fun CaolisApp(
                 onPlay = { onPlay(it, searchResults, false) }, onLike = ::like, searching = searching,
                 onRetry = if (query.length >= 2 && searchError) ({ searchRevision++ }) else null,
             )
-            Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, isPlaying, onPlayTrack = { onPlay(it, visibleLocal, true) }, onLikeTrack = ::like, onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) }, onOpenPlayer = { if (nowPlaying != null) navigate(Page.FULL_PLAYER) })
+            Page.MY_WAVE -> MyWaveScreen(padding, visibleLocal, text, isPlaying,
+                onPlayTrack = { onPlay(it, visibleLocal, true) }, onLikeTrack = ::like,
+                onStartWave = { if (visibleLocal.isNotEmpty()) onPlay(visibleLocal.first(), visibleLocal, true) },
+                onOpenPlayer = { if (nowPlaying != null) navigate(Page.FULL_PLAYER) }, language = language,
+                explain = { track ->
+                    val (artists, genres) = RecommendationEngine.likedPreferences(library, store.likedIds(), store.likedCredits())
+                    val reasons = RecommendationEngine.explain(track, store.preferredArtists() + artists, store.preferredGenres() + genres,
+                        mergeCounts(store.artistPlays(), history.artists), mergeCounts(store.genrePlays(), history.genres),
+                        mergeCounts(store.languagePlays(), history.languages), RecommendationEngine.soundMatches(track.audioFeatures, store.audioProfile()))
+                    reasons.map { reasonText(it, language) }
+                })
             Page.FULL_PLAYER -> Unit
             Page.ARTIST -> ArtistScreen(padding, destination.artist.orEmpty(), artistInfo, artistResults, artistLoading, text, onPlay = { onPlay(it, artistResults, false) }, onLike = ::like)
             Page.SETTINGS -> SettingsScreen(
-                padding, language, theme, autoplay, text, scanning, selectedFolder != null,
-                audioOutputs, selectedAudioOutput, store.audioFeatureSamples(), store.audioProfile().size,
-                mergeCounts(store.languagePlays(), history.languages).toList().sortedByDescending { it.second }.take(3).joinToString(" · ") { "${it.first} (${it.second})" },
-                onSelectAudioOutput, onLanguage = { language = it; store.language = it },
+                padding = padding, language = language, theme = theme, autoplay = autoplay, text = text,
+                scanning = scanning, hasFolder = selectedFolder != null, audioOutputs = audioOutputs,
+                selectedAudioOutput = selectedAudioOutput, audioFeatureSamples = store.audioFeatureSamples(),
+                audioFeatureCount = store.audioProfile().size,
+                languageStats = mergeCounts(store.languagePlays(), history.languages).toList().sortedByDescending { it.second }.take(3).joinToString(" · ") { "${it.first} (${it.second})" },
+                onSelectAudioOutput = onSelectAudioOutput, onLanguage = { language = it; store.language = it },
                 onTheme = onTheme, onAutoplay = { autoplay = it; store.autoplay = it },
+                normalizeVolume = normalizeVolume, onNormalizeVolume = { normalizeVolume = it; store.normalizeVolume = it },
+                diagnostics = buildList {
+                    add(if (language == "ru") "Опустошения буфера · ${audioDiagnostics.underruns}" else "Rebuffers · ${audioDiagnostics.underruns}")
+                    add(if (language == "ru") "В буфере · ${audioDiagnostics.bufferedMs} мс" else "Buffered · ${audioDiagnostics.bufferedMs} ms")
+                    add(if (language == "ru") "Макс. ожидание · ${audioDiagnostics.longestRebufferMs} мс" else "Longest rebuffer · ${audioDiagnostics.longestRebufferMs} ms")
+                    for (source in OpenAudioRepository.SOURCES) searchDiagnostics[source]?.let {
+                        add("$source · " + if (it.failed) (if (language == "ru") "Недоступен" else "Unavailable") else "${it.count} · ${it.elapsedMs} ms")
+                    }
+                },
                 onPickFolder = { folderPicker.launch(selectedFolder) },
             )
             Page.PROFILE -> ProfileScreen(
                 padding = padding,
                 text = text,
                 profileName = profileName,
+                months = months, language = language,
                 profilePayload = remember(library, profileName, analyzedFeatures, profileImportRevision, history, likesRevision) { profilePayload(profileName, library, store, history) },
                 onSaveProfile = { name -> store.profileName = name.trim().limitProfileName(); profileName = store.profileName },
                 onScanProfile = onScanProfileQr,
@@ -770,8 +813,8 @@ private fun CaolisApp(
     }
     AnimatedVisibility(
         visible = fullPlayer,
-        enter = slideInVertically(tween(300)) { it },
-        exit = slideOutVertically(tween(260)) { it },
+        enter = slideInVertically(tween(280, easing = CubicBezierEasing(.2f, 0f, 0f, 1f))) { it } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(220, easing = CubicBezierEasing(.4f, 0f, 1f, 1f))) { it } + fadeOut(tween(180)),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize().background(Ink).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -806,6 +849,18 @@ private fun mergeCounts(first: Map<String, Int>, second: Map<String, Int>): Map<
 
 private fun Int?.orZero() = this ?: 0
 
+private fun reasonText(reason: RecommendationEngine.Reason, language: String): String {
+    val ru = language == "ru"
+    return when (reason.kind) {
+        "liked" -> if (ru) "Тебе нравится этот трек" else "You liked this track"
+        "artistPreferred" -> if (ru) "Тебе нравится ${reason.value}" else "You like ${reason.value}"
+        "artistPlays", "genrePlays", "languagePlays" -> if (ru) "${reason.value} · прослушиваний: ${reason.count}" else "${reason.value} · ${reason.count} plays"
+        "genrePreferred" -> if (ru) "Тебе нравится жанр ${reason.value}" else "You like the genre ${reason.value}"
+        "sound" -> if (ru) "Звучание похоже на твой музыкальный профиль" else "Its sound is close to your listening profile"
+        else -> if (ru) "Находка из твоей медиатеки" else "A discovery from your library"
+    }
+}
+
 private fun toggleLike(
     track: Track,
     store: SettingsStore,
@@ -819,7 +874,8 @@ private fun toggleLike(
 }
 
 @Composable
-private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy, playing: Boolean, onPlayTrack: (Track) -> Unit, onLikeTrack: (Track) -> Unit, onStartWave: () -> Unit, onOpenPlayer: () -> Unit) {
+private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy, playing: Boolean, onPlayTrack: (Track) -> Unit, onLikeTrack: (Track) -> Unit, onStartWave: () -> Unit, onOpenPlayer: () -> Unit, language: String, explain: (Track) -> List<String>) {
+    var explanation by remember { mutableStateOf<List<String>?>(null) }
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceTwo), shape = RoundedCornerShape(28.dp)) {
@@ -838,7 +894,16 @@ private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy
         }
         item { SectionTitle(text.forYou, text.recommendationHint) }
         if (tracks.isEmpty()) item { EmptyLibraryCard(text, false) }
-        items(tracks, key = { "wave-${it.id}" }) { track -> TrackLine(track, text, onPlayTrack) { onLikeTrack(track) } }
+        items(tracks, key = { "wave-${it.id}" }) { track ->
+            TrackLine(track, text, onPlayTrack, onLike = { onLikeTrack(track) },
+                onExplain = { explanation = listOf(track.title) + explain(track) })
+        }
+    }
+    explanation?.let { lines ->
+        AlertDialog(onDismissRequest = { explanation = null }, containerColor = SurfaceTwo,
+            title = { Text(if (language == "ru") "Почему этот трек?" else "Why this track?") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { lines.forEach { Text(it) } } },
+            confirmButton = { TextButton(onClick = { explanation = null }) { Text(text.back) } })
     }
 }
 
@@ -980,7 +1045,10 @@ private fun Waveform(modifier: Modifier = Modifier, playing: Boolean = false) {
     val smoothed = remember { FloatArray(PlaybackWaveform.BAR_COUNT) }
     val lastFrame = remember { longArrayOf(0L) }
     LaunchedEffect(playing) {
-        if (playing) while (true) withFrameNanos { frameTime = it }
+        if (playing) {
+            var last = 0L
+            while (true) withFrameNanos { if (it - last >= 16_000_000L) { frameTime = it; last = it } }
+        }
     }
     Canvas(modifier) {
         val frame = frameTime
@@ -1163,7 +1231,7 @@ private fun SectionTitle(title: String, subtitle: String) {
 }
 
 @Composable
-private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onLike: () -> Unit) {
+private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onExplain: (() -> Unit)? = null, onLike: () -> Unit) {
     val context = LocalContext.current
     val feedback = LocalFeedback.current
     Card(
@@ -1189,6 +1257,9 @@ private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onLike:
                         }
                         Text(text.license, color = Muted, fontSize = 10.sp, modifier = Modifier.clickable { openExternal(context, track.licenseUri) })
                     }
+                }
+                if (onExplain != null) TextButton(onClick = onExplain, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (SettingsStore(context).language == "ru") "Почему этот трек?" else "Why this track?", color = Lime, fontSize = 12.sp)
                 }
             }
             IconButton(onClick = onLike) { Icon(if (track.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, text.like, tint = if (track.liked) Lime else Muted) }
@@ -1330,6 +1401,8 @@ private fun SettingsScreen(
     language: String,
     theme: String,
     autoplay: Boolean,
+    normalizeVolume: Boolean,
+    onNormalizeVolume: (Boolean) -> Unit,
     text: Copy,
     scanning: Boolean,
     hasFolder: Boolean,
@@ -1338,6 +1411,7 @@ private fun SettingsScreen(
     audioFeatureSamples: Int,
     audioFeatureCount: Int,
     languageStats: String,
+    diagnostics: List<String>,
     onSelectAudioOutput: (String) -> Unit,
     onLanguage: (String) -> Unit,
     onTheme: (String) -> Unit,
@@ -1376,6 +1450,15 @@ private fun SettingsScreen(
                     Text(text.autoplay, modifier = Modifier.weight(1f))
                     Switch(checked = autoplay, onCheckedChange = onAutoplay)
                 }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (language == "ru") "Выравнивать громкость" else "Normalize volume", modifier = Modifier.weight(1f))
+                    Switch(checked = normalizeVolume, onCheckedChange = onNormalizeVolume)
+                }
+            }
+        }
+        item {
+            SettingsCard(if (language == "ru") "Диагностика" else "Diagnostics", if (language == "ru") "Аудио и источники последнего поиска" else "Audio and the latest search providers") {
+                diagnostics.forEach { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
             }
         }
     }
@@ -1463,6 +1546,8 @@ private fun ProfileScreen(
     padding: PaddingValues,
     text: Copy,
     profileName: String,
+    months: List<MonthSummary>,
+    language: String,
     profilePayload: String,
     onSaveProfile: (String) -> Unit,
     onScanProfile: () -> Unit,
@@ -1471,7 +1556,7 @@ private fun ProfileScreen(
     var showQr by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     LaunchedEffect(profileName) { name = profileName }
-    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(text.profile, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Card(colors = CardDefaults.cardColors(containerColor = SurfaceOne), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1488,6 +1573,18 @@ private fun ProfileScreen(
                     Text(text.profileQrHelp, color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Text(text.profileQrHelp, color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = SurfaceOne), shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (language == "ru") "Статистика прослушиваний" else "Listening statistics", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                if (months.isEmpty()) Text(if (language == "ru") "Статистика появится после прослушивания" else "Statistics will appear after listening", color = Muted)
+                for (month in months) {
+                    Text("${month.month} · ${if (language == "ru") "Прослушивания" else "Plays"}: ${month.plays} · ${if (language == "ru") "Треки" else "Tracks"}: ${month.tracks}", fontWeight = FontWeight.SemiBold)
+                    fun top(counts: Map<String, Int>) = counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).take(3).joinToString(" · ") { "${it.key} (${it.value})" }
+                    if (month.artists.isNotEmpty()) Text("${if (language == "ru") "Исполнители" else "Artists"} · ${top(month.artists)}", color = Muted)
+                    if (month.languages.isNotEmpty()) Text("${if (language == "ru") "Языки" else "Languages"} · ${top(month.languages)}", color = Muted)
+                }
             }
         }
     }

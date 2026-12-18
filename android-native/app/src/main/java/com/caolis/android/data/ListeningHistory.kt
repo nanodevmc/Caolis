@@ -8,7 +8,18 @@ data class ListeningCounts(
     val languages: Map<String, Int> = emptyMap(),
 )
 
+data class MonthSummary(
+    val month: String, val plays: Int, val tracks: Int,
+    val artists: Map<String, Int>, val languages: Map<String, Int>,
+)
+
 object ListeningHistory {
+    fun summarizeMonths(plays: Map<String, Map<String, Int>>, credits: Map<String, TrackCredit>): List<MonthSummary> =
+        plays.toSortedMap(reverseOrder()).map { (month, counts) ->
+            val summary = summarize(counts, credits)
+            MonthSummary(month, counts.values.sum(), counts.count { it.value > 0 }, summary.artists, summary.languages)
+        }
+
     fun summarize(plays: Map<String, Int>, credits: Map<String, TrackCredit>): ListeningCounts {
         val artists = mutableMapOf<String, Int>()
         val genres = mutableMapOf<String, Int>()

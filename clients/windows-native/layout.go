@@ -95,32 +95,33 @@ func (s scene) hit(x, y int) (string, rect) {
 }
 
 type view struct {
-	page, lang, theme, query, notice, artist, profile       string
-	artistSummary, artistURL                                string
-	outputStatus                                            string
-	tracks                                                  []domain.Track
-	current                                                 domain.Track
-	hasCurrent, playing, loading, searching, scanning, wave bool
-	ranking                                                 bool
-	artistLoading                                           bool
-	position, duration, volume                              float64
-	levels                                                  [64]float64
-	scroll                                                  int
-	lyricLines                                              []lyricLine
-	wrappedLyrics                                           []lyricDisplayLine
-	lyricStarts                                             []int
-	lyricsWrapped                                           bool
-	lyricLoading                                            bool
-	intro                                                   int
-	qr                                                      string
-	tray, recommend, autoplay, shuffle, repeat              bool
-	outputs                                                 []outputDevice
-	selectedOutput                                          string
-	overlayPage, lyricTitle, lyricArtist, lyricSource       string
-	overlayScroll                                           int
-	lyricFollows                                            bool
-	quickActions                                            []string
-	profileLanguages                                        []string
+	page, lang, theme, query, notice, artist, profile           string
+	artistSummary, artistURL                                    string
+	outputStatus                                                string
+	tracks                                                      []domain.Track
+	current                                                     domain.Track
+	hasCurrent, playing, loading, searching, scanning, wave     bool
+	ranking                                                     bool
+	artistLoading                                               bool
+	position, duration, volume                                  float64
+	levels                                                      [64]float64
+	scroll                                                      int
+	lyricLines                                                  []lyricLine
+	wrappedLyrics                                               []lyricDisplayLine
+	lyricStarts                                                 []int
+	lyricsWrapped                                               bool
+	lyricLoading                                                bool
+	intro                                                       int
+	qr                                                          string
+	tray, recommend, autoplay, shuffle, repeat, normalizeVolume bool
+	outputs                                                     []outputDevice
+	selectedOutput                                              string
+	overlayPage, lyricTitle, lyricArtist, lyricSource           string
+	overlayScroll                                               int
+	lyricFollows                                                bool
+	quickActions                                                []string
+	profileLanguages                                            []string
+	infoLines                                                   []string
 }
 
 var words = map[string][2]string{
@@ -132,9 +133,10 @@ var words = map[string][2]string{
 
 func init() {
 	for k, v := range map[string][2]string{
-		"qrTooLarge":   {"This profile is too large for a QR code.", "Профиль слишком большой для QR-кода."},
-		"noArtistInfo": {"Artist information was not found", "Информация об исполнителе не найдена"},
-		"on":           {"On", "Вкл."}, "off": {"Off", "Выкл."}, "en": {"English", "English"}, "ru": {"Русский", "Русский"},
+		"normalizeVolume": {"Normalize volume", "Выравнивать громкость"},
+		"qrTooLarge":      {"This profile is too large for a QR code.", "Профиль слишком большой для QR-кода."},
+		"noArtistInfo":    {"Artist information was not found", "Информация об исполнителе не найдена"},
+		"on":              {"On", "Вкл."}, "off": {"Off", "Выкл."}, "en": {"English", "English"}, "ru": {"Русский", "Русский"},
 		"dark-lime": {"Lime", "Лайм"}, "dark-ocean": {"Ocean", "Океан"}, "dark-violet": {"Violet", "Фиолетовый"}, "dark-amber": {"Amber", "Янтарь"},
 		"outputs": {"Audio output", "Устройство вывода"}, "systemOutput": {"System default", "По умолчанию в системе"}, "change": {"Change", "Изменить"}, "refresh": {"Refresh", "Обновить"},
 		"editQuery": {"Edit search", "Изменить запрос"}, "findLyrics": {"Find lyrics", "Найти текст"}, "titleField": {"Track title", "Название трека"}, "artistField": {"Artist", "Исполнитель"}, "copyQR": {"Copy QR data", "Скопировать данные QR"},
@@ -463,7 +465,7 @@ func buildScene(v view, w, h int) scene {
 	// The toolbar, navigation and player stay fixed. Everything added after
 	// this point belongs to the scrolling page on track-list screens.
 	pageStart := len(s.items)
-	pageTitle := map[string]string{"home": "homeTitle", "search": "searchTitle", "wave": "wave", "liked": "liked", "library": "library", "settings": "settings", "queue": "queue", "profile": "profile", "artist": "artist", "outputs": "outputs", "themes": "theme", "languages": "language", "quick-actions": "quickActions"}[v.page]
+	pageTitle := map[string]string{"home": "homeTitle", "search": "searchTitle", "wave": "wave", "liked": "liked", "library": "library", "settings": "settings", "queue": "queue", "profile": "profile", "artist": "artist", "outputs": "outputs", "themes": "theme", "languages": "language", "quick-actions": "quickActions", "statistics": "statistics", "diagnostics": "diagnostics", "why": "why"}[v.page]
 	if pageTitle == "" {
 		pageTitle = "homeTitle"
 	}
@@ -481,10 +483,14 @@ func buildScene(v view, w, h int) scene {
 		headerH = 34
 	}
 	titleBox := rect{content.X, content.Y, content.W, headerH}
-	if contains([]string{"themes", "languages", "quick-actions", "outputs", "artist", "profile", "queue"}, v.page) {
+	if contains([]string{"themes", "languages", "quick-actions", "outputs", "artist", "profile", "queue", "statistics", "diagnostics", "why"}, v.page) {
 		s.flatButton(rect{content.X, content.Y + (headerH-34)/2, 34, 34}, "arrow_back", "back", false)
 		titleBox.X += 42
 		titleBox.W -= 42
+	}
+	if v.page == "diagnostics" && content.W >= 440 {
+		titleBox.W -= 128
+		s.button(rect{content.X + content.W - 120, content.Y, 120, 34}, t("refresh"), "refresh", "refresh-diagnostics", false)
 	}
 	s.label(titleBox, title, "text", titleSize, true, false)
 	sub := map[string]string{"home": t("homeSub"), "search": t("searchSub"), "wave": t("forYouSub")}[v.page]
@@ -515,6 +521,20 @@ func buildScene(v view, w, h int) scene {
 		}
 	} else {
 		s.label(rect{content.X, content.Y + 55, content.W, 25}, sub, "muted", 15, false, false)
+	}
+	if contains([]string{"statistics", "diagnostics", "why"}, v.page) {
+		start := len(s.items)
+		for i, line := range v.infoLines {
+			r := rect{content.X, cy + i*52, content.W, 46}
+			s.panel(r, "surface2", 12)
+			s.add(element{kind: "text", box: rect{r.X + 14, r.Y + 5, r.W - 28, r.H - 10}, text: line, color: "text", size: 15, wrap: true})
+		}
+		s.maxScroll = max(0, cy+len(v.infoLines)*52-(content.Y+content.H))
+		finishScrollingPage(&s, start, rect{content.X, cy, content.W, max(1, content.Y+content.H-cy)}, min(max(0, v.scroll), s.maxScroll))
+		return s
+	}
+	if v.page == "search" && content.W >= 480 && !compact {
+		s.button(rect{content.X + content.W - 130, content.Y + 53, 130, 28}, t("diagnostics"), "", "page:diagnostics", false)
 	}
 	if v.page == "home" || v.page == "wave" {
 		if v.page == "home" {
@@ -559,7 +579,7 @@ func buildScene(v view, w, h int) scene {
 			}
 			return "off"
 		}
-		settings := []struct{ key, action, value string }{{"theme", "theme", v.theme}, {"language", "language", v.lang}, {"outputs", "outputs", "change"}, {"quickActions", "quick-actions", "change"}, {"recommend", "toggle-recommend", on(v.recommend)}, {"autoplay", "toggle-autoplay", on(v.autoplay)}, {"volume", "volume", ""}}
+		settings := []struct{ key, action, value string }{{"theme", "theme", v.theme}, {"language", "language", v.lang}, {"outputs", "outputs", "change"}, {"quickActions", "quick-actions", "change"}, {"recommend", "toggle-recommend", on(v.recommend)}, {"autoplay", "toggle-autoplay", on(v.autoplay)}, {"normalizeVolume", "toggle-normalize", on(v.normalizeVolume)}, {"diagnostics", "page:diagnostics", "change"}, {"volume", "volume", ""}}
 		visible := max(1, (content.Y+content.H-cy)/58)
 		s.maxScroll = max(0, len(settings)-visible)
 		offset := min(max(v.scroll, 0), s.maxScroll)
@@ -645,8 +665,9 @@ func buildScene(v view, w, h int) scene {
 			}
 			s.label(rect{content.X, cy + 70, content.W, 24}, t("languageStats"), "text", 16, true, false)
 			statsH := addLanguageStats(&s, rect{content.X, cy + 95, content.W, 22}, v.profileLanguages, t("noStats"), 13)
+			s.button(rect{content.X, cy + 102 + statsH, min(220, content.W), 34}, t("statistics"), "analytics", "page:statistics", false)
 			if v.notice != "" {
-				s.label(rect{content.X, cy + 97 + statsH, content.W, 22}, v.notice, "muted", 13, false, false)
+				s.label(rect{content.X, cy + 140 + statsH, content.W, 22}, v.notice, "muted", 13, false, false)
 			}
 			return s
 		}
@@ -658,8 +679,9 @@ func buildScene(v view, w, h int) scene {
 		s.button(rect{content.X, cy + 152, 190, 40}, t("import"), "download", "import", false)
 		s.label(rect{content.X, cy + 208, content.W, 28}, t("languageStats"), "text", 18, true, false)
 		statsH := addLanguageStats(&s, rect{content.X, cy + 240, content.W, 24}, v.profileLanguages, t("noStats"), 14)
+		s.button(rect{content.X, cy + 250 + statsH, min(220, content.W), 38}, t("statistics"), "analytics", "page:statistics", false)
 		if v.notice != "" {
-			s.label(rect{content.X, cy + 246 + statsH, content.W, 28}, v.notice, "muted", 14, false, false)
+			s.label(rect{content.X, cy + 292 + statsH, content.W, 28}, v.notice, "muted", 14, false, false)
 		}
 		return s
 	}
@@ -748,6 +770,17 @@ func buildScene(v view, w, h int) scene {
 			actionW, actionH, actionStart = 28, 28, r.W-136
 			titleWidth, artistLimit = r.W-textX-12, r.W-142
 		}
+		if v.page == "wave" {
+			step := 44
+			if compact {
+				step = 34
+			}
+			actionStart -= step
+			artistLimit -= step
+			if !compact {
+				titleWidth -= step
+			}
+		}
 		s.add(element{kind: "art", box: rect{r.X + 9, r.Y + (r.H-artSize)/2, artSize, artSize}, text: z.ID, background: "surface3", radius: 10})
 		s.label(rect{r.X + textX, r.Y + titleY, max(0, titleWidth), titleH}, z.Title, "text", 16, true, false)
 		addArtistLinks(&s, z, rect{r.X + textX, r.Y + artistY, max(0, artistLimit-textX), 23}, 13)
@@ -763,6 +796,9 @@ func buildScene(v view, w, h int) scene {
 			icon = "open_in_new"
 		}
 		s.flatButton(rect{r.X + actionStart + 3*actionStep, r.Y + actionY, actionW, actionH}, icon, "play:"+z.ID, true)
+		if v.page == "wave" {
+			s.flatButton(rect{r.X + actionStart + 4*actionStep, r.Y + actionY, actionW, actionH}, "info_outline", "why:"+z.ID, false)
+		}
 	}
 	finishScrollingPage(&s, pageStart, content, offset)
 	if v.page == "intro" { /* intro is rendered as an overlay by the controller */

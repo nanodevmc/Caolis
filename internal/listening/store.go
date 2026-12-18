@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -13,13 +14,14 @@ import (
 )
 
 type TrackStats struct {
-	Artist     string    `json:"artist,omitempty"`
-	Genre      string    `json:"genre,omitempty"`
-	Language   string    `json:"language,omitempty"`
-	PlayCount  int       `json:"playCount"`
-	SkipCount  int       `json:"skipCount"`
-	Disliked   bool      `json:"disliked,omitempty"`
-	LastPlayed time.Time `json:"lastPlayed,omitempty"`
+	Artist       string         `json:"artist,omitempty"`
+	Genre        string         `json:"genre,omitempty"`
+	Language     string         `json:"language,omitempty"`
+	PlayCount    int            `json:"playCount"`
+	SkipCount    int            `json:"skipCount"`
+	Disliked     bool           `json:"disliked,omitempty"`
+	LastPlayed   time.Time      `json:"lastPlayed,omitempty"`
+	MonthlyPlays map[string]int `json:"monthlyPlays,omitempty"`
 }
 
 type Signals struct {
@@ -68,6 +70,22 @@ func (s *Store) RecordPlay(track domain.Track, at time.Time) error {
 	return s.update(track, func(stats *TrackStats) {
 		stats.PlayCount++
 		stats.LastPlayed = at
+		// Published snapshots are immutable. Copy the nested map before updating it.
+		months := make(map[string]int, len(stats.MonthlyPlays)+1)
+		for month, count := range stats.MonthlyPlays {
+			months[month] = count
+		}
+		months[at.Format("2006-01")]++
+		if len(months) > 24 {
+			oldest := ""
+			for month := range months {
+				if oldest == "" || month < oldest {
+					oldest = month
+				}
+			}
+			delete(months, oldest)
+		}
+		stats.MonthlyPlays = months
 	})
 }
 
@@ -88,7 +106,61 @@ func (s *Store) ToggleDisliked(track domain.Track) error {
 func (s *Store) Stats(trackID string) TrackStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.tracks[trackID]
+	stats := s.tracks[trackID]
+	if stats.MonthlyPlays != nil {
+		copy := make(map[string]int, len(stats.MonthlyPlays))
+		for month, count := range stats.MonthlyPlays {
+			copy[month] = count
+		}
+		stats.MonthlyPlays = copy
+	}
+	return stats
+}
+
+func (s *Store) IsDisliked(trackID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tracks[trackID].Disliked
+}
+
+type MonthSummary struct {
+	Month              string
+	Plays, Tracks      int
+	Artists, Languages map[string]int
+}
+
+// MonthlySummaries includes only plays recorded with a timestamped history.
+func (s *Store) MonthlySummaries() []MonthSummary {
+	s.mu.RLock()
+	tracks := s.tracks
+	s.mu.RUnlock()
+	months := make(map[string]*MonthSummary)
+	for _, stats := range tracks {
+		for month, count := range stats.MonthlyPlays {
+			if count <= 0 {
+				continue
+			}
+			m := months[month]
+			if m == nil {
+				m = &MonthSummary{Month: month, Artists: map[string]int{}, Languages: map[string]int{}}
+				months[month] = m
+			}
+			m.Plays += count
+			m.Tracks++
+			if artist := key(stats.Artist); artist != "" {
+				m.Artists[artist] += count
+			}
+			if language := domain.LanguageKey(stats.Language); language != "" {
+				m.Languages[language] += count
+			}
+		}
+	}
+	result := make([]MonthSummary, 0, len(months))
+	for _, month := range months {
+		result = append(result, *month)
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Month > result[j].Month })
+	return result
 }
 
 func (s *Store) DislikedIDs() map[string]bool {

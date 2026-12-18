@@ -7,6 +7,42 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 object RecommendationEngine {
+    data class Reason(val kind: String, val value: String = "", val count: Int = 0)
+
+    fun soundMatches(track: List<Float>, profile: List<Float>): Boolean {
+        if (track.size != AudioFeatureAnalyzer.FEATURE_COUNT || profile.size != track.size) return false
+        var dot = 0.0; var left = 0.0; var right = 0.0
+        for (i in track.indices) {
+            val a = track[i].toDouble(); val b = profile[i].toDouble()
+            if (!a.isFinite() || !b.isFinite() || a !in 0.0..1.0 || b !in 0.0..1.0) return false
+            dot += a * b; left += a * a; right += b * b
+        }
+        return left > 0 && right > 0 && dot / kotlin.math.sqrt(left * right) * 24 >= 1
+    }
+
+    fun explain(track: Track, likedArtists: Set<String>, likedGenres: Set<String>,
+        artistPlays: Map<String, Int>, genrePlays: Map<String, Int>, languagePlays: Map<String, Int>,
+        soundMatches: Boolean = false): List<Reason> = buildList {
+        if (track.liked) add(Reason("liked"))
+        val artists = likedArtists.mapTo(mutableSetOf()) { it.trim().lowercase() }
+        val plays = artistPlays.mapKeys { it.key.trim().lowercase() }
+        for (artist in track.artistNames) {
+            val key = artist.trim().lowercase()
+            if (key in artists) add(Reason("artistPreferred", artist))
+            val count = plays[key] ?: 0
+            if (count > 0) add(Reason("artistPlays", artist, count))
+        }
+        val genre = track.genre.trim().lowercase()
+        if (genre.isNotEmpty() && likedGenres.any { it.trim().lowercase() == genre }) add(Reason("genrePreferred", track.genre))
+        val genreCount = genrePlays.entries.filter { it.key.trim().lowercase() == genre }.sumOf { it.value }
+        if (genre.isNotEmpty() && genreCount > 0) add(Reason("genrePlays", track.genre, genreCount))
+        val language = track.language.trim().lowercase()
+        val languageCount = languagePlays.entries.filter { it.key.trim().lowercase() == language }.sumOf { it.value }
+        if (language.isNotEmpty() && languageCount > 0) add(Reason("languagePlays", track.language, languageCount))
+        if (soundMatches) add(Reason("sound"))
+        if (isEmpty()) add(Reason("discovery"))
+    }
+
     private const val FEATURE_RECORD_BYTES = 4 + AudioFeatureAnalyzer.FEATURE_COUNT * 4
 
     internal fun featureBytes(tracks: List<Track>): ByteArray {

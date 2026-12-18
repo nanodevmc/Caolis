@@ -51,6 +51,8 @@ type model struct {
 	history                                             []string
 	pageScroll                                          map[string]int
 	results, tracks, artistTracks                       []domain.Track
+	searchDiagnostics                                   map[string]searchDiagnostic
+	explanation                                         []string
 	searchIndex                                         []searchEntry
 	searchRevision                                      uint64
 	searchIndexPending                                  bool
@@ -178,7 +180,7 @@ func (m *model) applyLikes() {
 func (m *model) current() (domain.Track, bool) {
 	t := m.activeTrack
 	if m.hasActive && m.stats != nil {
-		t.Disliked = m.stats.Stats(t.ID).Disliked
+		t.Disliked = m.stats.IsDisliked(t.ID)
 	}
 	return t, m.hasActive
 }
@@ -304,7 +306,7 @@ func (m *model) refreshTracks() {
 	// These pages do not draw a track list. Keep the underlying list for back
 	// navigation without copying or sorting the whole library on every update.
 	switch m.page {
-	case "lyrics", "full", "settings", "themes", "languages", "quick-actions", "outputs", "profile", "qr":
+	case "lyrics", "full", "settings", "themes", "languages", "quick-actions", "outputs", "profile", "qr", "statistics", "diagnostics", "why":
 		return
 	}
 	if m.page == "home" || m.page == "wave" {
@@ -389,6 +391,7 @@ func (m *model) search(q string) {
 	m.searchResultsRevision++
 	m.scroll = 0
 	m.searchID++
+	m.searchDiagnostics = make(map[string]searchDiagnostic)
 	id := m.searchID
 	if m.searchCancel != nil {
 		m.searchCancel()
@@ -413,6 +416,7 @@ func (m *model) search(q string) {
 		case <-time.After(300 * time.Millisecond):
 		}
 		sources := []string{"zaycev", "audius", "archive", "commons"}
+		started := time.Now()
 		parts := make([][]domain.Track, len(sources))
 		remaining, failures := len(sources), 0
 		matcher := newSearchMatcher(q)
@@ -422,6 +426,7 @@ func (m *model) search(q string) {
 				return
 			}
 			parts[i] = append(parts[i], tracks...)
+			m.searchDiagnostics[sources[i]] = searchDiagnostic{Count: len(parts[i]), Elapsed: time.Since(started), Done: finished, Failed: err != nil}
 			if finished {
 				remaining--
 				if err != nil {
@@ -446,7 +451,7 @@ func (m *model) search(q string) {
 			m.searching = remaining > 0
 			// Results remain available when returning to search. Avoid rebuilding
 			// unrelated pages while a background source finishes.
-			if m.page == "search" {
+			if m.page == "search" || m.page == "diagnostics" {
 				if failures == len(sources) {
 					m.notice = tr("searchFailed", m.settings.SnapshotPreferences().Language)
 				}
@@ -572,7 +577,7 @@ func (m *model) dislike(t domain.Track) {
 			return
 		}
 		if m.hasActive && m.activeTrack.ID == t.ID {
-			m.activeTrack.Disliked = m.stats.Stats(t.ID).Disliked
+			m.activeTrack.Disliked = m.stats.IsDisliked(t.ID)
 		}
 		m.refreshTracks()
 		m.changed()
@@ -619,7 +624,7 @@ func (m *model) play(t domain.Track, list []domain.Track) {
 func (m *model) start(t domain.Track, pos float64, play bool) {
 	trackChanged := !m.hasActive || m.activeTrack.ID != t.ID
 	if m.stats != nil {
-		t.Disliked = m.stats.Stats(t.ID).Disliked
+		t.Disliked = m.stats.IsDisliked(t.ID)
 	}
 	m.activeTrack, m.hasActive = t, true
 	if m.loadCancel != nil {
@@ -663,7 +668,9 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 				m.fail(errors.New("audio output unavailable"))
 				return
 			}
-			if err = m.audio.start(source, pos, m.settings.SnapshotPreferences().Volume, play); err != nil {
+			cfg := m.settings.SnapshotPreferences()
+			source.normalize.Store(cfg.NormalizeVolume)
+			if err = m.audio.start(source, pos, cfg.Volume, play); err != nil {
 				m.pauseAfterFailure()
 				m.fail(err)
 				return

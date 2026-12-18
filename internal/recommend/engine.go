@@ -54,6 +54,52 @@ type RankedTrack struct {
 	Score int          `json:"score"`
 }
 
+// Reason describes a positive signal used by Rank. Values are display names.
+type Reason struct {
+	Kind, Value string
+	Count       int
+}
+
+func Explain(track domain.Track, s Signals) []Reason {
+	var reasons []Reason
+	if track.Liked {
+		reasons = append(reasons, Reason{Kind: "liked"})
+	}
+	for _, artist := range domain.ArtistNames(track) {
+		key := strings.ToLower(strings.TrimSpace(artist))
+		if s.PreferredArtists[key] {
+			reasons = append(reasons, Reason{Kind: "artistPreferred", Value: artist})
+		}
+		if n := s.ArtistPlayCounts[key]; n > 0 {
+			reasons = append(reasons, Reason{Kind: "artistPlays", Value: artist, Count: n})
+		}
+	}
+	genre := strings.ToLower(strings.TrimSpace(track.Genre))
+	if genre != "" && s.PreferredGenres[genre] {
+		reasons = append(reasons, Reason{Kind: "genrePreferred", Value: track.Genre})
+	}
+	if n := s.GenrePlayCounts[genre]; genre != "" && n > 0 {
+		reasons = append(reasons, Reason{Kind: "genrePlays", Value: track.Genre, Count: n})
+	}
+	language := domain.LanguageKey(track.Language)
+	count := 0
+	for name, n := range s.LanguagePlayCounts {
+		if domain.LanguageKey(name) == language && language != "" && n > 0 {
+			count += n
+		}
+	}
+	if count > 0 {
+		reasons = append(reasons, Reason{Kind: "languagePlays", Value: language, Count: count})
+	}
+	if acousticSimilarity(track.AudioFeatures, s.AudioProfile) > 0 {
+		reasons = append(reasons, Reason{Kind: "sound"})
+	}
+	if len(reasons) == 0 {
+		reasons = append(reasons, Reason{Kind: "discovery"})
+	}
+	return reasons
+}
+
 // Rank uses explainable local signals so recommendations can work without an
 // account or a remote profiling service.
 func Rank(candidates []domain.Track, signals Signals) []RankedTrack {

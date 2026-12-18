@@ -3,6 +3,7 @@ package com.caolis.android.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.YearMonth
 
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("caolis", Context.MODE_PRIVATE)
@@ -18,6 +19,10 @@ class SettingsStore(context: Context) {
     var autoplay: Boolean
         get() = prefs.getBoolean(KEY_AUTOPLAY, true)
         set(value) { prefs.edit().putBoolean(KEY_AUTOPLAY, value).apply() }
+
+    var normalizeVolume: Boolean
+        get() = prefs.getBoolean(KEY_NORMALIZE_VOLUME, true)
+        set(value) { prefs.edit().putBoolean(KEY_NORMALIZE_VOLUME, value).apply() }
 
     fun audioFeatureSamples(): Int = prefs.getInt(KEY_PROFILE_SAMPLES, 0).coerceIn(0, 100)
 
@@ -108,12 +113,38 @@ class SettingsStore(context: Context) {
             .mapValues { (it.value as? Int) ?: 0 }
     }
 
-    fun addPlay(id: String, credit: TrackCredit) {
+    fun addPlay(id: String, credit: TrackCredit) = synchronized(PROFILE_LOCK) {
         val key = KEY_PLAY_PREFIX + id
-        prefs.edit()
+        val month = YearMonth.now()
+        val monthlyKey = "$KEY_MONTH_PREFIX$month:$id"
+        val edit = prefs.edit()
             .putInt(key, (prefs.getInt(key, 0).coerceIn(0, 999_999) + 1))
+            .putInt(monthlyKey, prefs.getInt(monthlyKey, 0).coerceIn(0, 999_999) + 1)
             .putString(KEY_CREDIT_PREFIX + id, encodeCredit(credit))
-            .apply()
+        if (lastPrunedMonth != month) {
+            val cutoff = month.minusMonths(23).toString()
+            prefs.all.keys.filter { it.startsWith(KEY_MONTH_PREFIX) && it.removePrefix(KEY_MONTH_PREFIX).substringBefore(':') < cutoff }
+                .forEach { edit.remove(it) }
+            lastPrunedMonth = month
+        }
+        edit.apply()
+    }
+
+    fun monthlySummaries(): List<MonthSummary> {
+        val values = prefs.all
+        val months = mutableMapOf<String, MutableMap<String, Int>>()
+        val credits = mutableMapOf<String, TrackCredit>()
+        for ((key, value) in values) {
+            if (!key.startsWith(KEY_MONTH_PREFIX)) continue
+            val rest = key.removePrefix(KEY_MONTH_PREFIX)
+            val month = rest.substringBefore(':')
+            val id = rest.substringAfter(':', "")
+            val count = value as? Int ?: continue
+            if (month.length != 7 || id.isBlank() || count <= 0) continue
+            months.getOrPut(month) { mutableMapOf() }[id] = count
+            (values[KEY_CREDIT_PREFIX + id] as? String)?.let(::decodeCredit)?.let { credits[id] = it }
+        }
+        return ListeningHistory.summarizeMonths(months, credits)
     }
 
     private fun encodeCredit(credit: TrackCredit): String =
@@ -177,6 +208,7 @@ class SettingsStore(context: Context) {
     }
 
     companion object {
+        const val KEY_NORMALIZE_VOLUME = "normalizeVolume"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_THEME = "theme"
         private const val KEY_AUTOPLAY = "autoplay"
@@ -193,6 +225,8 @@ class SettingsStore(context: Context) {
         const val KEY_LIKED = "likedIds"
         const val KEY_DISLIKED = "dislikedTracks"
         private const val KEY_PLAY_PREFIX = "plays:"
+        private const val KEY_MONTH_PREFIX = "month:"
+        private var lastPrunedMonth: YearMonth? = null
         private const val KEY_CREDIT_PREFIX = "credit:"
         fun isPlayKey(key: String?): Boolean = key?.startsWith(KEY_PLAY_PREFIX) == true
         private const val KEY_AUDIO_PROFILE = "audioFeatureProfile"

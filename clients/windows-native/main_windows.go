@@ -92,8 +92,25 @@ type desktop struct {
 	lyricLayout                 lyricLayoutCache
 	lastVolume                  float64
 	playbackActive              atomic.Bool
+	diagnosticsVisible          atomic.Bool
 	frames                      frameGate
 	searchQueued                bool
+	transition                  *playerTransition
+}
+
+type playerTransition struct {
+	started          time.Time
+	base, foreground scene
+	opening          bool
+}
+
+var systemParametersInfo = syscall.NewLazyDLL("user32.dll").NewProc("SystemParametersInfoW")
+
+func clientAnimationsEnabled() bool {
+	const getClientAreaAnimation = 0x1042
+	var enabled int32
+	ok, _, _ := systemParametersInfo.Call(getClientAreaAnimation, 0, uintptr(unsafe.Pointer(&enabled)), 0)
+	return ok == 0 || enabled != 0
 }
 
 func main() {
@@ -251,7 +268,13 @@ func (d *desktop) initSurface(s *surface) error {
 		if d.seekDragging {
 			pos = d.pendingSeek * dur
 		}
-		d.r.paint(c, s.scene, update, s.hover, s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
+		if tr := d.transition; !s.mini && tr != nil {
+			offset := slideOffset(s.scene.height, time.Since(tr.started), tr.opening)
+			d.r.paint(c, tr.base, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
+			d.r.paint(c, slideScene(tr.foreground, offset), update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
+		} else {
+			d.r.paint(c, s.scene, update, s.hover, s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
+		}
 		if s.focus > 0 {
 			var i int
 			for _, e := range s.scene.items {
@@ -519,8 +542,17 @@ func (d *desktop) view(mini bool) view {
 		}
 	}
 	v.tray = cfg.HideToTrayOnClose
+	v.normalizeVolume = cfg.NormalizeVolume
 	if page == "profile" {
 		v.profileLanguages = languageStats(m.profileSignals(cfg).LanguagePlays, cfg.Language)
+	}
+	switch page {
+	case "statistics":
+		v.infoLines = statisticsLines(m.stats.MonthlySummaries(), cfg.Language)
+	case "diagnostics":
+		v.infoLines = diagnosticLines(m.audio.diagnostics(), m.searchDiagnostics, cfg.Language)
+	case "why":
+		v.infoLines = m.explanation
 	}
 	if page == "artist" && m.artistLoading {
 		v.artistLoading = true
@@ -548,6 +580,7 @@ func (d *desktop) refreshSurface(s *surface) {
 		return
 	}
 	b := s.widget.ClientBounds()
+	oldPage, oldScene := s.view.page, s.scene
 	s.view = d.view(s.mini)
 	if !s.mini {
 		if s.view.page == "lyrics" && len(s.view.lyricLines) > 0 && b.Width >= 100 {
@@ -561,10 +594,50 @@ func (d *desktop) refreshSurface(s *surface) {
 	}
 	s.palette = colors(s.view.theme)
 	s.scene = buildScene(s.view, b.Width, b.Height)
+	if !s.mini && oldPage != "" && oldPage != s.view.page && oldScene.width == s.scene.width && oldScene.height == s.scene.height {
+		if (oldPage == "full" || s.view.page == "full") && clientAnimationsEnabled() {
+			tr := &playerTransition{started: time.Now(), opening: s.view.page == "full"}
+			if tr.opening {
+				tr.base, tr.foreground = oldScene, s.scene
+			} else {
+				tr.base, tr.foreground = s.scene, oldScene
+			}
+			d.transition = tr
+			d.animatePlayerTransition(tr)
+		} else {
+			d.transition = nil
+		}
+	} else if !s.mini && d.transition != nil {
+		// Keep the destination current when playback or artwork changes mid-slide.
+		if d.transition.opening {
+			d.transition.foreground = s.scene
+		} else {
+			d.transition.base = s.scene
+		}
+	}
 	if !s.mini {
 		d.m.scroll = min(max(0, d.m.scroll), s.scene.maxScroll)
 	}
 	_ = s.widget.Invalidate()
+}
+
+func (d *desktop) animatePlayerTransition(tr *playerTransition) {
+	time.AfterFunc(16*time.Millisecond, func() {
+		if d.main == nil {
+			return
+		}
+		d.main.window.Synchronize(func() {
+			if d.exiting || d.transition != tr {
+				return
+			}
+			if time.Since(tr.started) >= playerTransitionDuration {
+				d.transition = nil
+			} else {
+				d.animatePlayerTransition(tr)
+			}
+			_ = d.main.widget.Invalidate()
+		})
+	})
 }
 func (d *desktop) refresh() {
 	if d.m == nil || d.main == nil || d.main.widget == nil {
@@ -580,6 +653,7 @@ func (d *desktop) refresh() {
 		d.captionTheme, d.captionSet = theme, true
 	}
 	d.refreshSurface(d.main)
+	d.diagnosticsVisible.Store(d.m.page == "diagnostics")
 	// Position an opened lyrics view even when playback is paused.
 	if d.followLyrics(time.Now()) {
 		d.refreshSurface(d.main)
@@ -807,12 +881,22 @@ func availableOutput(desired string, devices []outputDevice) string {
 func (d *desktop) animate() {
 	t := time.NewTicker(33 * time.Millisecond)
 	defer t.Stop()
+	diagnostics := time.NewTicker(time.Second)
+	defer diagnostics.Stop()
 	outputs := time.NewTicker(8 * time.Second)
 	defer outputs.Stop()
 	for {
 		select {
 		case <-d.stop:
 			return
+		case <-diagnostics.C:
+			if d.diagnosticsVisible.Load() {
+				d.main.window.Synchronize(func() {
+					if !d.exiting && d.m.page == "diagnostics" {
+						d.refreshSurface(d.main)
+					}
+				})
+			}
 		case <-outputs.C:
 			d.main.window.Synchronize(func() {
 				if !d.exiting && d.audioEnabled && d.m.audio == nil && time.Since(d.lastAudioInit) >= 30*time.Second {
@@ -1033,7 +1117,7 @@ func (d *desktop) toggleMini() {
 	} else {
 		d.refreshSurface(d.mini)
 		d.mini.window.Show()
-		_ = d.mini.window.Activate()
+		keepMiniOnTop(d.mini.window.Handle())
 	}
 }
 func (d *desktop) slide(action string, r rect, x int) {
@@ -1173,7 +1257,7 @@ func (d *desktop) action(a string) {
 		m.goPage(strings.TrimPrefix(a, "page:"))
 		return
 	}
-	for _, prefix := range []string{"play:", "like:", "dislike:", "artist:", "lyrics-for:"} {
+	for _, prefix := range []string{"play:", "like:", "dislike:", "artist:", "lyrics-for:", "why:"} {
 		if !strings.HasPrefix(a, prefix) {
 			continue
 		}
@@ -1206,6 +1290,8 @@ func (d *desktop) action(a string) {
 			m.dislike(t)
 		case "lyrics-for:":
 			m.openLyricsFor(t)
+		case "why:":
+			m.explainTrack(t)
 		}
 		return
 	}
@@ -1229,6 +1315,8 @@ func (d *desktop) action(a string) {
 		return
 	case "back":
 		m.goPage("back")
+	case "refresh-diagnostics":
+		d.refresh()
 	case "full":
 		m.goPage("full")
 	case "lyrics":
@@ -1309,6 +1397,13 @@ func (d *desktop) action(a string) {
 		d.changeSetting(func(s *preferences.Settings) { s.KeepRecommendations = !s.KeepRecommendations })
 	case "toggle-autoplay":
 		d.changeSetting(func(s *preferences.Settings) { s.Autoplay = !s.Autoplay })
+	case "toggle-normalize":
+		enabled := !m.settings.SnapshotPreferences().NormalizeVolume
+		d.changeSetting(func(s *preferences.Settings) { s.NormalizeVolume = enabled }, func() {
+			if m.audio != nil && m.audio.source != nil {
+				m.audio.source.normalize.Store(enabled)
+			}
+		})
 	case "mute":
 		volume := m.queue.Status().Volume
 		if volume > 0 {
