@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.caolis.android.data.SettingsStore
 import com.caolis.core.Core
@@ -16,7 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-internal class ReleaseUpdates(private val activity: Activity) {
+internal class ReleaseUpdates(private val activity: ComponentActivity) {
     private val prefs = activity.getSharedPreferences("caolis", Activity.MODE_PRIVATE)
     private var timer: Job? = null
     private var checking = false

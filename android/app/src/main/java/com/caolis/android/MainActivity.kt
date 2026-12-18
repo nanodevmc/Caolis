@@ -1124,8 +1124,6 @@ private fun HomeScreen(
     text: Copy,
     scanning: Boolean,
     onPickFolder: () -> Unit,
-    onShowChangelog: () -> Unit,
-    onShowUpdates: () -> Unit,
     onPlay: (Track) -> Unit,
     onLike: (Track) -> Unit,
 ) {
@@ -1429,6 +1427,8 @@ private fun SettingsScreen(
     onTheme: (String) -> Unit,
     onAutoplay: (Boolean) -> Unit,
     onPickFolder: () -> Unit,
+    onShowChangelog: () -> Unit,
+    onShowUpdates: () -> Unit,
 ) {
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Text(text.settings, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) }
