@@ -37,6 +37,10 @@ class TrackSearchTest {
         assertEquals(listOf("Villian", "madk1d"), song.artistNames)
         assertTrue(TrackSearch.byArtist(song, "MADK1D"))
         assertFalse(TrackSearch.byArtist(song, "mad"))
+        val compact = track("2", "Song", "СМН/madk1d")
+        assertEquals(listOf("СМН", "madk1d"), compact.artistNames)
+        assertTrue(TrackSearch.byArtist(compact, "madk1d"))
+        assertEquals(listOf("AC/DC"), track("3", "Song", "AC/DC").artistNames)
     }
 
     @Test fun materialIconsDoNotContainOpaqueViewportBackgrounds() {

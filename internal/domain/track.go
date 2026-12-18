@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 var artistSeparator = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|×|&|/)\s+|[,;]\s*`)
@@ -12,7 +13,10 @@ var artistSeparator = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|×|&
 func ArtistNames(t Track) []string {
 	names := t.Artists
 	if len(names) == 0 {
-		names = artistSeparator.Split(t.Artist, -1)
+		names = nil // Do not write into a caller's empty slice capacity.
+		for _, credit := range artistSeparator.Split(t.Artist, -1) {
+			names = append(names, splitCompactCredit(credit)...)
+		}
 	}
 	var result []string
 	seen := make(map[string]bool, len(names))
@@ -25,6 +29,28 @@ func ArtistNames(t Track) []string {
 		}
 	}
 	return result
+}
+
+// Some catalogues join separate credits with an unspaced slash. Keep short
+// names such as AC/DC intact when the separator is ambiguous.
+func splitCompactCredit(credit string) []string {
+	parts := strings.Split(credit, "/")
+	if len(parts) < 2 {
+		return []string{credit}
+	}
+	for i, part := range parts {
+		parts[i] = strings.TrimSpace(part)
+		letters := 0
+		for _, r := range parts[i] {
+			if unicode.IsLetter(r) || unicode.IsNumber(r) {
+				letters++
+			}
+		}
+		if letters < 3 {
+			return []string{credit}
+		}
+	}
+	return parts
 }
 
 func ArtistMatches(t Track, name string) bool {

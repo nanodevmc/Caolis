@@ -32,4 +32,7 @@ data class Track(
 private val artistSeparator = Regex("""\s+(?:feat\.?|ft\.?|featuring|×|x|&|and)\s+|[;,]""", RegexOption.IGNORE_CASE)
 
 internal fun splitArtists(value: String): List<String> =
-    value.split(artistSeparator).map(String::trim).filter(String::isNotBlank).distinct()
+    value.split(artistSeparator).flatMap { credit ->
+        val parts = credit.split('/').map(String::trim)
+        if (parts.size > 1 && parts.all { part -> part.count(Char::isLetterOrDigit) >= 3 }) parts else listOf(credit)
+    }.map(String::trim).filter(String::isNotBlank).distinct()
