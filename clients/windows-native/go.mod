@@ -9,6 +9,8 @@ require (
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/nanodevmc/caolis v0.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+	golang.org/x/image v0.24.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
@@ -22,8 +24,6 @@ require (
 	github.com/mewkiz/flac v1.0.12 // indirect
 	github.com/mewkiz/pkg v0.0.0-20230226050401-4010bf0fec14 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	golang.org/x/image v0.24.0
-	golang.org/x/sys v0.51.0 // indirect
 	gopkg.in/Knetic/govaluate.v3 v3.0.0 // indirect
 )
 

@@ -83,6 +83,37 @@ func TestOutputPauseUnderrunAndEnd(t *testing.T) {
 	}
 }
 
+func TestOutputWaitsForPrebufferAndDrainsAtEnd(t *testing.T) {
+	p := &decodePipe{chunks: make(chan []byte, decodeQueueSize), done: make(chan struct{}), free: make(chan []byte, 2)}
+	a := &audioOutput{pipe: p, playing: true, buffering: true}
+	p.chunks <- []byte{1, 2, 3, 4}
+	out := make([]byte, 4)
+	a.fill(out)
+	if a.position != 0 || !bytes.Equal(out, make([]byte, 4)) {
+		t.Fatal("played before prebuffer was ready")
+	}
+	for i := 1; i < prebufferChunks; i++ {
+		p.chunks <- []byte{1, 2, 3, 4}
+	}
+	a.fill(out)
+	if a.position != 4 || !bytes.Equal(out, []byte{1, 2, 3, 4}) {
+		t.Fatal("did not resume after prebuffer")
+	}
+	// A short final buffer must drain even when fewer chunks remain.
+	close(p.chunks)
+	close(p.done)
+	a.buffering = true
+	a.fill(make([]byte, 16))
+	if a.position != int64(prebufferChunks*4) || !a.ended {
+		t.Fatalf("final buffers not drained: position=%d ended=%v", a.position, a.ended)
+	}
+	buf := make([]byte, 7, decodeChunkSize)
+	p.recycle(buf)
+	if recycled := <-p.free; len(recycled) != decodeChunkSize {
+		t.Fatal("buffer was not returned at full size")
+	}
+}
+
 func TestDecodePipeCanCancel(t *testing.T) {
 	source, err := openPCM(testWav(t, sampleRate*4))
 	if err != nil {

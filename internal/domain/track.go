@@ -84,8 +84,7 @@ func ArtistMatches(t Track, name string) bool {
 }
 
 // Track is the common representation used by the local library, player, and
-// online provider adapters. Path is kept in the Go process and never sent to
-// the frontend.
+// online provider adapters. Path stays in the Go process.
 type Track struct {
 	ID              string    `json:"id"`
 	Title           string    `json:"title"`

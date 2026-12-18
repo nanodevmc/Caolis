@@ -9,7 +9,8 @@
   !error "Define OUTPUT with the installer path"
 !endif
 
-!define BRAND_DIR "${__FILEDIR__}\..\..\..\build\windows"
+!define BRAND_DIR "${__FILEDIR__}\assets"
+!define ICON_FILE "${__FILEDIR__}\..\assets\caolis.ico"
 !ifdef QA_ROOT
   !ifndef QA_KEY
     !error "QA_KEY is required for installer testing"
@@ -39,12 +40,12 @@ VIAddVersionKey "FileVersion" "0.1.0.0"
 VIAddVersionKey "ProductVersion" "0.1.0"
 VIAddVersionKey "LegalCopyright" ""
 
-!define MUI_ICON "${BRAND_DIR}\icon.ico"
-!define MUI_UNICON "${BRAND_DIR}\icon.ico"
+!define MUI_ICON "${ICON_FILE}"
+!define MUI_UNICON "${ICON_FILE}"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "${BRAND_DIR}\nsis\caolis-installer-header.bmp"
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${BRAND_DIR}\nsis\caolis-installer-sidebar.bmp"
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${BRAND_DIR}\nsis\caolis-installer-sidebar.bmp"
+!define MUI_HEADERIMAGE_BITMAP "${BRAND_DIR}\caolis-installer-header.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${BRAND_DIR}\caolis-installer-sidebar.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${BRAND_DIR}\caolis-installer-sidebar.bmp"
 !define MUI_ABORTWARNING
 !ifndef QA_ROOT
   !define MUI_FINISHPAGE_RUN "$INSTDIR\Caolis.exe"

@@ -1,90 +1,51 @@
 version: '3'
 
-vars:
-  APP_NAME: "caolis"
-  BIN_DIR: "bin"
-  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
-  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
-  # Target OS for build/package/run. Defaults to the host OS, and is overridden
-  # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation. The
-  # tasks below dispatch to the matching platform Taskfile via this variable.
-  GOOS: '{{.GOOS | default OS}}'
-
-includes:
-  common: ./build/Taskfile.yml
-  windows: ./build/windows/Taskfile.yml
-  darwin: ./build/darwin/Taskfile.yml
-  linux: ./build/linux/Taskfile.yml
-  ios: ./build/ios/Taskfile.yml
-  android: ./build/android/Taskfile.yml
-
 tasks:
+  test:
+    summary: Run the shared Go tests
+    cmds:
+      - go test ./...
+
   native:test:
-    summary: Tests and vets the native Windows client
+    summary: Test and vet the native Windows client
     platforms: [windows]
     dir: clients/windows-native
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1
 
   native:build:
-    summary: Tests and builds the native Windows client
+    summary: Build the native Windows client
     platforms: [windows]
     dir: clients/windows-native
     cmds:
       - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1
 
-  test:
-    summary: Runs the Go unit tests and frontend type check
+  native:installer:
+    summary: Build the installer for the native Windows client
+    platforms: [windows]
+    deps: [native:build]
+    dir: clients/windows-native
     cmds:
-      - go test ./...
-      - npm --prefix frontend test
+      - powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-installer.ps1
 
-  build:
-    summary: Builds the application
+  android:core:
+    summary: Build the shared Android library
+    platforms: [windows]
     cmds:
-      - task: "{{.GOOS}}:build"
+      - powershell -NoProfile -ExecutionPolicy Bypass -File android-native/build-core.ps1
 
-  package:
-    summary: Packages a production build of the application
+  android:test:
+    summary: Test the Android client
+    platforms: [windows]
+    deps: [android:core]
+    dir: android-native
     cmds:
-      - task: "{{.GOOS}}:package"
+      - .\gradlew.bat testDebugUnitTest --no-daemon
 
-  run:
-    summary: Runs the application
+  android:build:
+    summary: Build the Android debug APK
+    platforms: [windows]
+    deps: [android:core]
+    dir: android-native
     cmds:
-      - task: "{{.GOOS}}:run"
-
-  dev:
-    summary: Runs the application in development mode
-    cmds:
-      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
-
-  install:msix:tools:
-    summary: Installs tools required for Windows MSIX packaging
-    cmds:
-      - task: windows:install:msix:tools
-
-  setup:docker:
-    summary: Builds Docker image for cross-compilation (~800MB download)
-    cmds:
-      - task: common:setup:docker
-
-  build:server:
-    summary: Builds the application in server mode (no GUI, HTTP server only)
-    cmds:
-      - task: common:build:server
-
-  run:server:
-    summary: Runs the application in server mode
-    cmds:
-      - task: common:run:server
-
-  build:docker:
-    summary: Builds a Docker image for server mode deployment
-    cmds:
-      - task: common:build:docker
-
-  run:docker:
-    summary: Builds and runs the Docker image
-    cmds:
-      - task: common:run:docker
+      - .\gradlew.bat assembleDebug --no-daemon

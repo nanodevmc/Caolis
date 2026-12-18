@@ -70,6 +70,9 @@ type desktop struct {
 	exiting, settingEdit        bool
 	editRect                    rect
 	editLanguage, editTheme     string
+	captionTheme                string
+	captionSet                  bool
+	caption                     *walk.CustomWidget
 	editBrush                   win.HBRUSH
 	outputs                     []outputDevice
 	outputDesired               string
@@ -167,6 +170,13 @@ func run() error {
 		_ = mw.SetIcon(d.icon)
 		defer d.icon.Dispose()
 	}
+	theme := d.m.settings.SnapshotPreferences().Theme
+	if !applyTitleBarTheme(mw.Handle(), theme) {
+		if err := d.installCustomTitleBar(); err != nil {
+			log.Printf("custom title bar: %v", err)
+		}
+	}
+	d.captionTheme, d.captionSet = theme, true
 	if err = d.initSurface(d.main); err != nil {
 		return err
 	}
@@ -397,7 +407,13 @@ func (d *desktop) initSurface(s *surface) error {
 			}
 		case walk.KeyF11:
 			if !s.mini {
-				_ = s.window.SetFullscreen(!s.window.Fullscreen())
+				fullscreen := !s.window.Fullscreen()
+				if err := s.window.SetFullscreen(fullscreen); err == nil && d.caption != nil {
+					d.caption.SetVisible(!fullscreen)
+					if !fullscreen {
+						removeNativeCaption(s.window.Handle())
+					}
+				}
 			}
 		case walk.KeyTab:
 			n := 0
@@ -553,6 +569,15 @@ func (d *desktop) refreshSurface(s *surface) {
 func (d *desktop) refresh() {
 	if d.m == nil || d.main == nil || d.main.widget == nil {
 		return
+	}
+	theme := d.m.settings.SnapshotPreferences().Theme
+	if !d.captionSet || d.captionTheme != theme {
+		if d.caption != nil {
+			_ = d.caption.Invalidate()
+		} else {
+			applyTitleBarTheme(d.main.window.Handle(), theme)
+		}
+		d.captionTheme, d.captionSet = theme, true
 	}
 	d.refreshSurface(d.main)
 	// Position an opened lyrics view even when playback is paused.

@@ -46,7 +46,7 @@ func colors(theme string) palette {
 		accent = 0xffc779
 		on = 0x30200c
 	}
-	m := map[string]uint32{"bg": 0x10130d, "surface": 0x181c14, "surface2": 0x20251b, "surface3": 0x303729, "hero": 0x293320, "selected": 0x303b22, "text": 0xedf2e5, "muted": 0xa7b09c, "accent": accent, "onAccent": on}
+	m := map[string]uint32{"bg": 0x11140f, "surface": 0x191d17, "surface2": 0x22271e, "surface3": 0x30372b, "hero": 0x262e20, "selected": 0x303b22, "text": 0xe9eee3, "muted": 0xa5ad9d, "accent": accent, "onAccent": on}
 	p := palette{}
 	for k, v := range m {
 		p[k] = hexColor(v)
@@ -177,7 +177,9 @@ func (r *renderer) font(size int, bold, icon bool) *walk.Font {
 	}
 	family := "Segoe UI"
 	style := walk.FontStyle(0)
-	if bold {
+	if bold && size >= 22 && !icon {
+		family = "Segoe UI Semibold"
+	} else if bold {
 		style = walk.FontBold
 	}
 	if icon {

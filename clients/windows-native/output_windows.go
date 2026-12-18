@@ -12,21 +12,33 @@ import (
 	"github.com/gen2brain/malgo"
 )
 
+const (
+	decodeChunkSize = 8192
+	decodeQueueSize = 48
+	prebufferChunks = 4
+)
+
 // Decoding and disk access happen outside the real-time device callback.
 type decodePipe struct {
 	chunks chan []byte
+	free   chan []byte
 	cancel chan struct{}
 	done   chan struct{}
 	err    error // published by closing chunks
 }
 
 func newDecodePipe(source *pcmSource) *decodePipe {
-	p := &decodePipe{chunks: make(chan []byte, 16), cancel: make(chan struct{}), done: make(chan struct{})}
+	p := &decodePipe{chunks: make(chan []byte, decodeQueueSize), free: make(chan []byte, decodeQueueSize+2), cancel: make(chan struct{}), done: make(chan struct{})}
 	go func() {
 		defer close(p.done)
 		defer close(p.chunks)
 		for {
-			buf := make([]byte, 8192)
+			var buf []byte
+			select {
+			case buf = <-p.free:
+			default:
+				buf = make([]byte, decodeChunkSize)
+			}
 			n, err := source.Read(buf)
 			if n > 0 {
 				select {
@@ -34,6 +46,9 @@ func newDecodePipe(source *pcmSource) *decodePipe {
 				case <-p.cancel:
 					return
 				}
+			}
+			if n == 0 && err == nil {
+				err = io.ErrNoProgress
 			}
 			if err != nil {
 				if !errors.Is(err, io.EOF) {
@@ -44,6 +59,14 @@ func newDecodePipe(source *pcmSource) *decodePipe {
 		}
 	}()
 	return p
+}
+func (p *decodePipe) recycle(buf []byte) {
+	if p.free != nil && cap(buf) == decodeChunkSize {
+		select {
+		case p.free <- buf[:decodeChunkSize]:
+		default:
+		}
+	}
 }
 func (p *decodePipe) close() {
 	if p != nil {
@@ -63,6 +86,8 @@ type audioOutput struct {
 	source                  *pcmSource // owned by the UI thread
 	pipe                    *decodePipe
 	current                 []byte
+	currentBuffer           []byte
+	buffering               bool
 	position                int64
 	playing, ended          bool
 	failure                 error
@@ -89,7 +114,7 @@ func (a *audioOutput) openDevice(id string) error {
 	cfg.SampleRate = sampleRate
 	cfg.Playback.Format = malgo.FormatS16
 	cfg.Playback.Channels = 2
-	cfg.PeriodSizeInMilliseconds = 20
+	cfg.PeriodSizeInMilliseconds = 40
 	if id != "" {
 		parsed, err := malgo.ParseDeviceID(id)
 		if err != nil {
@@ -116,6 +141,18 @@ func (a *audioOutput) fill(out []byte) {
 	if !a.playing || a.pipe == nil {
 		return
 	}
+	if a.buffering {
+		finished := false
+		select {
+		case <-a.pipe.done:
+			finished = true
+		default:
+		}
+		if len(a.pipe.chunks) < prebufferChunks && !finished {
+			return
+		}
+		a.buffering = false
+	}
 	for len(out) > 0 {
 		if len(a.current) == 0 {
 			select {
@@ -126,13 +163,19 @@ func (a *audioOutput) fill(out []byte) {
 					return
 				}
 				a.current = chunk
+				a.currentBuffer = chunk
 			default:
+				a.buffering = true
 				return // underrun: emit silence without advancing the clock
 			}
 		}
 		n := copy(out, a.current)
 		a.measure(a.current[:n])
 		a.current = a.current[n:]
+		if len(a.current) == 0 {
+			a.pipe.recycle(a.currentBuffer)
+			a.currentBuffer = nil
+		}
 		out = out[n:]
 		a.position += int64(n)
 	}
@@ -168,6 +211,8 @@ func (a *audioOutput) stop() {
 	p := a.pipe
 	a.pipe = nil
 	a.current = nil
+	a.currentBuffer = nil
+	a.buffering = false
 	a.playing = false
 	a.ended = false
 	a.failure = nil
@@ -211,6 +256,7 @@ func (a *audioOutput) start(source *pcmSource, pos, volume float64, play bool) e
 	p := newDecodePipe(source)
 	a.mu.Lock()
 	a.pipe = p
+	a.buffering = true
 	a.position = int64(pos*sampleRate) * bytesPerFrame
 	a.playing = play
 	a.mu.Unlock()
@@ -242,6 +288,8 @@ func (a *audioOutput) seek(seconds float64) error {
 	previous := a.position
 	a.pipe = nil
 	a.current = nil
+	a.currentBuffer = nil
+	a.buffering = false
 	a.ended = false
 	a.failure = nil
 	a.levels = [64]float64{}
@@ -258,6 +306,7 @@ func (a *audioOutput) seek(seconds float64) error {
 		p = newDecodePipe(a.source)
 		a.mu.Lock()
 		a.pipe = p
+		a.buffering = true
 		a.position = previous
 		a.mu.Unlock()
 		return err
@@ -265,6 +314,7 @@ func (a *audioOutput) seek(seconds float64) error {
 	p = newDecodePipe(a.source)
 	a.mu.Lock()
 	a.pipe = p
+	a.buffering = true
 	a.position = pos
 	a.mu.Unlock()
 	return nil

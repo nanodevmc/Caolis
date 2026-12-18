@@ -17,12 +17,6 @@ coverage.out
 *.prof
 *.out
 
-# Frontend dependencies and generated output
-/node_modules/
-/frontend/node_modules/
-/frontend/dist/
-/frontend/wailsjs/
-
 # Local configuration and secrets
 .env
 .env.*
@@ -43,8 +37,6 @@ Desktop.ini
 *.swp
 *.bak
 *.orig
-/frontend/bindings/
-/wails_windows_*.syso
 /android-native/local.properties
 /android-native/.gradle/
 /android-native/.kotlin/
@@ -54,11 +46,3 @@ Desktop.ini
 /android-native/app/libs/caolis-core.aar
 /android-native/app/libs/caolis-core-sources.jar
 /.task/
-/build/linux/appimage/build/
-/build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
-/build/wails_*.syso
-/build/darwin/Assets.car
-/build/ios/xcode/overlay.json
-/build/ios/xcode/gen/
-/build/android/overlay.json
-/build/android/gen/

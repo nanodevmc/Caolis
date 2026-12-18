@@ -47,7 +47,7 @@ $report = @"
 - Handles, peak: $(($samples | Measure-Object Handles -Maximum).Maximum)
 
 This is a process-level observation of the running client. It does not measure
-audio underruns, frame times, or WebView subprocesses.
+audio underruns or frame times.
 "@
 $report
 if ($OutputPath) {

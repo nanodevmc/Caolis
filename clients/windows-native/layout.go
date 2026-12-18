@@ -124,8 +124,8 @@ type view struct {
 }
 
 var words = map[string][2]string{
-	"home": {"Home", "Главная"}, "search": {"Search", "Поиск"}, "wave": {"My Wave", "Моя волна"}, "liked": {"Liked", "Избранное"}, "library": {"Library", "Медиатека"}, "settings": {"Settings", "Настройки"}, "folder": {"Add folder", "Добавить папку"}, "collection": {"YOUR COLLECTION", "ТВОЯ КОЛЛЕКЦИЯ"}, "personal": {"PERSONAL AUDIO", "ЛИЧНАЯ МУЗЫКА"},
-	"homeTitle": {"Music that feels like yours.", "Музыка, которая подходит тебе."}, "homeSub": {"Add your collection. Caolis organises it and learns your preferences.", "Добавь свою коллекцию. Caolis наведёт в ней порядок и учтёт твои предпочтения."}, "waveTitle": {"A continuous mix shaped by your listening", "Непрерывный поток музыки под твой вкус"}, "playWave": {"Play My Wave", "Запустить мою волну"}, "now": {"Now playing", "Сейчас играет"}, "forYou": {"For you", "Для тебя"}, "forYouSub": {"Based on your listening", "Подборка учитывает твои прослушивания"},
+	"home": {"Home", "Главная"}, "search": {"Search", "Поиск"}, "wave": {"My Wave", "Моя волна"}, "liked": {"Liked", "Избранное"}, "library": {"Library", "Медиатека"}, "settings": {"Settings", "Настройки"}, "folder": {"Add folder", "Добавить папку"}, "collection": {"Your collection", "Твоя коллекция"}, "personal": {"Personal audio", "Личная музыка"},
+	"homeTitle": {"Your music", "Твоя музыка"}, "homeSub": {"Your library and listening recommendations", "Медиатека и рекомендации по прослушиваниям"}, "waveTitle": {"A mix based on your listening", "Микс по твоим прослушиваниям"}, "playWave": {"Play My Wave", "Запустить мою волну"}, "now": {"Now playing", "Сейчас играет"}, "forYou": {"For you", "Для тебя"}, "forYouSub": {"Based on your listening", "Подборка учитывает твои прослушивания"},
 	"searchTitle": {"Track search", "Поиск треков"}, "searchSub": {"Your library and online sources", "Медиатека и онлайн-источники"}, "searchHint": {"Search your library and online", "Поиск треков в медиатеке и онлайн"}, "empty": {"No tracks yet", "Треков пока нет"}, "searching": {"Searching…", "Поиск…"}, "loading": {"Loading…", "Загрузка…"}, "scan": {"Scanning library…", "Сканирование медиатеки…"},
 	"queue": {"Queue", "Очередь"}, "lyrics": {"Lyrics", "Текст песни"}, "noLyrics": {"Lyrics were not found", "Текст песни не найден"}, "profile": {"Profile", "Профиль"}, "back": {"Back", "Назад"}, "theme": {"Theme", "Тема"}, "language": {"Language", "Язык"}, "tray": {"Hide to tray on close", "Скрывать в трей при закрытии"}, "recommend": {"Keep recommendations in tray", "Рекомендации в трее"}, "autoplay": {"Autoplay", "Автовоспроизведение"}, "volume": {"Volume", "Громкость"}, "mini": {"Mini player", "Мини-плеер"}, "name": {"Profile name", "Имя профиля"}, "save": {"Save", "Сохранить"}, "export": {"Create transfer QR", "Создать QR для переноса"}, "import": {"Import profile", "Импорт профиля"}, "code": {"Transfer code", "Код переноса"}, "payload": {"QR payload", "Данные QR"}, "noProfile": {"Create a profile first", "Сначала создай профиль"}, "artist": {"Artist", "Исполнитель"}, "openWiki": {"Open artist page", "Открыть страницу исполнителя"}, "next": {"Next", "Далее"}, "skip": {"Skip", "Пропустить"}, "intro1": {"Music on your terms", "Музыка на твоих условиях"}, "intro2": {"Discover your sound", "Открой свой звук"}, "intro3": {"Controls close at hand", "Управление под рукой"}, "introSub1": {"Add a music folder to start your library.", "Добавь папку с музыкой, чтобы начать."}, "introSub2": {"Your listening shapes My Wave.", "Твои прослушивания формируют Мою волну."}, "introSub3": {"Use the player, queue and tray from anywhere.", "Управляй плеером, очередью и треем."}, "finish": {"Finish", "Готово"}, "close": {"Close", "Закрыть"},
 }
@@ -312,7 +312,7 @@ func buildScene(v view, w, h int) scene {
 		if v.page == "qr" || v.page == "import" || v.page == "profile-edit" {
 			title = t("profile")
 		}
-		s.label(rect{80, 22, w - 160, 44}, strings.ToUpper(title), "accent", 13, true, true)
+		s.label(rect{80, 22, w - 160, 44}, title, "accent", 13, false, true)
 		if v.page == "full" {
 			s.flatButton(rect{w - 92, 22, 38, 44}, dislikeIcon(v.current.Disliked), "dislike-current", v.current.Disliked)
 			s.flatButton(rect{w - 48, 22, 38, 44}, likeIcon(v.current.Liked), "like-current", v.current.Liked)
@@ -522,7 +522,7 @@ func buildScene(v view, w, h int) scene {
 				hero := rect{content.X, cy, content.W, 64}
 				s.panel(hero, "hero", 16)
 				bw := min(184, hero.W/2)
-				s.label(rect{hero.X + 12, hero.Y + 4, hero.W - bw - 32, 20}, strings.ToUpper(t("wave")), "accent", 11, true, false)
+				s.label(rect{hero.X + 12, hero.Y + 4, hero.W - bw - 32, 20}, t("wave"), "accent", 12, false, false)
 				s.add(element{kind: "wave", box: rect{hero.X + 12, hero.Y + 25, hero.W - bw - 32, 30}, color: "accent"})
 				s.button(rect{hero.X + hero.W - bw - 10, hero.Y + 15, bw, 34}, t("playCompactWave"), "play_arrow", "play-wave", true)
 				cy += 72
@@ -531,14 +531,14 @@ func buildScene(v view, w, h int) scene {
 				hero := rect{content.X, cy, content.W, heroH}
 				s.panel(hero, "hero", 24)
 				if heroH < 220 || hero.W < 560 {
-					s.label(rect{hero.X + 16, hero.Y + 8, hero.W - 32, 18}, strings.ToUpper(t("wave")), "accent", 11, true, false)
+					s.label(rect{hero.X + 16, hero.Y + 8, hero.W - 32, 18}, t("wave"), "accent", 12, false, false)
 					s.add(element{kind: "text", box: rect{hero.X + 16, hero.Y + 28, hero.W - 32, 42}, text: t("waveTitle"), color: "text", size: 18, bold: true, wrap: true})
 					s.add(element{kind: "wave", box: rect{hero.X + 16, hero.Y + 72, hero.W - 32, min(24, hero.H-114)}, color: "accent"})
 					bw := min(205, (hero.W-42)*3/5)
 					s.button(rect{hero.X + 16, hero.Y + hero.H - 38, bw, 30}, t("playWave"), "play_arrow", "play-wave", true)
 					s.button(rect{hero.X + 24 + bw, hero.Y + hero.H - 38, min(125, hero.W-bw-40), 30}, t("now"), "", "full", false)
 				} else {
-					s.label(rect{hero.X + 28, hero.Y + 20, hero.W - 56, 22}, strings.ToUpper(t("wave")), "accent", 12, true, false)
+					s.label(rect{hero.X + 28, hero.Y + 20, hero.W - 56, 22}, t("wave"), "accent", 14, false, false)
 					s.label(rect{hero.X + 28, hero.Y + 48, hero.W - 56, 42}, t("waveTitle"), "text", 26, true, false)
 					s.add(element{kind: "wave", box: rect{hero.X + 28, hero.Y + 96, hero.W - 56, 66}, color: "accent"})
 					s.button(rect{hero.X + 28, hero.Y + 180, 220, 40}, t("playWave"), "play_arrow", "play-wave", true)

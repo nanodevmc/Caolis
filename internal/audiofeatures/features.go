@@ -44,6 +44,19 @@ func Extract(samples []float32, sampleRate int) []float32 {
 	counts := make([]int, FeatureCount)
 	window := make([]float64, fftSize)
 	frame := make([]complex128, fftSize)
+	// Frequency bins map to the same bands in every frame.
+	var bandForBin [fftSize / 2]int
+	for i := range bandForBin {
+		bandForBin[i] = -1
+	}
+	logRange := math.Log(high / low)
+	for bin := 1; bin < fftSize/2; bin++ {
+		frequency := float64(bin*sampleRate) / fftSize
+		if frequency < low || frequency > high {
+			continue
+		}
+		bandForBin[bin] = min(FeatureCount-1, int(math.Log(frequency/low)/logRange*FeatureCount))
+	}
 	for i := range window {
 		window[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i)/float64(fftSize-1))
 	}
@@ -54,13 +67,9 @@ func Extract(samples []float32, sampleRate int) []float32 {
 		}
 		fft(frame)
 		for bin := 1; bin < fftSize/2; bin++ {
-			frequency := float64(bin*sampleRate) / fftSize
-			if frequency < low || frequency > high {
+			band := bandForBin[bin]
+			if band < 0 {
 				continue
-			}
-			band := int(math.Log(frequency/low) / math.Log(high/low) * FeatureCount)
-			if band >= FeatureCount {
-				band = FeatureCount - 1
 			}
 			real, imaginary := real(frame[bin]), imag(frame[bin])
 			accumulated[band] += real*real + imaginary*imaginary

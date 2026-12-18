@@ -116,7 +116,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
@@ -171,10 +170,11 @@ import com.google.common.util.concurrent.ListenableFuture
 
 private var Lime by mutableStateOf(Color(0xFFC9F276))
 private var DeepLime by mutableStateOf(Color(0xFF8FBD3F))
-private val Ink = Color(0xFF10130D)
-private val SurfaceOne = Color(0xFF181C14)
-private val SurfaceTwo = Color(0xFF20251B)
-private val Muted = Color(0xFFA7B09C)
+private val Ink = Color(0xFF11140F)
+private val SurfaceOne = Color(0xFF191D17)
+private val SurfaceTwo = Color(0xFF22271E)
+private val HeroSurface = Color(0xFF262E20)
+private val Muted = Color(0xFFA5AD9D)
 
 private data class AudioOutput(val id: Int, val key: String, val label: String)
 private val LocalArtistClick = compositionLocalOf<(String) -> Unit> { {} }
@@ -693,8 +693,8 @@ private fun CaolisApp(
                             CaolisMark(Modifier.size(34.dp))
                             Spacer(Modifier.width(10.dp))
                             Column {
-                                Text("Caolis", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                                Text(text.tagline, color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+                                Text("Caolis", fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
+                                Text(text.tagline, color = Muted, fontSize = 11.sp)
                             }
                         }
                     }
@@ -823,9 +823,9 @@ private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy
     LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceTwo), shape = RoundedCornerShape(28.dp)) {
-                Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF29351C), SurfaceTwo, Ink))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(text.myWave.uppercase(), color = Lime, fontSize = 11.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-                    Text(text.waveHint, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Column(Modifier.fillMaxWidth().background(HeroSurface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(text.myWave, color = Lime, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(text.waveHint, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                     Waveform(Modifier.fillMaxWidth().height(100.dp), playing)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = onStartWave, enabled = tracks.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) {
@@ -896,7 +896,7 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
     ).padding(padding).padding(horizontal = 24.dp, vertical = 10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, text.back) }
-            Text(text.nowPlaying.uppercase(), color = Lime, fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Text(text.nowPlaying, color = Lime, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.size(48.dp))
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -924,7 +924,7 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
             }
             SeekControl(positionMs, durationMs, text, onSeek)
         }
-        Text("CAOLIS  ·  ${text.myWave.uppercase()}", color = Muted, fontSize = 10.sp, letterSpacing = 1.3.sp)
+        Text("Caolis · ${text.myWave}", color = Muted, fontSize = 12.sp)
     }
     if (showLyrics) AlertDialog(
         onDismissRequest = { showLyrics = false }, containerColor = SurfaceTwo,
@@ -1016,13 +1016,13 @@ private fun OnboardingScreen(step: Int, text: Copy, onNext: () -> Unit, onSkip: 
             Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CaolisMark(Modifier.size(42.dp))
-                    Text("CAOLIS  ·  0${step + 1} / 03", color = Lime, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    Text("Caolis · 0${step + 1} / 03", color = Lime, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Waveform(modifier = Modifier.fillMaxWidth().height(160.dp))
                     AnimatedContent(targetState = step, label = "intro-step") { current ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(text.introTitles[current], style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                            Text(text.introTitles[current], style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
                             Text(text.introBodies[current], color = Muted, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
@@ -1059,8 +1059,7 @@ private fun HomeScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(text.greeting, color = Muted, fontSize = 11.sp, letterSpacing = 1.6.sp)
-                Text(text.homeTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(text.homeTitle, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             }
         }
         item {
@@ -1070,15 +1069,15 @@ private fun HomeScreen(
             ) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(Color(0xFF29351C), SurfaceTwo, Color(0xFF1E2616))))
+                        .background(HeroSurface)
                         .padding(22.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(CaolisIcons.Audiotrack, null, tint = Lime, modifier = Modifier.size(16.dp))
-                            Text(text.noAccount, color = Lime, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                            Text(text.noAccount, color = Lime, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                         }
-                        Text(text.heroTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(text.heroTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                         Text(text.heroBody, color = Muted, style = MaterialTheme.typography.bodyMedium)
                         Button(onClick = onPickFolder, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) {
                             Icon(Icons.Rounded.Add, null)
@@ -1590,11 +1589,11 @@ private data class Copy(
 )
 
 private fun copy(language: String) = if (language == "ru") Copy(
-    tagline = "ЛИЧНАЯ МУЗЫКА", greeting = "ТВОЯ МУЗЫКАЛЬНАЯ ОРБИТА", home = "Главная", library = "Медиатека",
-    online = "Онлайн", forYou = "Для тебя", myWave = "Моя волна", waveHint = "Непрерывный поток музыки под твой вкус", playWave = "Запустить мою волну", nowPlaying = "Сейчас играет", settings = "Настройки", profile = "Профиль", back = "Назад",
-    searchLibrary = "Поиск в медиатеке", searchOnline = "Поиск открытой музыки", homeTitle = "Музыка, которая подходит тебе.",
-    heroTitle = "Твоя музыка — твоя орбита.", heroBody = "Добавь свою коллекцию. Caolis наведёт в ней порядок и будет учитывать твои предпочтения.",
-    noAccount = "БЕЗ АККАУНТА", addMusic = "Добавить музыку", emptyLibrary = "Медиатека пока пуста",
+    tagline = "Личная музыка", greeting = "Твоя музыка", home = "Главная", library = "Медиатека",
+    online = "Онлайн", forYou = "Для тебя", myWave = "Моя волна", waveHint = "Микс по твоим прослушиваниям", playWave = "Запустить мою волну", nowPlaying = "Сейчас играет", settings = "Настройки", profile = "Профиль", back = "Назад",
+    searchLibrary = "Поиск в медиатеке", searchOnline = "Поиск открытой музыки", homeTitle = "Твоя музыка",
+    heroTitle = "Твоя медиатека", heroBody = "Выбери папку с треками, чтобы добавить их в медиатеку.",
+    noAccount = "Без аккаунта", addMusic = "Добавить музыку", emptyLibrary = "Медиатека пока пуста",
     emptyLibraryBody = "Добавь папку, чтобы найти локальные треки.", localCollection = "Твоя коллекция", recent = "Недавно добавлено",
     recommendationHint = "Подборка учитывает твои прослушивания", noRecommendations = "Добавь музыку, чтобы получить рекомендации",
     searchOpenAudio = "Ищи полные треки с лицензией Creative Commons", noOnlineResults = "Открытые треки не найдены", searchFailed = "Поиск не выполнился. Проверь подключение и повтори.", retrySearch = "Повторить",
@@ -1613,11 +1612,11 @@ private fun copy(language: String) = if (language == "ru") Copy(
     openSource = "Открыть в каталоге", openArticle = "Читать в Википедии", artistUnavailable = "Справка об исполнителе не найдена.", artistTracks = "Треки исполнителя",
     license = "Лицензия", openLinkFailed = "Не удалось открыть ссылку",
 ) else Copy(
-    tagline = "PERSONAL AUDIO", greeting = "YOUR LISTENING SPACE", home = "Home", library = "Library", online = "Online",
-    forYou = "For you", myWave = "My Wave", waveHint = "A continuous mix shaped by your listening", playWave = "Play My Wave", nowPlaying = "Now playing", settings = "Settings", profile = "Profile", back = "Back", searchLibrary = "Search your library",
-    searchOnline = "Search open music", homeTitle = "Music that feels like yours.", heroTitle = "Make room for music that moves you.",
-    heroBody = "Bring your collection in. Caolis will keep it organised and learn what you enjoy as you listen.",
-    noAccount = "NO ACCOUNT REQUIRED", addMusic = "Add your music", emptyLibrary = "Your library is empty",
+    tagline = "Personal audio", greeting = "Your music", home = "Home", library = "Library", online = "Online",
+    forYou = "For you", myWave = "My Wave", waveHint = "A mix based on your listening", playWave = "Play My Wave", nowPlaying = "Now playing", settings = "Settings", profile = "Profile", back = "Back", searchLibrary = "Search your library",
+    searchOnline = "Search open music", homeTitle = "Your music", heroTitle = "Your library",
+    heroBody = "Choose a folder of tracks to add them to your library.",
+    noAccount = "No account required", addMusic = "Add your music", emptyLibrary = "Your library is empty",
     emptyLibraryBody = "Choose a folder to find local tracks.", localCollection = "Your collection", recent = "Recently added",
     recommendationHint = "Suggestions shaped by your listening", noRecommendations = "Add music to start getting recommendations",
     searchOpenAudio = "Find full tracks shared under Creative Commons licences", noOnlineResults = "No open tracks found", searchFailed = "Search failed. Check your connection and try again.", retrySearch = "Try again",

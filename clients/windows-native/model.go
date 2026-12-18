@@ -28,6 +28,9 @@ type lyricLookup interface {
 	Lookup(context.Context, lyrics.Query) (*lyrics.Record, error)
 }
 
+// Audio analysis is useful in the background and must not compete with playback.
+var audioAnalysisSlot = make(chan struct{}, 1)
+
 // model is mutated only on the UI thread. Workers return through post.
 type model struct {
 	root                                                string
@@ -834,7 +837,9 @@ func (m *model) analyse(id string, samples []float32) {
 		return
 	}
 	go func() {
-		features := audiofeatures.Extract(samples, sampleRate)
+		audioAnalysisSlot <- struct{}{}
+		features := extractBackgroundFeatures(samples)
+		<-audioAnalysisSlot
 		if len(features) != audiofeatures.FeatureCount {
 			return
 		}
