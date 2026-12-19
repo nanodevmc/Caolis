@@ -1690,6 +1690,7 @@ func (d *desktop) finishIntro() {
 }
 func (d *desktop) playWave() {
 	m := d.m
+	m.waveArtists = nil
 	m.wave = true
 	m.goPage("wave")
 	for _, t := range m.tracks {

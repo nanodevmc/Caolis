@@ -6,6 +6,14 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class RecommendationRankingTest {
+    @Test fun waveKeepsGuestArtistsAcrossSoloTracks() {
+        val duet = Track(id = "a", title = "Together", artist = "Madk1d, Cupsize", mediaUri = "")
+        val solo = Track(id = "b", title = "Solo", artist = "Madk1d", mediaUri = "")
+        val credits = RecommendationEngine.advanceWaveArtists(emptyList(), duet)
+        assertEquals(listOf("Madk1d", "Cupsize"), RecommendationEngine.advanceWaveArtists(credits, solo))
+        assertEquals(listOf("Madk1d", "Cupsize"), RecommendationEngine.discoverySeeds(listOf(solo), emptyMap(), duet))
+    }
+
     @Test fun discoveryIncludesGuestArtists() {
         val tracks = listOf(Track(id = "a", title = "Together", artist = "Madk1d, Cupsize", mediaUri = ""))
         assertEquals(listOf("madk1d", "Cupsize"), RecommendationEngine.discoverySeeds(tracks, mapOf("madk1d" to 5)))

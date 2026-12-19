@@ -17,6 +17,15 @@ internal class PlaybackSessionStore(context: Context) {
     private val prefs = context.getSharedPreferences("caolis-playback", Context.MODE_PRIVATE)
     private val settings = SettingsStore(context.applicationContext)
 
+    fun saveWaveArtists(artists: List<String>) {
+        prefs.edit().putString("waveArtists", JSONArray(artists).toString()).apply()
+    }
+
+    fun loadWaveArtists(): List<String> = runCatching {
+        val values = JSONArray(prefs.getString("waveArtists", "[]"))
+        (0 until values.length()).map { values.optString(it) }.filter(String::isNotBlank)
+    }.getOrDefault(emptyList())
+
     fun save(player: Player, includeQueue: Boolean) {
         val editor = prefs.edit()
         if (includeQueue) {
@@ -37,6 +46,7 @@ internal class PlaybackSessionStore(context: Context) {
                     .put("language", extras?.getString("language").orEmpty())
                     .put("duration", extras?.getInt("durationSeconds") ?: 0)
                     .put("preview", extras?.getBoolean("preview") ?: false)
+                    .put("wave", extras?.getBoolean("wave") ?: false)
                     .put("page", extras?.getString("pageUri").orEmpty())
                     .put("artists", JSONArray(extras?.getStringArrayList("artists").orEmpty())))
             }
@@ -67,6 +77,7 @@ internal class PlaybackSessionStore(context: Context) {
                     putString("language", item.optString("language"))
                     putInt("durationSeconds", item.optInt("duration"))
                     putBoolean("preview", item.optBoolean("preview"))
+                    putBoolean("wave", item.optBoolean("wave"))
                     putString("pageUri", item.optString("page").takeIf(String::isNotBlank))
                     putStringArrayList("artists", ArrayList((0 until artists.length()).map { artists.optString(it) }))
                 }

@@ -18,6 +18,7 @@ type Signals struct {
 	TrackSkipCounts    map[string]int
 	RecentlyPlayed     map[string]bool
 	CurrentTrack       string
+	CurrentArtists     []string
 	AudioProfile       []float32
 	DislikedTracks     map[string]bool
 	DislikedArtists    map[string]int
@@ -246,7 +247,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		copy(entries[1:best+1], entries[:best])
 		entries = entries[1:]
 	}
-	return ranked
+	return mixCurrentArtists(ranked, signals)
 }
 
 func sharedCredit(a, b []string) bool {

@@ -138,6 +138,7 @@ type rankingInput struct {
 		TrackSkipCounts  map[string]int `json:"trackSkipCounts"`
 		RecentlyPlayed   []string       `json:"recentlyPlayed"`
 		CurrentTrack     string         `json:"currentTrack"`
+		CurrentArtists   []string       `json:"currentArtists"`
 		AudioProfile     []float32      `json:"audioProfile"`
 	} `json:"signals"`
 }
@@ -178,6 +179,7 @@ func rankTracks(inputJSON string, features []byte) ([]recommend.RankedTrack, err
 		TrackSkipCounts:    input.Signals.TrackSkipCounts,
 		RecentlyPlayed:     stringSet(input.Signals.RecentlyPlayed),
 		CurrentTrack:       input.Signals.CurrentTrack,
+		CurrentArtists:     input.Signals.CurrentArtists,
 		AudioProfile:       input.Signals.AudioProfile,
 	}).WithDislikes(input.DislikedTracks)
 	return recommend.Rank(input.Tracks, signals), nil

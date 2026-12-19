@@ -11,8 +11,9 @@ import (
 // Session contains the queue and playback position. Local paths are resolved
 // against the library after scanning instead of being trusted from disk.
 type Session struct {
-	State State `json:"state"`
-	Wave  bool  `json:"wave"`
+	State       State    `json:"state"`
+	Wave        bool     `json:"wave"`
+	WaveArtists []string `json:"waveArtists,omitempty"`
 }
 
 type SessionStore struct{ path string }

@@ -197,6 +197,7 @@ class MainActivity : ComponentActivity() {
     private val playbackPosition = mutableLongStateOf(0L)
     private val playbackDuration = mutableLongStateOf(0L)
     private var nowPlaying by mutableStateOf<Track?>(null)
+    private var waveActive by mutableStateOf(false)
     private var analyzedFeatures by mutableStateOf<Pair<String, List<Float>>?>(null)
     private var analysisReadRevision = 0
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -274,7 +275,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppLogger.write(this, "INFO", "application startup")
         theme = SettingsStore(this).theme
-        setContent { CaolisTheme(theme) { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::seekTo, ::selectAudioOutput, ::scanProfileQr, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, likesRevision, historyRevision, nowPlaying, playing, playbackPosition, playbackDuration, theme, ::selectTheme, { moveTaskToBack(true) }, releases::showChangelog, releases::showUpdates) } }
+        setContent { CaolisTheme(theme) { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::seekTo, ::selectAudioOutput, ::scanProfileQr, ::appendWaveTracks, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, likesRevision, historyRevision, nowPlaying, waveActive, playing, playbackPosition, playbackDuration, theme, ::selectTheme, { moveTaskToBack(true) }, releases::showChangelog, releases::showUpdates) } }
         releases.showNewChangelog()
     }
 
@@ -311,6 +312,7 @@ class MainActivity : ComponentActivity() {
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                             val track = mediaItem?.let(::trackFromMediaItem)
                             nowPlaying = track
+                            waveActive = mediaItem?.mediaMetadata?.extras?.getBoolean("wave") == true
                             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !SettingsStore(this@MainActivity).autoplay) controller.pause()
                         }
 
@@ -320,6 +322,7 @@ class MainActivity : ComponentActivity() {
                         }
                     })
                     nowPlaying = controller.currentMediaItem?.let(::trackFromMediaItem)
+                    waveActive = controller.currentMediaItem?.mediaMetadata?.extras?.getBoolean("wave") == true
                     playing = controller.isPlaying
                     refreshAudioOutputs()
                 }
@@ -354,14 +357,23 @@ class MainActivity : ComponentActivity() {
         val index = playQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         controller.apply {
             repeatMode = if (wave) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
-            setMediaItems(playQueue.map(::mediaItem), index, 0L)
+            setMediaItems(playQueue.map { mediaItem(it, wave) }, index, 0L)
             prepare()
             play()
         }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun mediaItem(track: Track) = MediaItem.Builder()
+    private fun appendWaveTracks(tracks: List<Track>) {
+        val controller = mediaController ?: return
+        if (controller.currentMediaItem?.mediaMetadata?.extras?.getBoolean("wave") != true) return
+        val existing = (0 until controller.mediaItemCount).mapTo(mutableSetOf()) { controller.getMediaItemAt(it).mediaId }
+        val disliked = SettingsStore(this).dislikedTracks().mapTo(mutableSetOf()) { it.id }
+        val added = tracks.filter { it.isFullLength && it.mediaUri.isNotBlank() && it.id !in disliked && existing.add(it.id) }
+        if (added.isNotEmpty()) controller.addMediaItems(added.map { mediaItem(it, true) })
+    }
+
+    private fun mediaItem(track: Track, wave: Boolean) = MediaItem.Builder()
         .setMediaId(track.id)
         .setUri(track.mediaUri)
         .setCustomCacheKey(AudioCache.keyFor(track.mediaUri, track.source, track.preview))
@@ -375,6 +387,7 @@ class MainActivity : ComponentActivity() {
                 putString("language", track.language)
                 putInt("durationSeconds", track.durationSeconds)
                 putBoolean("preview", track.preview)
+                putBoolean("wave", wave)
                 putString("pageUri", track.pageUri?.toString())
                 putStringArrayList("artists", ArrayList(track.artistNames))
             }).build())
@@ -505,6 +518,7 @@ private fun CaolisApp(
     onSeekTo: (Long) -> Unit,
     onSelectAudioOutput: (String) -> Unit,
     onScanProfileQr: () -> Unit,
+    onWaveTracks: (List<Track>) -> Unit,
     audioOutputs: List<AudioOutput>,
     selectedAudioOutput: String,
     analyzedFeatures: Pair<String, List<Float>>?,
@@ -512,6 +526,7 @@ private fun CaolisApp(
     likesRevision: Int,
     historyRevision: Int,
     nowPlaying: Track?,
+    waveActive: Boolean,
     isPlaying: Boolean,
     playbackPosition: LongState,
     playbackDuration: LongState,
@@ -559,7 +574,7 @@ private fun CaolisApp(
     var library by remember { mutableStateOf<List<Track>>(emptyList()) }
     var online by remember { mutableStateOf<List<Track>>(emptyList()) }
     var discovered by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var discoveryAt by remember { mutableStateOf(0L) }
+    val discoveryTimes = remember { mutableMapOf<List<String>, Long>() }
     var query by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -670,20 +685,35 @@ private fun CaolisApp(
     val months by produceState(emptyList<MonthSummary>(), historyRevision) {
         value = withContext(Dispatchers.IO) { store.monthlySummaries() }
     }
-    val discoverySeeds = remember(library, history, profileImportRevision) {
-        RecommendationEngine.discoverySeeds(library, mergeCounts(store.artistPlays(), history.artists))
+    val waveCredits = remember { mutableListOf<String>() }
+    val currentArtists = remember(nowPlaying?.id, waveActive) {
+        val names = if (waveActive && nowPlaying != null) {
+            RecommendationEngine.advanceWaveArtists(waveCredits, nowPlaying)
+        } else nowPlaying?.artistNames.orEmpty()
+        waveCredits.clear()
+        if (waveActive) waveCredits.addAll(names)
+        names
     }
-    LaunchedEffect(page, discoverySeeds) {
-        if (page != Page.MY_WAVE || discoverySeeds.isEmpty() ||
-            System.currentTimeMillis() - discoveryAt < 15 * 60 * 1000L) return@LaunchedEffect
+    val discoverySeeds = remember(library, history, profileImportRevision, nowPlaying?.id, currentArtists) {
+        RecommendationEngine.discoverySeeds(library, mergeCounts(store.artistPlays(), history.artists),
+            nowPlaying?.copy(artists = currentArtists))
+    }
+    LaunchedEffect(page, waveActive, discoverySeeds) {
+        if ((!waveActive && page != Page.MY_WAVE) || discoverySeeds.isEmpty()) return@LaunchedEffect
+        val last = discoveryTimes[discoverySeeds] ?: 0L
+        if (System.currentTimeMillis() - last < 15 * 60 * 1000L) return@LaunchedEffect
         try {
             val tracks = onlineRepository.discover(discoverySeeds, store.likedIds())
-            if (tracks.isNotEmpty()) discovered = tracks
-            discoveryAt = System.currentTimeMillis()
+            if (tracks.isNotEmpty()) {
+                discovered = RecommendationEngine.mergeCandidates(tracks, discovered).take(1000)
+                if (waveActive) onWaveTracks(tracks)
+            }
+            if (discoveryTimes.size >= 64) discoveryTimes.clear()
+            discoveryTimes[discoverySeeds] = System.currentTimeMillis()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            discoveryAt = System.currentTimeMillis()
+            discoveryTimes[discoverySeeds] = System.currentTimeMillis()
             AppLogger.write(context, "WARN", "recommendation discovery failed", error)
         }
     }
@@ -698,6 +728,7 @@ private fun CaolisApp(
                 genrePlays = mergeCounts(store.genrePlays(), history.genres),
                 languagePlays = mergeCounts(store.languagePlays(), history.languages),
                 trackPlays = store.playCounts(), recentlyPlayed = emptySet(), currentTrackId = nowPlaying?.id,
+                currentArtists = currentArtists,
                 audioProfile = store.audioProfile(),
                 dislikedTracks = dislikedTracks,
             )

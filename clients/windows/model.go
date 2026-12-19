@@ -23,6 +23,7 @@ import (
 	"github.com/nanodevmc/caolis/internal/player"
 	"github.com/nanodevmc/caolis/internal/preferences"
 	"github.com/nanodevmc/caolis/internal/profile"
+	"github.com/nanodevmc/caolis/internal/recommend"
 	"github.com/nanodevmc/caolis/internal/searchquery"
 )
 
@@ -71,7 +72,10 @@ type model struct {
 	discoveryCancel                                     context.CancelFunc
 	discoveryAt                                         time.Time
 	discoveryRevision                                   uint64
-	waveDiscoveryRevision                               uint64
+	waveRankKey                                         recommendationKey
+	waveArtists                                         []string
+	discoveryKey                                        string
+	discoveryID                                         uint64
 	artist                                              string
 	autoPlayArtist                                      string
 	artistInfo                                          *online.ArtistInfo
@@ -166,6 +170,7 @@ func (m *model) scan() {
 					}
 					m.position = state.Position
 					m.wave = m.restored.Wave
+					m.waveArtists = m.restored.WaveArtists
 					if t, ok := m.current(); ok {
 						m.duration = float64(t.DurationSeconds)
 					}
@@ -722,6 +727,13 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 		t.Disliked = m.stats.IsDisliked(t.ID)
 	}
 	m.activeTrack, m.hasActive = t, true
+	if trackChanged && m.wave {
+		m.waveArtists = recommend.AdvanceWaveArtists(m.waveArtists, t)
+		m.refreshRecommendations()
+		m.discoverRecommendations()
+	} else if !m.wave {
+		m.waveArtists = nil
+	}
 	if m.loadCancel != nil {
 		m.loadCancel()
 	}
@@ -1069,7 +1081,7 @@ func (m *model) seek(fraction float64) {
 }
 
 func (m *model) save() {
-	session := player.Session{State: m.queue.Snapshot(), Wave: m.wave}
+	session := player.Session{State: m.queue.Snapshot(), Wave: m.wave, WaveArtists: m.waveArtists}
 	if m.sessionWriter != nil {
 		m.sessionWriter.save(session)
 	} else if err := m.sessions.Save(session); err != nil {

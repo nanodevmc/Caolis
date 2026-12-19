@@ -9,12 +9,20 @@ import java.nio.ByteOrder
 object RecommendationEngine {
     data class Reason(val kind: String, val value: String = "", val count: Int = 0)
 
-    fun discoverySeeds(tracks: List<Track>, plays: Map<String, Int>): List<String> {
+    fun advanceWaveArtists(previous: List<String>, current: Track): List<String> {
+        val names = current.artistNames.distinctBy { it.trim().lowercase() }
+        return if (names.size == 1 && previous.any { it.equals(names[0], ignoreCase = true) }) previous.toList() else names
+    }
+
+    fun discoverySeeds(tracks: List<Track>, plays: Map<String, Int>, current: Track? = null): List<String> {
         val names = linkedMapOf<String, String>()
+        val currentNames = current?.artistNames.orEmpty()
+        val limit = maxOf(5, currentNames.size).coerceAtMost(20)
         fun add(name: String) {
             val key = name.trim().lowercase()
-            if (key.isNotEmpty() && names.size < 5) names.putIfAbsent(key, name.trim())
+            if (key.isNotEmpty() && names.size < limit) names.putIfAbsent(key, name.trim())
         }
+        currentNames.forEach(::add)
         val heard = plays.entries.filter { it.value > 0 }.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
         heard.firstOrNull()?.let { splitArtists(it.key).forEach(::add) }
         tracks.take(128).forEach { it.artistNames.drop(1).forEach(::add) }
@@ -110,6 +118,7 @@ object RecommendationEngine {
         currentTrackId: String?,
         audioProfile: List<Float> = emptyList(),
         dislikedTracks: List<Track> = emptyList(),
+        currentArtists: List<String> = emptyList(),
     ): List<Track> {
         val dislikedIds = dislikedTracks.mapTo(mutableSetOf(), Track::id)
         val candidates = tracks.filterNot { it.id in dislikedIds }
@@ -149,6 +158,7 @@ object RecommendationEngine {
                     .put("trackPlayCounts", JSONObject(trackPlays))
                     .put("recentlyPlayed", JSONArray(recentlyPlayed))
                     .put("currentTrack", currentTrackId)
+                    .put("currentArtists", JSONArray(currentArtists))
                     .put("audioProfile", JSONArray(audioProfile)),
             )
         val response = Core.rankTrackIDsWithFeaturesJSON(input.toString(), featureBytes(candidates))

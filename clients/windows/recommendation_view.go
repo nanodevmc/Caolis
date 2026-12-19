@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -19,27 +20,50 @@ func (m *model) recommendationKey() recommendationKey {
 
 // Fetch a small set of artist samples only when My Wave is opened.
 func (m *model) discoverRecommendations() {
-	if m.closing || m.discoveryCancel != nil || time.Since(m.discoveryAt) < 15*time.Minute {
+	if m.closing {
 		return
 	}
 	signals := m.profileSignals(m.settings.SnapshotPreferences())
-	seeds := recommend.ArtistSeeds(m.rankedTracks, signals.ArtistPlays, 5)
+	current := m.activeTrack
+	if m.wave && len(m.waveArtists) > 0 {
+		current.Artists = m.waveArtists
+	}
+	seeds := recommend.WaveArtistSeeds(current, m.rankedTracks, signals.ArtistPlays, 20)
+	// With no playing song, keep discovery focused on a small set of seeds.
+	if !m.hasActive {
+		seeds = seeds[:min(5, len(seeds))]
+	} else if count := len(domain.ArtistNames(current)); len(seeds) > max(5, count) {
+		seeds = seeds[:max(5, count)]
+	}
 	if len(seeds) == 0 {
 		return
 	}
+	key := strings.ToLower(strings.Join(seeds, "\x00"))
+	if key == m.discoveryKey && (m.discoveryCancel != nil || time.Since(m.discoveryAt) < 15*time.Minute) {
+		return
+	}
+	if m.discoveryCancel != nil {
+		m.discoveryCancel()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-	m.discoveryCancel, m.discoveryAt = cancel, time.Now()
+	m.discoveryID++
+	id := m.discoveryID
+	m.discoveryCancel, m.discoveryAt, m.discoveryKey = cancel, time.Now(), key
 	go func() {
 		tracks := m.remote.DiscoverArtists(ctx, seeds)
 		cancel()
 		m.post(func() {
+			if id != m.discoveryID {
+				return
+			}
 			m.discoveryCancel = nil
 			if m.closing || len(tracks) == 0 {
 				return
 			}
-			m.discovered = tracks
+			m.discovered = recommend.MergeCandidates(tracks, m.discovered)
+			m.discovered = m.discovered[:min(1000, len(m.discovered))]
 			m.discoveryRevision++
-			if m.page == "home" || m.page == "wave" {
+			if m.page == "home" || m.page == "wave" || m.wave {
 				m.refreshRecommendations()
 				m.changed()
 			}
@@ -51,27 +75,39 @@ func (m *model) discoverRecommendations() {
 // worker, with only the newest result published to the UI thread.
 func (m *model) refreshRecommendations() {
 	key := m.recommendationKey()
+	visible := m.page == "home" || m.page == "wave"
+	current := m.activeTrack
+	if m.wave && len(m.waveArtists) > 0 {
+		current.Artists = m.waveArtists
+	}
 	if m.rankedTracks != nil && m.rankKey == key && time.Since(m.rankedAt) < time.Minute {
-		m.tracks = m.rankedTracks
+		if visible {
+			m.tracks = m.rankedTracks
+		}
+		m.updateWaveRecommendations(key, m.rankedTracks)
 		return
 	}
 	if m.local.Len() <= 1000 {
-		m.rankedTracks = m.buildRecommendations(key.current, m.discovered)
+		m.rankedTracks = m.buildRecommendations(current, m.discovered)
 		m.rankKey = key
 		m.rankedAt = time.Now()
-		m.tracks = m.rankedTracks
+		if visible {
+			m.tracks = m.rankedTracks
+		}
 		m.updateWaveRecommendations(key, m.rankedTracks)
 		return
 	}
 	// Retain the previous recommendation list while the new one is computed.
-	m.tracks = m.rankedTracks
+	if visible {
+		m.tracks = m.rankedTracks
+	}
 	if m.rankPending || m.closing {
 		return
 	}
 	m.rankPending = true
 	discovered := m.discovered
 	go func() {
-		tracks := m.buildRecommendations(key.current, discovered)
+		tracks := m.buildRecommendations(current, discovered)
 		m.post(func() {
 			m.rankPending = false
 			if m.closing {
@@ -96,18 +132,18 @@ func (m *model) refreshRecommendations() {
 }
 
 func (m *model) updateWaveRecommendations(key recommendationKey, tracks []domain.Track) {
-	if !m.wave || key.discovery == 0 || m.waveDiscoveryRevision == key.discovery {
+	if !m.wave || m.waveRankKey == key {
 		return
 	}
 	if m.queue.Status().CurrentID == "" {
 		return
 	}
 	m.queue.UpdateWaveUpcoming(tracks)
-	m.waveDiscoveryRevision = key.discovery
+	m.waveRankKey = key
 }
 
 // Stores publish immutable snapshots. This method may run on a worker.
-func (m *model) buildRecommendations(current string, discovered []domain.Track) []domain.Track {
+func (m *model) buildRecommendations(current domain.Track, discovered []domain.Track) []domain.Track {
 	all := recommend.MergeCandidates(m.local.All(), discovered)
 	cfg := m.settings.SnapshotForRanking()
 	disliked := m.stats.DislikedIDs()
@@ -133,7 +169,7 @@ func (m *model) buildRecommendations(current string, discovered []domain.Track) 
 		PreferredArtists: artists, PreferredGenres: genres,
 		ArtistPlayCounts: s.ArtistPlays, GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays,
 		TrackPlayCounts: s.TrackPlays, TrackSkipCounts: s.TrackSkips, RecentlyPlayed: s.RecentTracks,
-		CurrentTrack: current, AudioProfile: cfg.AudioProfile,
+		CurrentTrack: current.ID, CurrentArtists: domain.ArtistNames(current), AudioProfile: cfg.AudioProfile,
 	}.WithDislikes(s.Disliked))
 	tracks := make([]domain.Track, len(ranked))
 	for i, r := range ranked {

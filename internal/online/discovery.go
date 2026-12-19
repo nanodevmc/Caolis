@@ -18,12 +18,12 @@ func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.
 	add := func(name string) {
 		name = strings.TrimSpace(name)
 		key := strings.ToLower(name)
-		if len([]rune(name)) >= 2 && len([]rune(name)) <= 120 && !seenArtists[key] && len(seenArtists) < 8 {
+		if len([]rune(name)) >= 2 && len([]rune(name)) <= 120 && !seenArtists[key] && len(seenArtists) < max(12, min(len(seeds)+3, 24)) {
 			seenArtists[key] = true
 			pending = append(pending, name)
 		}
 	}
-	for _, seed := range seeds[:min(5, len(seeds))] {
+	for _, seed := range seeds[:min(20, len(seeds))] {
 		add(seed)
 	}
 	for len(pending) > 0 && ctx.Err() == nil {

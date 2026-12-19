@@ -38,12 +38,16 @@ import com.caolis.android.data.AppLogger
 import com.caolis.android.data.AudioFeatureAnalyzer
 import com.caolis.android.data.FeatureLearningQueue
 import com.caolis.android.data.TrackFeatureStore
+import com.caolis.android.data.RecommendationEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.asCoroutineDispatcher
 import java.util.concurrent.Executors
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.coroutines.coroutineContext
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -61,6 +65,70 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private var countedMediaId: String? = null
+    private val waveScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var waveJob: Job? = null
+    private var waveReordering = false
+    private var waveArtists: List<String> = emptyList()
+    private val refreshWave = Runnable { reorderWave() }
+
+    private fun scheduleWave() {
+        handler.removeCallbacks(refreshWave)
+        handler.postDelayed(refreshWave, 150L)
+    }
+
+    // Move only future items. The playing item and its decoder stay untouched.
+    private fun reorderWave() {
+        val player = mediaSession?.player ?: return
+        val current = player.currentMediaItem ?: return
+        if (current.mediaMetadata.extras?.getBoolean("wave") != true) {
+            if (waveArtists.isNotEmpty()) {
+                waveArtists = emptyList()
+                sessionStore.saveWaveArtists(waveArtists)
+            }
+            return
+        }
+        if (player.shuffleModeEnabled) return
+        val nextArtists = RecommendationEngine.advanceWaveArtists(waveArtists, WaveQueueMix.track(current, emptySet()))
+        if (nextArtists != waveArtists) {
+            waveArtists = nextArtists
+            sessionStore.saveWaveArtists(waveArtists)
+        }
+        val artists = waveArtists
+        val start = player.currentMediaItemIndex + 1
+        val end = minOf(player.mediaItemCount, start + 128)
+        if (start >= end) return
+        val items = (start until end).map(player::getMediaItemAt)
+        val original = items.map(MediaItem::mediaId)
+        waveJob?.cancel()
+        waveJob = waveScope.launch {
+            val order = try {
+                WaveQueueMix.order(current, items, SettingsStore(applicationContext), artists)
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                AppLogger.write(applicationContext, "WARN", "wave ordering failed", error)
+                return@launch
+            }
+            coroutineContext.ensureActive()
+            handler.post {
+                val active = mediaSession?.player ?: return@post
+                if (active.currentMediaItem?.mediaId != current.mediaId || active.currentMediaItemIndex + 1 != start ||
+                    active.mediaItemCount < end || (start until end).map { active.getMediaItemAt(it).mediaId } != original) return@post
+                val desired = (order + original).distinct()
+                if (desired == original) return@post
+                waveReordering = true
+                try {
+                    for ((offset, id) in desired.withIndex()) {
+                        val target = start + offset
+                        val from = (target until end).firstOrNull { active.getMediaItemAt(it).mediaId == id } ?: continue
+                        if (from != target) active.moveMediaItem(from, target)
+                    }
+                } finally {
+                    waveReordering = false
+                    sessionStore.save(active, true)
+                }
+            }
+        }
+    }
     private val featureDispatcher = Executors.newSingleThreadExecutor { task ->
         Thread({
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
@@ -89,7 +157,10 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == SettingsStore.KEY_LIKED) mediaSession?.let(::refreshButtons)
+        if (key == SettingsStore.KEY_LIKED) {
+            mediaSession?.let(::refreshButtons)
+            scheduleWave()
+        }
         if (key == SettingsStore.KEY_DISLIKED) {
             val player = mediaSession?.player
             if (player != null) {
@@ -97,6 +168,7 @@ class PlaybackService : MediaSessionService() {
                 for (index in player.mediaItemCount - 1 downTo 0) {
                     if (player.getMediaItemAt(index).mediaId in disliked) player.removeMediaItem(index)
                 }
+                scheduleWave()
             }
         }
     }
@@ -133,6 +205,7 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         sessionStore = PlaybackSessionStore(this)
+        waveArtists = sessionStore.loadWaveArtists()
         sessionStore.restore(player)
         prefetch = AudioPrefetch(this)
         player.setAudioAttributes(
@@ -143,12 +216,12 @@ class PlaybackService : MediaSessionService() {
             true,
         )
         player.addListener(object : Player.Listener {
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                if (!waveReordering && reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) scheduleWave()
+                if (!waveReordering) sessionStore.save(player, true)
+            }
             override fun onEvents(player: Player, events: Player.Events) {
                 prefetch.update(player)
-            }
-
-            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                sessionStore.save(player, true)
             }
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -175,6 +248,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                scheduleWave()
                 PlaybackDiagnostics.newItem(SystemClock.elapsedRealtime())
                 sessionStore.save(player, false)
                 fade.targetGain = 0f
@@ -211,6 +285,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        handler.removeCallbacks(refreshWave)
+        waveScope.cancel()
         prefetch.close()
         featureQueue.close()
         featureScope.cancel()

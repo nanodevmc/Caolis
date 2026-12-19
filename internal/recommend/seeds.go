@@ -7,6 +7,29 @@ import (
 	"github.com/nanodevmc/caolis/internal/domain"
 )
 
+// WaveArtistSeeds puts every current credit ahead of historical discovery.
+func WaveArtistSeeds(current domain.Track, tracks []domain.Track, plays map[string]int, limit int) []string {
+	if limit <= 0 {
+		return nil
+	}
+	var result []string
+	seen := make(map[string]bool)
+	add := func(name string) {
+		key := strings.ToLower(strings.TrimSpace(name))
+		if key != "" && !seen[key] && len(result) < limit {
+			seen[key] = true
+			result = append(result, strings.TrimSpace(name))
+		}
+	}
+	for _, name := range domain.ArtistNames(current) {
+		add(name)
+	}
+	for _, name := range ArtistSeeds(tracks, plays, limit) {
+		add(name)
+	}
+	return result
+}
+
 // ArtistSeeds includes guest credits so discovery can find their solo tracks.
 func ArtistSeeds(tracks []domain.Track, plays map[string]int, limit int) []string {
 	if limit <= 0 {
