@@ -181,7 +181,11 @@ func TestRenderScenesOffscreen(t *testing.T) {
 					}
 				}
 			}
-			if !varied || im.RGBAAt(pixels.Width-5, pixels.Height-5) != base {
+			corner := im.RGBAAt(pixels.Width-5, pixels.Height-5)
+			if page == "lyrics" {
+				corner = im.RGBAAt(5, pixels.Height-5)
+			}
+			if !varied || corner != base {
 				t.Errorf("%s at %d DPI: scene was not rendered", page, dpi)
 			}
 		}

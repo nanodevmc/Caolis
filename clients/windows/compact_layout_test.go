@@ -46,8 +46,8 @@ func TestResponsiveControlHitTargets(t *testing.T) {
 				for _, page := range []string{"home", "search", "artist", "settings", "profile", "outputs", "full", "lyrics"} {
 					v := view{page: page, lang: "ru", hasCurrent: current, current: track, tracks: []domain.Track{track}, artist: track.Artist, artistURL: "https://example.com", profile: "Name", overlayPage: "search"}
 					s := buildScene(v, width, height)
-					for _, e := range s.items {
-						if e.action == "" || e.kind == "row" {
+					for i, e := range s.items {
+						if !s.focusable(i) || e.kind == "row" {
 							continue
 						}
 						b := e.box

@@ -28,6 +28,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -63,7 +65,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -143,7 +144,6 @@ import com.caolis.android.data.AudioFeatureAnalyzer
 import com.caolis.android.data.ArtworkRepository
 import com.caolis.android.data.AppLogger
 import com.caolis.android.data.LocalAudioRepository
-import com.caolis.android.data.LyricsRepository
 import com.caolis.android.data.OpenAudioRepository
 import com.caolis.android.data.RecommendationEngine
 import com.caolis.android.data.SettingsStore
@@ -174,17 +174,18 @@ import com.caolis.android.playback.PlaybackWaveform
 import com.caolis.android.playback.PlaybackDiagnostics
 import com.google.common.util.concurrent.ListenableFuture
 
-private var Lime by mutableStateOf(Color(0xFFC9F276))
+internal var Lime by mutableStateOf(Color(0xFFC9F276))
 private var DeepLime by mutableStateOf(Color(0xFF8FBD3F))
 private val Ink = Color(0xFF11140F)
-private val SurfaceOne = Color(0xFF191D17)
-private val SurfaceTwo = Color(0xFF22271E)
+internal val SurfaceOne = Color(0xFF191D17)
+internal val SurfaceTwo = Color(0xFF22271E)
 private val HeroSurface = Color(0xFF262E20)
-private val Muted = Color(0xFFA5AD9D)
+internal val Muted = Color(0xFFA5AD9D)
 
 private data class AudioOutput(val id: Int, val key: String, val label: String)
 private data class ProviderDiagnostic(val count: Int, val elapsedMs: Long, val failed: Boolean)
 private val LocalArtistClick = compositionLocalOf<(String) -> Unit> { {} }
+private val LocalLyricsClick = compositionLocalOf<(Track) -> Unit> { {} }
 private val LocalFeedback = compositionLocalOf<Pair<Set<String>, (Track) -> Unit>?> { null }
 
 class MainActivity : ComponentActivity() {
@@ -526,19 +527,33 @@ private fun CaolisApp(
     val onlineRepository = remember { OpenAudioRepository() }
     var language by remember { mutableStateOf(store.language) }
     val navigation = remember { mutableStateListOf(Destination(Page.HOME)) }
+    var lyricsTrack by remember { mutableStateOf<Track?>(null) }
+    var lyricsVisible by remember { mutableStateOf(false) }
+    var lyricsFollowPlayer by remember { mutableStateOf(false) }
+    fun openLyrics(track: Track) {
+        lyricsFollowPlayer = nowPlaying?.id == track.id
+        lyricsTrack = track
+        lyricsVisible = true
+    }
+    LaunchedEffect(nowPlaying?.id, lyricsFollowPlayer) {
+        if (lyricsFollowPlayer && nowPlaying != null) lyricsTrack = nowPlaying
+    }
     val fullPlayer = navigation.last().page == Page.FULL_PLAYER
     val destination = if (fullPlayer && navigation.size > 1) navigation[navigation.lastIndex - 1] else navigation.last()
     val page = destination.page
     fun navigate(target: Page, artist: String? = null) {
+        lyricsVisible = false
         val next = Destination(target, artist)
         if (navigation.last() != next) navigation.add(next)
     }
     fun selectTab(target: Page) {
+        lyricsVisible = false
         navigation.clear()
         navigation.add(Destination(Page.HOME))
         if (target != Page.HOME) navigation.add(Destination(target))
     }
     fun goBack() {
+        lyricsVisible = false
         if (navigation.size > 1) navigation.removeAt(navigation.lastIndex) else onBackground()
     }
     var library by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -699,6 +714,7 @@ private fun CaolisApp(
     }
     CompositionLocalProvider(
         LocalArtistClick provides { name -> navigate(Page.ARTIST, name) },
+        LocalLyricsClick provides ::openLyrics,
         LocalFeedback provides (dislikedTracks.mapTo(mutableSetOf(), Track::id) to { track: Track ->
             store.setDisliked(track, dislikedTracks.none { it.id == track.id })
             feedbackRevision++
@@ -836,6 +852,21 @@ private fun CaolisApp(
             }
         }
     }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+        AnimatedVisibility(
+            visible = lyricsVisible,
+            enter = slideInHorizontally(tween(220, easing = CubicBezierEasing(.2f, 0f, 0f, 1f))) { it },
+            exit = slideOutHorizontally(tween(200, easing = CubicBezierEasing(.4f, 0f, 1f, 1f))) { it },
+        ) {
+            lyricsTrack?.let { track ->
+                LyricsDrawer(
+                    track = track, position = playbackPosition, followPlayer = lyricsFollowPlayer,
+                    text = text, onClose = { lyricsVisible = false },
+                )
+            }
+        }
+    }
+    BackHandler(enabled = lyricsVisible) { lyricsVisible = false }
     if (showOnboarding) {
         OnboardingScreen(
             step = onboardingStep,
@@ -924,45 +955,14 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
     val positionMs = position.longValue
     val durationMs = duration.longValue
     val context = LocalContext.current
+    val onLyrics = LocalLyricsClick.current
     val density = LocalDensity.current
     val collapseThreshold = with(density) { 72.dp.toPx() }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var draggingPlayer by remember { mutableStateOf(false) }
     val animatedOffset by animateFloatAsState(dragOffset, if (draggingPlayer) snap() else tween(220), label = "player-collapse")
     val dragState = rememberDraggableState { delta -> dragOffset = (dragOffset + delta).coerceAtLeast(0f) }
-    var showLyrics by remember(track?.id) { mutableStateOf(false) }
-    var lyrics by remember(track?.id) { mutableStateOf<String?>(null) }
-    var lyricsSource by remember(track?.id) { mutableStateOf("") }
-    var lyricsLoading by remember(track?.id) { mutableStateOf(false) }
-    var lyricsError by remember(track?.id) { mutableStateOf(false) }
-    var editLyricsSearch by remember(track?.id) { mutableStateOf(false) }
-    var lyricTitle by remember(track?.id) { mutableStateOf(track?.title.orEmpty()) }
-    var lyricArtist by remember(track?.id) { mutableStateOf(track?.artist.orEmpty()) }
-    var lyricsRevision by remember(track?.id) { mutableIntStateOf(0) }
     val ru = SettingsStore(context).language == "ru"
-    val timedLyrics = remember(lyrics) { parseTimedLyrics(lyrics.orEmpty()) }
-    val activeLyric = timedLyrics.indexOfLast { it.first <= positionMs }
-    val lyricList = rememberLazyListState()
-    LaunchedEffect(showLyrics, activeLyric, timedLyrics.size) { if (showLyrics && activeLyric >= 0) lyricList.animateScrollToItem(activeLyric) }
-    LaunchedEffect(showLyrics, track?.id, lyricsRevision) {
-        val selected = track ?: return@LaunchedEffect
-        if (showLyrics) {
-            lyricsLoading = true
-            lyricsError = false
-            lyrics = null
-            val title = lyricTitle.trim()
-            val artist = lyricArtist.trim()
-            val original = title == selected.title && artist == selected.artist
-            val result = withContext(Dispatchers.IO) {
-                runCatching { LyricsRepository.get(title, artist, if (original) selected.album else "", if (original) selected.durationSeconds else 0) }
-            }
-            lyrics = result.getOrNull()?.text
-            lyricsSource = result.getOrNull()?.source.orEmpty()
-            lyricsError = result.isFailure
-            AppLogger.write(context, if (result.isFailure) "WARN" else "INFO", if (result.isFailure) "lyrics lookup failed" else "lyrics lookup completed: found=${lyrics != null}", result.exceptionOrNull())
-            lyricsLoading = false
-        }
-    }
     Column(Modifier.fillMaxSize().graphicsLayer { translationY = animatedOffset }.draggable(
         state = dragState, orientation = Orientation.Vertical,
         onDragStarted = { draggingPlayer = true },
@@ -993,7 +993,7 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
                     }
                 }
             }
-            OutlinedButton(onClick = { showLyrics = true }, enabled = track != null) { Icon(CaolisIcons.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.lyricsButton) }
+            OutlinedButton(onClick = { track?.let(onLyrics) }, enabled = track != null) { Icon(CaolisIcons.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text(text.lyricsButton) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                 IconButton(onClick = onPrevious) { Icon(CaolisIcons.SkipPrevious, text.back, tint = Muted, modifier = Modifier.size(32.dp)) }
                 Button(onClick = onToggle, modifier = Modifier.size(68.dp), shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) { Icon(if (playing) CaolisIcons.Pause else Icons.Rounded.PlayArrow, text.play, modifier = Modifier.size(34.dp)) }
@@ -1003,53 +1003,8 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
         }
         Text("Caolis · ${text.myWave}", color = Muted, fontSize = 12.sp)
     }
-    if (showLyrics) AlertDialog(
-        onDismissRequest = { showLyrics = false }, containerColor = SurfaceTwo,
-        title = { Text(text.lyricsButton) },
-        text = {
-            Column(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (editLyricsSearch) {
-                    OutlinedTextField(lyricTitle, { lyricTitle = it }, singleLine = true, label = { Text(if (ru) "Название трека" else "Track title") })
-                    OutlinedTextField(lyricArtist, { lyricArtist = it }, singleLine = true, label = { Text(if (ru) "Исполнитель" else "Artist") })
-                    TextButton(onClick = { editLyricsSearch = false; lyricsRevision++ }, enabled = lyricTitle.isNotBlank()) {
-                        Text(if (ru) "Найти текст" else "Find lyrics")
-                    }
-                }
-                when {
-                    lyricsLoading -> Text(text.lyricsLoading, color = Muted)
-                    lyricsError -> Text(text.searchFailed, color = Muted)
-                    timedLyrics.isNotEmpty() -> {
-                        AnimatedContent(targetState = activeLyric, label = "active-lyric") { index ->
-                            Text(timedLyrics.getOrNull(index)?.second.orEmpty(), color = Lime, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
-                        }
-                        LazyColumn(state = lyricList, modifier = Modifier.heightIn(max = 380.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            items(timedLyrics.indices.toList(), key = { it }) { index ->
-                                Text(timedLyrics[index].second, color = if (index == activeLyric) Lime else Muted, fontWeight = if (index == activeLyric) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp))
-                            }
-                        }
-                    }
-                    else -> Text(lyrics ?: text.lyricsUnavailable, color = Muted)
-                }
-                TextButton(onClick = { editLyricsSearch = !editLyricsSearch }) {
-                    Text(if (ru) "Изменить запрос" else "Edit search")
-                }
-                if (lyricsSource.isNotBlank() && lyrics != null) Text(lyricsSource, color = Muted, fontSize = 11.sp)
-            }
-        },
-        confirmButton = { TextButton(onClick = { showLyrics = false }) { Text(text.back) } },
-    )
-}
 
-private fun parseTimedLyrics(raw: String): List<Pair<Long, String>> = raw.lineSequence().flatMap { line ->
-    val timeTags = Regex("\\[(\\d+):(\\d{2})(?:\\.(\\d{2,3}))?]").findAll(line).toList()
-    val words = Regex("\\[\\d+:\\d{2}(?:\\.\\d{2,3})?]").replace(line, "").trim()
-    if (words.isBlank()) emptyList() else timeTags.map { tag ->
-        val minutes = tag.groupValues[1].toLongOrNull() ?: 0L
-        val seconds = tag.groupValues[2].toLongOrNull() ?: 0L
-        val millis = tag.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
-        (minutes * 60_000L + seconds * 1_000L + millis) to words
-    }
-}.sortedBy { it.first }.toList()
+}
 
 @Composable
 private fun Waveform(modifier: Modifier = Modifier, playing: Boolean = false) {
@@ -1246,6 +1201,7 @@ private fun SectionTitle(title: String, subtitle: String) {
 private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onExplain: (() -> Unit)? = null, onLike: () -> Unit) {
     val context = LocalContext.current
     val feedback = LocalFeedback.current
+    val onLyrics = LocalLyricsClick.current
     Card(
         modifier = Modifier.fillMaxWidth().clickable {
             if (track.mediaUri.isNotBlank()) onPlay(track)
@@ -1282,8 +1238,10 @@ private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onExpla
                         tint = if (disliked) Lime else Muted)
                 }
             }
-            if (track.mediaUri.isNotBlank()) Icon(Icons.Rounded.PlayArrow, text.play, tint = Lime)
-            else Icon(CaolisIcons.OpenInNew, text.openSource, tint = Lime)
+            IconButton(onClick = { onLyrics(track) }, modifier = Modifier.size(36.dp)) {
+                Icon(CaolisIcons.LibraryMusic, text.lyricsButton, tint = Muted)
+            }
+            if (track.mediaUri.isBlank()) Icon(CaolisIcons.OpenInNew, text.openSource, tint = Lime)
         }
     }
 }
@@ -1686,7 +1644,7 @@ private fun CaolisTheme(theme: String, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors, content = content)
 }
 
-private data class Copy(
+internal data class Copy(
     val tagline: String, val greeting: String, val home: String, val library: String, val online: String, val forYou: String, val myWave: String, val waveHint: String, val playWave: String, val nowPlaying: String,
     val settings: String, val profile: String, val back: String, val searchLibrary: String, val searchOnline: String,
     val homeTitle: String, val heroTitle: String, val heroBody: String, val noAccount: String, val addMusic: String,

@@ -103,12 +103,19 @@ type desktop struct {
 	frames                      frameGate
 	searchQueued                bool
 	transition                  *playerTransition
+	drawer                      *lyricsDrawerTransition
 }
 
 type playerTransition struct {
 	started          time.Time
 	base, foreground scene
 	opening          bool
+}
+
+type lyricsDrawerTransition struct {
+	started  time.Time
+	from, to int
+	closing  bool
 }
 
 var systemParametersInfo = syscall.NewLazyDLL("user32.dll").NewProc("SystemParametersInfoW")
@@ -320,7 +327,12 @@ func (d *desktop) initSurface(s *surface) error {
 		if d.seekDragging {
 			pos = d.pendingSeek * dur
 		}
-		if tr := d.transition; !s.mini && tr != nil {
+		if tr := d.drawer; !s.mini && tr != nil && s.view.page == "lyrics" {
+			offset := drawerOffset(tr.from, tr.to, time.Since(tr.started))
+			base, panel := drawerPaintScenes(s.scene, offset)
+			d.r.paint(c, base, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
+			d.r.paint(c, panel, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
+		} else if tr := d.transition; !s.mini && tr != nil {
 			offset := slideOffset(s.scene.height, time.Since(tr.started), tr.opening)
 			d.r.paint(c, tr.base, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
 			d.r.paint(c, slideScene(tr.foreground, offset), update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
@@ -328,11 +340,11 @@ func (d *desktop) initSurface(s *surface) error {
 			d.r.paint(c, s.scene, update, s.hover, s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
 		}
 		if s.focus > 0 {
-			var i int
-			for _, e := range s.scene.items {
-				if e.action != "" {
-					i++
-					if i == s.focus {
+			var focus int
+			for i, e := range s.scene.items {
+				if s.scene.focusable(i) {
+					focus++
+					if focus == s.focus {
 						p := s.palette
 						d.r.fill(c, rect{e.box.X, e.box.Y, e.box.W, 2}, p["accent"], 0)
 						break
@@ -362,6 +374,9 @@ func (d *desktop) initSurface(s *surface) error {
 	w.SizeChanged().Attach(resize)
 	w.MouseDown().Attach(func(x, y int, b walk.MouseButton) {
 		if b != walk.LeftButton {
+			return
+		}
+		if !s.mini && d.drawer != nil {
 			return
 		}
 		_ = w.SetFocus()
@@ -442,6 +457,25 @@ func (d *desktop) initSurface(s *surface) error {
 		x, y = int(point.X), int(point.Y)
 		x, y = d.logical(w, x, y)
 		if d.m.page == "lyrics" {
+			if d.drawer != nil {
+				return
+			}
+			if !s.scene.drawerBounds.has(x, y) {
+				step := wheelScrollStep(delta, s.scene.basePixelScroll)
+				if s.scene.basePixelScroll && !s.scene.baseScrollArea.has(x, y) {
+					return
+				}
+				page := d.m.previousPage
+				offset := d.m.pageScroll[page]
+				if delta > 0 {
+					offset -= step
+				} else {
+					offset += step
+				}
+				d.m.pageScroll[page] = min(max(0, offset), s.scene.baseMaxScroll)
+				d.refresh()
+				return
+			}
 			if !s.scene.scrollArea.has(x, y) {
 				return
 			}
@@ -465,7 +499,7 @@ func (d *desktop) initSurface(s *surface) error {
 		switch k {
 		case walk.KeyEscape:
 			if !s.mini {
-				d.m.goPage("back")
+				d.action("back")
 			}
 		case walk.KeySpace:
 			d.m.toggle()
@@ -489,8 +523,8 @@ func (d *desktop) initSurface(s *surface) error {
 			}
 		case walk.KeyTab:
 			n := 0
-			for _, e := range s.scene.items {
-				if e.action != "" {
+			for i := range s.scene.items {
+				if s.scene.focusable(i) {
 					n++
 				}
 			}
@@ -500,8 +534,8 @@ func (d *desktop) initSurface(s *surface) error {
 			}
 		case walk.KeyReturn:
 			n := 0
-			for _, e := range s.scene.items {
-				if e.action != "" {
+			for i, e := range s.scene.items {
+				if s.scene.focusable(i) {
 					n++
 					if n == s.focus {
 						d.surfaceAction(s, e.action)
@@ -645,7 +679,7 @@ func (d *desktop) refreshSurface(s *surface) {
 	s.view = d.view(s.mini)
 	if !s.mini {
 		if s.view.page == "lyrics" && len(s.view.lyricLines) > 0 && b.Width >= 100 {
-			width := min(560, b.Width-48) - 52
+			width := lyricsDrawerBounds(b.Width, b.Height).W - 40
 			d.lyricLayout.prepare(d.m.lyricID, width, s.view.lyricLines)
 			s.view.wrappedLyrics, s.view.lyricStarts = d.lyricLayout.rows, d.lyricLayout.starts
 			s.view.lyricsWrapped = true
@@ -656,7 +690,13 @@ func (d *desktop) refreshSurface(s *surface) {
 	s.palette = colors(s.view.theme)
 	s.scene = buildScene(s.view, b.Width, b.Height)
 	if !s.mini && oldPage != "" && oldPage != s.view.page && oldScene.width == s.scene.width && oldScene.height == s.scene.height {
-		if (oldPage == "full" || s.view.page == "full") && clientAnimationsEnabled() {
+		if s.view.page == "lyrics" && clientAnimationsEnabled() {
+			d.transition = nil
+			tr := &lyricsDrawerTransition{started: time.Now(), from: s.scene.drawerBounds.W, to: 0}
+			d.drawer = tr
+			d.animateLyricsDrawer(tr)
+		} else if oldPage != "lyrics" && s.view.page != "lyrics" && (oldPage == "full" || s.view.page == "full") && clientAnimationsEnabled() {
+			d.drawer = nil
 			tr := &playerTransition{started: time.Now(), opening: s.view.page == "full"}
 			if tr.opening {
 				tr.base, tr.foreground = oldScene, s.scene
@@ -667,6 +707,7 @@ func (d *desktop) refreshSurface(s *surface) {
 			d.animatePlayerTransition(tr)
 		} else {
 			d.transition = nil
+			d.drawer = nil
 		}
 	} else if !s.mini && d.transition != nil {
 		// Keep the destination current when playback or artwork changes mid-slide.
@@ -680,6 +721,50 @@ func (d *desktop) refreshSurface(s *surface) {
 		d.m.scroll = min(max(0, d.m.scroll), s.scene.maxScroll)
 	}
 	_ = s.widget.Invalidate()
+}
+
+func (d *desktop) animateLyricsDrawer(tr *lyricsDrawerTransition) {
+	time.AfterFunc(16*time.Millisecond, func() {
+		if d.main == nil {
+			return
+		}
+		d.main.window.Synchronize(func() {
+			if d.exiting || d.drawer != tr {
+				return
+			}
+			if time.Since(tr.started) >= drawerTransitionDuration {
+				d.drawer = nil
+				if tr.closing && d.m.page == "lyrics" {
+					d.m.goPage("back")
+					return
+				}
+			} else {
+				d.animateLyricsDrawer(tr)
+			}
+			b := d.main.scene.drawerBounds
+			dpi := max(96, d.main.widget.DPI())
+			r := win.RECT{Left: int32(b.X * dpi / 96), Top: 0, Right: int32((b.X + b.W) * dpi / 96), Bottom: int32(b.H * dpi / 96)}
+			win.InvalidateRect(d.main.widget.Handle(), &r, false)
+		})
+	})
+}
+
+func (d *desktop) closeLyricsDrawer() {
+	if d.m.page != "lyrics" || d.drawer != nil && d.drawer.closing {
+		return
+	}
+	if !clientAnimationsEnabled() || d.main == nil || d.main.scene.drawerBounds.W <= 0 {
+		d.drawer = nil
+		d.m.goPage("back")
+		return
+	}
+	from := 0
+	if tr := d.drawer; tr != nil {
+		from = drawerOffset(tr.from, tr.to, time.Since(tr.started))
+	}
+	tr := &lyricsDrawerTransition{started: time.Now(), from: from, to: d.main.scene.drawerBounds.W, closing: true}
+	d.drawer = tr
+	d.animateLyricsDrawer(tr)
 }
 
 func (d *desktop) animatePlayerTransition(tr *playerTransition) {
@@ -776,6 +861,9 @@ func (d *desktop) invalidatePlayback(before float64, levelsChanged bool) {
 			if e.kind == "time" && e.text == "elapsed" {
 				dirty = int(before) != int(d.m.position)
 			}
+			if e.kind == "lyric-line" {
+				dirty = lyricVisualStep(e, before) != lyricVisualStep(e, d.m.position)
+			}
 			if !dirty {
 				continue
 			}
@@ -814,7 +902,7 @@ func (d *desktop) followLyrics(now time.Time) bool {
 	d.lastLyricIndex = index
 	row := d.main.scene.lyricRows[index]
 	b := d.main.scene.scrollArea
-	visible := max(1, (b.H-12)/34)
+	visible := max(1, b.H/34)
 	next := min(d.main.scene.maxScroll, max(0, row-visible/2))
 	if next == m.scroll {
 		return true
@@ -1262,6 +1350,10 @@ func (d *desktop) surfaceAction(s *surface, a string) {
 
 func (d *desktop) action(a string) {
 	m := d.m
+	if a == "back" && m.page == "lyrics" {
+		d.closeLyricsDrawer()
+		return
+	}
 	if strings.HasPrefix(a, "choice:") {
 		key := strings.TrimPrefix(a, "choice:")
 		switch m.page {

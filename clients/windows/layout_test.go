@@ -20,6 +20,9 @@ func TestInteractiveTargetsAtCommonSizes(t *testing.T) {
 				if e.action == "" {
 					continue
 				}
+				if page == "lyrics" && (e.action == "lyrics-panel" || s.drawerBounds.has(e.box.X+e.box.W/2, e.box.Y+e.box.H/2) && e.action != "back" && e.action != "edit-lyrics") {
+					continue
+				}
 				b := e.box
 				if e.clip != (rect{}) {
 					b = b.intersect(e.clip)
@@ -37,18 +40,21 @@ func TestInteractiveTargetsAtCommonSizes(t *testing.T) {
 	}
 }
 
-func TestLyricsModalBlocksBackground(t *testing.T) {
-	s := buildScene(view{page: "lyrics", overlayPage: "full", lang: "en", hasCurrent: true}, 1200, 720)
-	if action, _ := s.hit(45, 44); action != "" {
-		t.Fatalf("background action %q", action)
+func TestLyricsDrawerKeepsBackgroundInteractive(t *testing.T) {
+	s := buildScene(view{page: "lyrics", overlayPage: "home", lang: "en", hasCurrent: true}, 1200, 720)
+	if action, _ := s.hit(45, 138); action != "page:home" {
+		t.Fatalf("background navigation: %q", action)
+	}
+	if action, _ := s.hit(s.drawerBounds.X+5, 400); action != "lyrics-panel" {
+		t.Fatalf("drawer did not capture the click: %q", action)
 	}
 	var close, edit bool
 	for _, e := range s.items {
 		close = close || e.action == "back"
 		edit = edit || e.action == "edit-lyrics"
 	}
-	if !close || !edit || s.search.W != 0 {
-		t.Fatal("missing modal controls")
+	if !close || !edit || s.search.W == 0 {
+		t.Fatal("missing drawer controls")
 	}
 }
 
@@ -320,7 +326,7 @@ func TestWrappedLyricsKeepTimestampGroups(t *testing.T) {
 	s := buildScene(v, 800, 560)
 	active := 0
 	for _, e := range s.items {
-		if e.kind == "text" && e.color == "accent" && e.center {
+		if e.kind == "lyric-line" && lyricVisualStep(e, v.position) > 0 {
 			active++
 		}
 	}

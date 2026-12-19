@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -17,8 +18,56 @@ type lyricLine struct {
 }
 
 type lyricDisplayLine struct {
-	text   string
-	source int
+	text                 string
+	source               int
+	offset, chars, total int
+}
+
+// The drawer uses the same width for wrapping and painting.
+func lyricsDrawerBounds(width, height int) rect {
+	w := min(448, max(300, width*36/100))
+	w = min(width, w)
+	return rect{width - w, 0, w, height}
+}
+
+func timedLyricElement(e element, index int, rows []lyricDisplayLine, starts []int, lines []lyricLine, duration float64) element {
+	row := rows[index]
+	start := lines[row.source].at
+	next := sort.Search(len(lines)-row.source-1, func(i int) bool {
+		return lines[row.source+1+i].at > start
+	})
+	end := start + 4
+	if row.source+1+next < len(lines) {
+		end = lines[row.source+1+next].at
+	} else if duration > start {
+		end = duration
+	}
+	e.kind = "lyric-line"
+	e.lyricStart, e.lyricEnd = start, end
+	e.lyricOffset, e.lyricChars, e.lyricTotal = row.offset, row.chars, row.total
+	return e
+}
+
+// A negative result means the line is inactive. Counts are in Unicode runes.
+func lyricVisualStep(e element, position float64) int {
+	if position < e.lyricStart || position >= e.lyricEnd || e.lyricEnd <= e.lyricStart || e.lyricTotal <= 0 {
+		return -1
+	}
+	fraction := (position - e.lyricStart) / (e.lyricEnd - e.lyricStart)
+	return min(e.lyricChars, max(0, int(math.Ceil(fraction*float64(e.lyricTotal)))-e.lyricOffset))
+}
+
+func lyricPrefix(text string, count int) string {
+	if count <= 0 {
+		return ""
+	}
+	for i := range text {
+		if count == 0 {
+			return text[:i]
+		}
+		count--
+	}
+	return text
 }
 
 // Reuse wrapped rows across scrolls, playback updates and repaint requests.
@@ -67,7 +116,8 @@ func wrapLyrics(lines []lyricLine, width, size int) ([]lyricDisplayLine, []int) 
 		var text strings.Builder
 		used := 0
 		flush := func() {
-			rows = append(rows, lyricDisplayLine{text: text.String(), source: i})
+			value := text.String()
+			rows = append(rows, lyricDisplayLine{text: value, source: i, chars: utf8.RuneCountInString(value)})
 			text.Reset()
 			used = 0
 		}
@@ -94,6 +144,14 @@ func wrapLyrics(lines []lyricLine, width, size int) ([]lyricDisplayLine, []int) 
 		}
 		if text.Len() > 0 || len(rows) == starts[i] {
 			flush()
+		}
+		total := 0
+		for j := starts[i]; j < len(rows); j++ {
+			rows[j].offset = total
+			total += rows[j].chars
+		}
+		for j := starts[i]; j < len(rows); j++ {
+			rows[j].total = total
 		}
 	}
 	return rows, starts

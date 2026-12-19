@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -25,6 +24,8 @@ type element struct {
 	box, clip                             rect
 	size, radius                          int
 	bold, center, hasIcon, wrap           bool
+	lyricStart, lyricEnd                  float64
+	lyricOffset, lyricChars, lyricTotal   int
 }
 type scene struct {
 	items                    []element
@@ -33,6 +34,11 @@ type scene struct {
 	pixelScroll              bool
 	lyricRows                []int
 	volume                   float64
+	drawerStart              int
+	drawerBounds             rect
+	baseMaxScroll            int
+	basePixelScroll          bool
+	baseScrollArea           rect
 }
 
 func (s *scene) add(e element) {
@@ -92,6 +98,23 @@ func (s scene) hit(x, y int) (string, rect) {
 		}
 	}
 	return "", rect{}
+}
+
+func (s scene) focusable(index int) bool {
+	e := s.items[index]
+	if e.action == "" || e.action == "lyrics-panel" {
+		return false
+	}
+	if s.drawerBounds != (rect{}) && index < s.drawerStart {
+		b := e.box
+		if e.clip != (rect{}) {
+			b = b.intersect(e.clip)
+		}
+		if s.drawerBounds.has(b.X+b.W/2, b.Y+b.H/2) {
+			return false
+		}
+	}
+	return true
 }
 
 type view struct {
@@ -283,25 +306,34 @@ func buildScene(v view, w, h int) scene {
 		}
 		base.scroll = v.overlayScroll
 		s = buildScene(base, w, h)
-		for i := range s.items {
-			s.items[i].action = ""
+		s.baseMaxScroll, s.basePixelScroll, s.baseScrollArea = s.maxScroll, s.pixelScroll, s.scrollArea
+		s.drawerStart = len(s.items)
+		drawer := lyricsDrawerBounds(w, h)
+		s.drawerBounds = drawer
+		// Native search fields sit above the canvas. Hide the field if it would
+		// overlap the drawer, then restore it when the drawer closes.
+		if overlap := s.search.intersect(drawer); overlap.W > 0 && overlap.H > 0 {
+			s.search = rect{}
 		}
-		s.search = rect{}
 		s.maxScroll = 0
 		s.pixelScroll = false
-		s.add(element{kind: "scrim", box: rect{0, 0, w, h}})
-		dw, dh := min(560, w-48), min(628, h-48)
-		r := rect{(w - dw) / 2, (h - dh) / 2, dw, dh}
-		s.scrollArea = rect{r.X + 20, r.Y + 90, r.W - 40, r.H - 174}
-		s.panel(r, "surface", 24)
-		s.label(rect{r.X + 26, r.Y + 20, r.W - 52, 40}, t("lyrics"), "text", 25, true, false)
-		s.label(rect{r.X + 26, r.Y + 61, r.W - 52, 25}, v.lyricTitle+" · "+v.lyricArtist, "muted", 14, false, false)
+		r := drawer
+		s.scrollArea = rect{r.X + 20, 120, r.W - 40, max(1, h-194)}
+		s.panel(r, "surface", 0)
+		s.panel(rect{r.X, 0, 1, h}, "surface3", 0)
+		// Capture clicks on the panel before adding its controls.
+		s.add(element{kind: "target", box: r, action: "lyrics-panel"})
+		s.label(rect{r.X + 20, 16, r.W - 76, 36}, t("lyrics"), "text", 23, true, false)
+		s.flatButton(rect{r.X + r.W - 48, 16, 32, 36}, "close", "back", false)
+		s.add(element{kind: "text", box: rect{r.X + 20, 54, r.W - 40, 30}, text: v.lyricTitle, color: "text", size: 17, bold: true})
+		s.label(rect{r.X + 20, 84, r.W - 40, 24}, v.lyricArtist, "muted", 14, false, false)
+		s.panel(rect{r.X + 20, 112, r.W - 40, 1}, "surface3", 0)
 		rows, starts := v.wrappedLyrics, v.lyricStarts
 		if !v.lyricsWrapped {
-			rows, starts = wrapLyrics(v.lyricLines, r.W-52, 16)
+			rows, starts = wrapLyrics(v.lyricLines, r.W-40, 16)
 		}
 		s.lyricRows = starts
-		visible := max(1, (r.H-186)/34)
+		visible := max(1, s.scrollArea.H/34)
 		s.maxScroll = max(0, len(rows)-visible)
 		start := min(max(0, v.scroll), s.maxScroll)
 		if v.lyricLoading || len(v.lyricLines) == 0 {
@@ -309,25 +341,20 @@ func buildScene(v view, w, h int) scene {
 			if v.lyricLoading {
 				msg = t("loading")
 			}
-			s.label(rect{r.X + 26, r.Y + 94, r.W - 52, 48}, msg, "muted", 16, false, true)
+			s.add(element{kind: "text", box: rect{r.X + 20, 126, r.W - 40, 48}, text: msg, color: "muted", size: 16, wrap: true})
 		} else {
-			activeSource := -1
-			if v.lyricFollows && v.lyricLines[0].at >= 0 {
-				activeSource = sort.Search(len(v.lyricLines), func(i int) bool { return v.lyricLines[i].at > v.position }) - 1
-			}
 			for i := start; i < min(len(rows), start+visible); i++ {
 				line := rows[i]
-				active := line.source == activeSource
-				color := "muted"
-				if active {
-					color = "accent"
+				e := element{kind: "text", box: rect{r.X + 20, 122 + (i-start)*34, r.W - 40, 32}, text: line.text, color: "muted", size: 16}
+				if v.lyricFollows && v.lyricLines[line.source].at >= 0 {
+					e = timedLyricElement(e, i, rows, starts, v.lyricLines, v.duration)
 				}
-				s.label(rect{r.X + 26, r.Y + 94 + (i-start)*34, r.W - 52, 32}, line.text, color, 16, active, true)
+				s.add(e)
 			}
 		}
-		s.label(rect{r.X + 26, r.Y + r.H - 82, r.W - 52, 22}, v.lyricSource, "muted", 12, false, false)
-		s.button(rect{r.X + r.W - 272, r.Y + r.H - 52, 164, 38}, t("editQuery"), "edit", "edit-lyrics", false)
-		s.button(rect{r.X + r.W - 100, r.Y + r.H - 52, 80, 38}, t("close"), "", "back", false)
+		s.panel(rect{r.X + 20, h - 64, r.W - 40, 1}, "surface3", 0)
+		s.label(rect{r.X + 20, h - 54, max(0, r.W-190), 34}, v.lyricSource, "muted", 12, false, false)
+		s.button(rect{r.X + r.W - 166, h - 54, 146, 36}, t("editQuery"), "edit", "edit-lyrics", false)
 		return s
 	}
 	if v.page == "full" || v.page == "qr" {

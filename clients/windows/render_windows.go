@@ -340,6 +340,13 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 				flags |= walk.TextCenter
 			}
 			_ = c.DrawText(e.text, r.font(e.size, e.bold, false), p[e.color], wr(e.box), flags)
+		case "lyric-line":
+			flags := walk.TextVCenter | walk.TextSingleLine | walk.TextEndEllipsis | walk.TextNoPrefix
+			font := r.font(e.size, false, false)
+			_ = c.DrawText(e.text, font, p["muted"], wr(e.box), flags)
+			if step := lyricVisualStep(e, position); step > 0 {
+				_ = c.DrawText(lyricPrefix(e.text, step), font, p["accent"], wr(e.box), flags)
+			}
 		case "icon":
 			if glyph, ok := r.icons[e.text]; ok {
 				_ = c.DrawText(string(glyph), r.font(e.size, false, true), p[e.color], wr(e.box), walk.TextVCenter|walk.TextSingleLine|walk.TextCenter|walk.TextNoPrefix)

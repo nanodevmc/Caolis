@@ -190,6 +190,19 @@ func (m *model) current() (domain.Track, bool) {
 }
 
 func (m *model) goPage(page string) {
+	// Navigation from the visible page behind the lyrics drawer should
+	// preserve that page as the history entry.
+	if m.page == "lyrics" && page != "back" && page != "lyrics" {
+		base := m.previousPage
+		if base == "" || base == "lyrics" {
+			base = "home"
+		}
+		if n := len(m.history); n > 0 && m.history[n-1] == base {
+			m.history = m.history[:n-1]
+		}
+		m.pageScroll["lyrics"] = m.scroll
+		m.page, m.scroll = base, m.pageScroll[base]
+	}
 	if page == "back" {
 		page = "home"
 		if n := len(m.history); n > 0 {
@@ -1088,9 +1101,11 @@ func (m *model) openLyrics() {
 func (m *model) openLyricsFor(t domain.Track) {
 	current, ok := m.current()
 	m.lyricFollow = ok && t.ID != "" && current.ID == t.ID
+	if m.page == "lyrics" {
+		m.scroll = 0
+	}
 	m.requestLyrics(t)
 	m.goPage("lyrics")
-	m.scroll = 0
 }
 
 func (m *model) followLyricsFor(t domain.Track, trackChanged bool) {

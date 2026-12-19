@@ -88,7 +88,7 @@ func TestLyricsFollowWrappedRowsWhilePaused(t *testing.T) {
 	if !d.followLyrics(time.Now()) {
 		t.Fatal("paused lyrics did not move to the active line")
 	}
-	visible := max(1, (s.scrollArea.H-12)/34)
+	visible := max(1, s.scrollArea.H/34)
 	want := min(s.maxScroll, max(0, s.lyricRows[20]-visible/2))
 	if m.scroll != want || m.scroll <= 20 {
 		t.Fatalf("wrapped position: got %d, want %d", m.scroll, want)
