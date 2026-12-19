@@ -57,12 +57,12 @@ func configureMiniWindow(w *walk.MainWindow) {
 
 // Keep the floating player above ordinary windows without stealing focus.
 func keepMiniOnTop(h win.HWND) bool {
-	for attempt := 0; attempt < 5; attempt++ {
+	for attempt := 0; attempt < 20; attempt++ {
 		win.SetWindowPos(h, win.HWND_TOPMOST, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
 		if uint32(win.GetWindowLong(h, win.GWL_EXSTYLE))&win.WS_EX_TOPMOST != 0 {
 			return true
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 	return false
 }
