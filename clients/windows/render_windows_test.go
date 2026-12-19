@@ -84,6 +84,9 @@ func TestRenderScenesOffscreen(t *testing.T) {
 		for _, lang := range []string{"ru", "en"} {
 			for _, page := range []string{"home", "search", "wave", "artist", "settings", "profile", "statistics", "diagnostics", "why", "full", "lyrics"} {
 				v := view{page: page, lang: lang, theme: "dark-lime", current: track, hasCurrent: true, tracks: []domain.Track{track}, artist: track.Artist, artistSummary: "Описание исполнителя и найденные треки.", artistURL: "https://example.com", profile: "Listener", overlayPage: "search", lyricTitle: track.Title, lyricArtist: track.Artist, lyricSource: "LRCLIB", lyricLines: lines, lyricFollows: true, position: 12, duration: 269}
+				if page == "lyrics" {
+					v.overlayPage = "full"
+				}
 				v.infoLines = []string{"Listening statistics · 2026-12", "Artist · 12"}
 				s := buildScene(v, size[0], size[1])
 				for _, e := range s.items {
@@ -187,6 +190,50 @@ func TestRenderScenesOffscreen(t *testing.T) {
 			}
 			if !varied || corner != base {
 				t.Errorf("%s at %d DPI: scene was not rendered", page, dpi)
+			}
+		}
+	}
+	// Render intermediate animation frames using the same painter as the window.
+	const frameWidth, frameHeight = 1200, 720
+	v := view{page: "home", lang: "ru", theme: "dark-lime", current: track, hasCurrent: true, duration: 269}
+	base := buildScene(v, frameWidth, frameHeight)
+	v.page = "full"
+	full := buildScene(v, frameWidth, frameHeight)
+	under, player, ok := playerMorphScenes(base, full, 0.5)
+	if !ok {
+		t.Fatal("missing player transition")
+	}
+	v.page, v.overlayPage, v.lyricLines, v.lyricFollows = "lyrics", "full", lines, true
+	drawer := buildScene(v, frameWidth, frameHeight)
+	content, panel := drawerPaintScenes(drawer, drawer.drawerBounds.W/2, v)
+	for name, layers := range map[string][]scene{"player-morph": {under, player}, "lyrics-slide": {content, panel}} {
+		bitmap, err := walk.NewBitmapForDPI(walk.Size{Width: frameWidth, Height: frameHeight}, 96)
+		if err != nil {
+			t.Fatal(err)
+		}
+		canvas, err := walk.NewCanvasFromImage(bitmap)
+		if err != nil {
+			bitmap.Dispose()
+			t.Fatal(err)
+		}
+		for _, layer := range layers {
+			r.paint(canvas, layer, walk.Rectangle{}, "", colors(v.theme), v.levels, false, 0, "", 0, v.duration)
+		}
+		im, err := canvasImage(canvas)
+		canvas.Dispose()
+		bitmap.Dispose()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dir != "" {
+			f, err := os.Create(filepath.Join(dir, name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = png.Encode(f, im)
+			closeErr := f.Close()
+			if err != nil || closeErr != nil {
+				t.Fatalf("write transition frame: %v, %v", err, closeErr)
 			}
 		}
 	}

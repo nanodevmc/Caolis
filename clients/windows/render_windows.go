@@ -51,7 +51,15 @@ func colors(theme string) palette {
 	for k, v := range m {
 		p[k] = hexColor(v)
 	}
+	p["lyric-near"] = mixColor(p["surface"], p["text"], 0.72)
+	p["lyric-mid"] = mixColor(p["surface"], p["text"], 0.56)
+	p["lyric-far"] = mixColor(p["surface"], p["text"], 0.42)
 	return p
+}
+
+func mixColor(background, foreground walk.Color, amount float64) walk.Color {
+	channel := func(a, b byte) byte { return byte(float64(a) + (float64(b)-float64(a))*amount + 0.5) }
+	return walk.RGB(channel(background.R(), foreground.R()), channel(background.G(), foreground.G()), channel(background.B(), foreground.B()))
 }
 
 var gdi = syscall.NewLazyDLL("gdi32.dll")
@@ -286,6 +294,16 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 		if update.Width > 0 && update.Height > 0 && (e.box.X >= update.X+update.Width || e.box.Y >= update.Y+update.Height || e.box.X+e.box.W <= update.X || e.box.Y+e.box.H <= update.Y) {
 			continue
 		}
+		paintColor := func(key string) walk.Color {
+			c := p[key]
+			if e.action == hover && strings.HasPrefix(e.action, "lyric-seek:") {
+				c = p["accent"]
+			}
+			if e.fade > 0 && e.fadeBg != "" {
+				c = mixColor(p[e.fadeBg], c, 1-e.fade)
+			}
+			return c
+		}
 		switch e.kind {
 		case "time":
 			value := position
@@ -296,7 +314,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 			if e.center {
 				flags |= walk.TextCenter
 			}
-			_ = c.DrawText(clockText(value), r.font(e.size, false, false), p[e.color], wr(e.box), flags)
+			_ = c.DrawText(clockText(value), r.font(e.size, false, false), paintColor(e.color), wr(e.box), flags)
 		case "seekbar":
 			b := e.box
 			x := b.X + seekPixel(position, duration, b.W)
@@ -320,8 +338,8 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 			}
 			r.fill(c, e.box, bg, e.radius)
 		case "panel", "button":
-			if e.kind != "button" || !r.roundButton(c, e.box, p[e.background], e.radius) {
-				r.fill(c, e.box, p[e.background], e.radius)
+			if e.kind != "button" || e.fade > 0 || !r.roundButton(c, e.box, p[e.background], e.radius) {
+				r.fill(c, e.box, paintColor(e.background), e.radius)
 			}
 			if e.kind == "button" && e.text != "" {
 				b := e.box
@@ -329,7 +347,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 					b.X += 38
 					b.W -= 42
 				}
-				_ = c.DrawText(e.text, r.font(e.size, false, false), p[e.color], wr(b), walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis|walk.TextNoPrefix|walk.TextCenter)
+				_ = c.DrawText(e.text, r.font(e.size, false, false), paintColor(e.color), wr(b), walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis|walk.TextNoPrefix|walk.TextCenter)
 			}
 		case "text":
 			flags := walk.TextVCenter | walk.TextSingleLine | walk.TextEndEllipsis | walk.TextNoPrefix
@@ -339,17 +357,17 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 			if e.center {
 				flags |= walk.TextCenter
 			}
-			_ = c.DrawText(e.text, r.font(e.size, e.bold, false), p[e.color], wr(e.box), flags)
+			_ = c.DrawText(e.text, r.font(e.size, e.bold, false), paintColor(e.color), wr(e.box), flags)
 		case "lyric-line":
 			flags := walk.TextVCenter | walk.TextSingleLine | walk.TextEndEllipsis | walk.TextNoPrefix
 			font := r.font(e.size, false, false)
-			_ = c.DrawText(e.text, font, p["muted"], wr(e.box), flags)
+			_ = c.DrawText(e.text, font, paintColor(e.color), wr(e.box), flags)
 			if step := lyricVisualStep(e, position); step > 0 {
 				_ = c.DrawText(lyricPrefix(e.text, step), font, p["accent"], wr(e.box), flags)
 			}
 		case "icon":
 			if glyph, ok := r.icons[e.text]; ok {
-				_ = c.DrawText(string(glyph), r.font(e.size, false, true), p[e.color], wr(e.box), walk.TextVCenter|walk.TextSingleLine|walk.TextCenter|walk.TextNoPrefix)
+				_ = c.DrawText(string(glyph), r.font(e.size, false, true), paintColor(e.color), wr(e.box), walk.TextVCenter|walk.TextSingleLine|walk.TextCenter|walk.TextNoPrefix)
 			}
 		case "logo":
 			if r.logo != nil {
@@ -381,7 +399,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 				}
 				h := max(3, int(float64(e.box.H)*amp))
 				x := e.box.X + int(float64(i)*step)
-				r.fill(c, rect{x, e.box.Y + (e.box.H-h)/2, max(2, int(step*0.49)), h}, p[e.color], 2)
+				r.fill(c, rect{x, e.box.Y + (e.box.H-h)/2, max(2, int(step*0.49)), h}, paintColor(e.color), 2)
 			}
 		case "qr":
 			r.fill(c, e.box, hexColor(0xffffff), 8)

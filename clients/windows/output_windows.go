@@ -20,6 +20,9 @@ const (
 	decodeChunkSize = 8192
 	decodeQueueSize = 48
 	prebufferChunks = 4
+	rebufferChunks  = 12
+	// Give the shared-mode audio endpoint time to survive scheduler delays.
+	devicePeriodMS = 80
 )
 
 var performanceCounter = syscall.NewLazyDLL("kernel32.dll").NewProc("QueryPerformanceCounter")
@@ -72,6 +75,8 @@ func newDecodePipe(source *pcmSource) *decodePipe {
 	go func() {
 		defer close(p.done)
 		defer close(p.chunks)
+		// Decode ahead on a separate thread. The device callback never decodes.
+		defer lockThreadPriority(1)()
 		for {
 			var buf []byte
 			select {
@@ -130,6 +135,7 @@ type audioOutput struct {
 	current                 []byte
 	currentBuffer           []byte
 	buffering               bool
+	rebuffering             bool
 	position                int64
 	playing, ended          bool
 	failure                 error
@@ -209,7 +215,10 @@ func (a *audioOutput) openDevice(id string) error {
 	cfg.SampleRate = sampleRate
 	cfg.Playback.Format = malgo.FormatS16
 	cfg.Playback.Channels = 2
-	cfg.PeriodSizeInMilliseconds = 40
+	cfg.PeriodSizeInMilliseconds = devicePeriodMS
+	cfg.Periods = 3
+	// fill clears the output itself, including on pause and underrun.
+	cfg.NoPreSilencedOutputBuffer = 1
 	if id != "" {
 		parsed, err := malgo.ParseDeviceID(id)
 		if err != nil {
@@ -249,10 +258,14 @@ func (a *audioOutput) fill(out []byte) {
 			finished = true
 		default:
 		}
-		if len(a.pipe.chunks) < prebufferChunks && !finished {
+		minimum := prebufferChunks
+		if a.rebuffering {
+			minimum = rebufferChunks
+		}
+		if len(a.pipe.chunks) < minimum && !finished {
 			return
 		}
-		a.buffering = false
+		a.buffering, a.rebuffering = false, false
 	}
 	for len(out) > 0 {
 		if len(a.current) == 0 {
@@ -266,7 +279,7 @@ func (a *audioOutput) fill(out []byte) {
 				a.current = chunk
 				a.currentBuffer = chunk
 			default:
-				a.buffering = true
+				a.buffering, a.rebuffering = true, true
 				a.underruns++
 				return // underrun: emit silence without advancing the clock
 			}
@@ -315,7 +328,7 @@ func (a *audioOutput) stop() {
 	a.pipe = nil
 	a.current = nil
 	a.currentBuffer = nil
-	a.buffering = false
+	a.buffering, a.rebuffering = false, false
 	a.playing = false
 	a.ended = false
 	a.failure = nil
@@ -367,7 +380,7 @@ func (a *audioOutput) start(source *pcmSource, pos, volume float64, play bool) e
 	p := newDecodePipe(source)
 	a.mu.Lock()
 	a.pipe = p
-	a.buffering = true
+	a.buffering, a.rebuffering = true, false
 	a.position = int64(pos*sampleRate) * bytesPerFrame
 	a.playing = play
 	a.mu.Unlock()
@@ -400,7 +413,7 @@ func (a *audioOutput) seek(seconds float64) error {
 	a.pipe = nil
 	a.current = nil
 	a.currentBuffer = nil
-	a.buffering = false
+	a.buffering, a.rebuffering = false, false
 	a.ended = false
 	a.failure = nil
 	a.levels = [64]float64{}
@@ -417,7 +430,7 @@ func (a *audioOutput) seek(seconds float64) error {
 		p = newDecodePipe(a.source)
 		a.mu.Lock()
 		a.pipe = p
-		a.buffering = true
+		a.buffering, a.rebuffering = true, false
 		a.position = previous
 		a.mu.Unlock()
 		return err
@@ -425,7 +438,7 @@ func (a *audioOutput) seek(seconds float64) error {
 	p = newDecodePipe(a.source)
 	a.mu.Lock()
 	a.pipe = p
-	a.buffering = true
+	a.buffering, a.rebuffering = true, false
 	a.position = pos
 	a.mu.Unlock()
 	return nil

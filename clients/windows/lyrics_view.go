@@ -25,9 +25,32 @@ type lyricDisplayLine struct {
 
 // The drawer uses the same width for wrapping and painting.
 func lyricsDrawerBounds(width, height int) rect {
-	w := min(448, max(300, width*36/100))
+	w := min(448, max(260, width*34/100))
+	// The minimum window width is 720. Keep room for the player at that size.
+	w = min(w, max(200, width-460))
 	w = min(width, w)
 	return rect{width - w, 0, w, height}
+}
+
+func activeLyricIndex(lines []lyricLine, position float64) int {
+	return sort.Search(len(lines), func(i int) bool { return lines[i].at > position }) - 1
+}
+
+func lyricDistanceColor(index, active int) string {
+	if active < 0 {
+		return "muted"
+	}
+	distance := max(index-active, active-index)
+	switch {
+	case distance == 0:
+		return "text"
+	case distance <= 1:
+		return "lyric-near"
+	case distance <= 3:
+		return "lyric-mid"
+	default:
+		return "lyric-far"
+	}
 }
 
 func timedLyricElement(e element, index int, rows []lyricDisplayLine, starts []int, lines []lyricLine, duration float64) element {

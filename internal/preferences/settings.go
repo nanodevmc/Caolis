@@ -22,6 +22,7 @@ type Settings struct {
 	QuickActions        []string             `json:"quickActions"`
 	Theme               string               `json:"theme"`
 	Language            string               `json:"language"`
+	Animations          string               `json:"animations"`
 	ProfileName         string               `json:"profileName"`
 	HideToTrayOnClose   bool                 `json:"hideToTrayOnClose"`
 	KeepRecommendations bool                 `json:"keepRecommendationsInTray"`
@@ -41,6 +42,7 @@ func Default() Settings {
 		QuickActions:        []string{"like", "queue", "open-app", "settings"},
 		Theme:               "dark-lime",
 		Language:            "en",
+		Animations:          "on",
 		ProfileName:         "",
 		HideToTrayOnClose:   true,
 		KeepRecommendations: true,
@@ -175,6 +177,12 @@ func (s *Store) write(settings Settings) error {
 }
 
 func normalize(s *Settings) error {
+	if s.Animations == "" {
+		s.Animations = "on"
+	}
+	if !slices.Contains([]string{"on", "off", "system"}, s.Animations) {
+		return errors.New("animations must be on, off or system")
+	}
 	if s.Theme == "" {
 		s.Theme = "dark-lime"
 	}

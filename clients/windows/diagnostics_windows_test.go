@@ -28,7 +28,7 @@ func TestAudioBufferRecoveryUnderLoad(t *testing.T) {
 	if a.position != pos || a.diagnostics().Underruns != 1 {
 		t.Fatal("buffering advanced playback or counted duplicate underruns")
 	}
-	for i := 0; i < prebufferChunks; i++ {
+	for i := 0; i < rebufferChunks; i++ {
 		p.chunks <- chunk
 	}
 	a.fill(output)

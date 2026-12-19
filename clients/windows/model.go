@@ -655,6 +655,10 @@ func (m *model) writeStats(write func() error, done func(error)) {
 }
 
 func (m *model) play(t domain.Track, list []domain.Track) {
+	m.playAt(t, list, 0)
+}
+
+func (m *model) playAt(t domain.Track, list []domain.Track, position float64) {
 	if m.stats != nil && m.stats.IsDisliked(t.ID) {
 		return
 	}
@@ -684,7 +688,7 @@ func (m *model) play(t domain.Track, list []domain.Track) {
 		m.fail(err)
 		return
 	}
-	m.start(t, 0, true)
+	m.start(t, position, true)
 }
 
 func (m *model) start(t domain.Track, pos float64, play bool) {

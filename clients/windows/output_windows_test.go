@@ -141,6 +141,28 @@ func TestOutputWaitsForPrebufferAndDrainsAtEnd(t *testing.T) {
 	}
 }
 
+func TestOutputRecoversFromUnderrunWithLargerBuffer(t *testing.T) {
+	p := &decodePipe{chunks: make(chan []byte, decodeQueueSize), done: make(chan struct{})}
+	a := &audioOutput{pipe: p, playing: true}
+	out := make([]byte, bytesPerFrame)
+	a.fill(out)
+	if !a.buffering || !a.rebuffering || a.underruns != 1 {
+		t.Fatal("underrun did not enter recovery")
+	}
+	for i := 0; i < rebufferChunks-1; i++ {
+		p.chunks <- []byte{1, 2, 3, 4}
+	}
+	a.fill(out)
+	if a.position != 0 || !bytes.Equal(out, make([]byte, bytesPerFrame)) {
+		t.Fatal("recovery resumed too early")
+	}
+	p.chunks <- []byte{1, 2, 3, 4}
+	a.fill(out)
+	if a.buffering || a.rebuffering || a.position != bytesPerFrame {
+		t.Fatal("recovery did not resume after buffering")
+	}
+}
+
 func TestDecodePipeCanCancel(t *testing.T) {
 	source, err := openPCM(testWav(t, sampleRate*4))
 	if err != nil {

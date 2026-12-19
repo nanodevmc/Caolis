@@ -17,11 +17,29 @@ func TestOpenCreatesAccountFreeDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := store.Snapshot()
-	if got.Theme != "dark-lime" || got.Language != "en" || got.Volume != 0.75 || !got.HideToTrayOnClose || !got.KeepRecommendations {
+	if got.Theme != "dark-lime" || got.Language != "en" || got.Animations != "on" || got.Volume != 0.75 || !got.HideToTrayOnClose || !got.KeepRecommendations {
 		t.Fatalf("unexpected defaults: %#v", got)
 	}
 	if len(got.MusicFolders) != 0 || len(got.QuickActions) == 0 {
 		t.Fatalf("expected empty folders and configured quick actions: %#v", got)
+	}
+}
+
+func TestAnimationModePersistsAndRejectsInvalidValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(s *Settings) { s.Animations = "system" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(s *Settings) { s.Animations = "invalid" }); err == nil {
+		t.Fatal("accepted invalid animation mode")
+	}
+	reopened, err := Open(path)
+	if err != nil || reopened.SnapshotPreferences().Animations != "system" {
+		t.Fatalf("animation setting did not persist: %v", err)
 	}
 }
 

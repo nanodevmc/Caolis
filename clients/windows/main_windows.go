@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -120,11 +121,19 @@ type lyricsDrawerTransition struct {
 
 var systemParametersInfo = syscall.NewLazyDLL("user32.dll").NewProc("SystemParametersInfoW")
 
-func clientAnimationsEnabled() bool {
+func systemClientAnimationsEnabled() bool {
 	const getClientAreaAnimation = 0x1042
 	var enabled int32
 	ok, _, _ := systemParametersInfo.Call(getClientAreaAnimation, 0, uintptr(unsafe.Pointer(&enabled)), 0)
 	return ok == 0 || enabled != 0
+}
+
+func (d *desktop) animationsEnabled() bool {
+	mode := d.m.settings.SnapshotPreferences().Animations
+	if mode == "system" {
+		return systemClientAnimationsEnabled()
+	}
+	return mode != "off"
 }
 
 func main() {
@@ -329,13 +338,18 @@ func (d *desktop) initSurface(s *surface) error {
 		}
 		if tr := d.drawer; !s.mini && tr != nil && s.view.page == "lyrics" {
 			offset := drawerOffset(tr.from, tr.to, time.Since(tr.started))
-			base, panel := drawerPaintScenes(s.scene, offset)
+			base, panel := drawerPaintScenes(s.scene, offset, v)
 			d.r.paint(c, base, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
 			d.r.paint(c, panel, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
 		} else if tr := d.transition; !s.mini && tr != nil {
-			offset := slideOffset(s.scene.height, time.Since(tr.started), tr.opening)
-			d.r.paint(c, tr.base, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
-			d.r.paint(c, slideScene(tr.foreground, offset), update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
+			expansion := playerExpansion(time.Since(tr.started), tr.opening)
+			under, foreground, ok := playerMorphScenes(tr.base, tr.foreground, expansion)
+			if !ok {
+				under = tr.base
+				foreground = slideScene(tr.foreground, slideOffset(s.scene.height, time.Since(tr.started), tr.opening))
+			}
+			d.r.paint(c, under, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
+			d.r.paint(c, foreground, update, "", s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
 		} else {
 			d.r.paint(c, s.scene, update, s.hover, s.palette, d.m.levels, v.playing && !v.loading, d.phase, d.qrPayload, pos, dur)
 		}
@@ -629,6 +643,7 @@ func (d *desktop) view(mini bool) view {
 		}
 	}
 	v.tray = cfg.HideToTrayOnClose
+	v.animations = cfg.Animations
 	if page == "profile" {
 		v.profileLanguages = languageStats(m.profileSignals(cfg).LanguagePlays, cfg.Language)
 	}
@@ -690,12 +705,12 @@ func (d *desktop) refreshSurface(s *surface) {
 	s.palette = colors(s.view.theme)
 	s.scene = buildScene(s.view, b.Width, b.Height)
 	if !s.mini && oldPage != "" && oldPage != s.view.page && oldScene.width == s.scene.width && oldScene.height == s.scene.height {
-		if s.view.page == "lyrics" && clientAnimationsEnabled() {
+		if s.view.page == "lyrics" && d.animationsEnabled() {
 			d.transition = nil
 			tr := &lyricsDrawerTransition{started: time.Now(), from: s.scene.drawerBounds.W, to: 0}
 			d.drawer = tr
 			d.animateLyricsDrawer(tr)
-		} else if oldPage != "lyrics" && s.view.page != "lyrics" && (oldPage == "full" || s.view.page == "full") && clientAnimationsEnabled() {
+		} else if oldPage != "lyrics" && s.view.page != "lyrics" && (oldPage == "full" || s.view.page == "full") && d.animationsEnabled() {
 			d.drawer = nil
 			tr := &playerTransition{started: time.Now(), opening: s.view.page == "full"}
 			if tr.opening {
@@ -738,13 +753,11 @@ func (d *desktop) animateLyricsDrawer(tr *lyricsDrawerTransition) {
 					d.m.goPage("back")
 					return
 				}
+				d.refresh()
 			} else {
 				d.animateLyricsDrawer(tr)
 			}
-			b := d.main.scene.drawerBounds
-			dpi := max(96, d.main.widget.DPI())
-			r := win.RECT{Left: int32(b.X * dpi / 96), Top: 0, Right: int32((b.X + b.W) * dpi / 96), Bottom: int32(b.H * dpi / 96)}
-			win.InvalidateRect(d.main.widget.Handle(), &r, false)
+			_ = d.main.widget.Invalidate()
 		})
 	})
 }
@@ -753,7 +766,7 @@ func (d *desktop) closeLyricsDrawer() {
 	if d.m.page != "lyrics" || d.drawer != nil && d.drawer.closing {
 		return
 	}
-	if !clientAnimationsEnabled() || d.main == nil || d.main.scene.drawerBounds.W <= 0 {
+	if !d.animationsEnabled() || d.main == nil || d.main.scene.drawerBounds.W <= 0 {
 		d.drawer = nil
 		d.m.goPage("back")
 		return
@@ -778,6 +791,7 @@ func (d *desktop) animatePlayerTransition(tr *playerTransition) {
 			}
 			if time.Since(tr.started) >= playerTransitionDuration {
 				d.transition = nil
+				d.refresh()
 			} else {
 				d.animatePlayerTransition(tr)
 			}
@@ -809,7 +823,7 @@ func (d *desktop) refresh() {
 	d.playbackActive.Store(d.main.view.playing && !d.main.view.loading)
 	if d.edit != nil {
 		b := d.main.scene.search
-		visible := b.W > 0 && b.H > 0
+		visible := b.W > 0 && b.H > 0 && d.transition == nil && d.drawer == nil
 		if visible {
 			cfg := d.m.settings.SnapshotPreferences()
 			if b != d.editRect {
@@ -870,8 +884,6 @@ func (d *desktop) invalidatePlayback(before float64, levelsChanged bool) {
 			b := e.box
 			r := win.RECT{Left: int32(b.X * dpi / 96), Top: int32(b.Y * dpi / 96), Right: int32((b.X + b.W) * dpi / 96), Bottom: int32((b.Y + b.H) * dpi / 96)}
 			win.InvalidateRect(s.widget.Handle(), &r, false)
-			// Paint this small region before invalidating a distant one.
-			win.UpdateWindow(s.widget.Handle())
 		}
 	}
 }
@@ -1350,6 +1362,23 @@ func (d *desktop) surfaceAction(s *surface, a string) {
 
 func (d *desktop) action(a string) {
 	m := d.m
+	if strings.HasPrefix(a, "lyric-seek:") && m.page == "lyrics" {
+		index, err := strconv.Atoi(strings.TrimPrefix(a, "lyric-seek:"))
+		if err != nil || index < 0 || index >= len(m.lyricLines) || m.lyricLines[index].at < 0 {
+			return
+		}
+		position := m.lyricLines[index].at
+		d.lyricHold, d.lastLyricIndex = time.Time{}, -1
+		if current, ok := m.current(); ok && current.ID == m.lyricTrack.ID {
+			if m.duration > 0 {
+				m.seek(position / m.duration)
+			}
+		} else {
+			m.lyricFollow = true
+			m.playAt(m.lyricTrack, m.tracks, position)
+		}
+		return
+	}
 	if a == "back" && m.page == "lyrics" {
 		d.closeLyricsDrawer()
 		return
@@ -1564,6 +1593,8 @@ func (d *desktop) action(a string) {
 		d.changeSetting(func(s *preferences.Settings) { s.KeepRecommendations = !s.KeepRecommendations })
 	case "toggle-autoplay":
 		d.changeSetting(func(s *preferences.Settings) { s.Autoplay = !s.Autoplay })
+	case "cycle-animations":
+		d.changeSetting(func(s *preferences.Settings) { s.Animations = nextAnimationMode(s.Animations) })
 	case "mute":
 		volume := m.queue.Status().Volume
 		if volume > 0 {
