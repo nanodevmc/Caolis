@@ -83,6 +83,9 @@ jobs:
       - name: Build shared library
         run: |
           mkdir -p android/app/libs
+          mkdir -p "$RUNNER_TEMP/caolis-go-tools"
+          go build -o "$RUNNER_TEMP/caolis-go-tools/gobind" golang.org/x/mobile/cmd/gobind
+          export PATH="$RUNNER_TEMP/caolis-go-tools:$PATH"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           go tool gomobile bind -target android -androidapi 26 -javapkg com.caolis -ldflags '-s -w -extldflags=-Wl,-z,max-page-size=16384' -o android/app/libs/caolis-core.aar ./mobile/core
           CAOLIS_ANDROID_AAR="$PWD/android/app/libs/caolis-core.aar" go test ./mobile/core -run '^TestAndroidAARPageAlignment$' -count=1
