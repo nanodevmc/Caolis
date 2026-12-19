@@ -4,10 +4,30 @@ package main
 
 import (
 	"syscall"
+	"unsafe"
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
 )
+
+// Place a newly opened mini player inside the main window's monitor work area.
+// Subsequent openings retain the position chosen by the user.
+func miniInitialBounds(area win.RECT, width, height, margin int32) win.RECT {
+	x := max(area.Left, area.Right-width-margin)
+	y := max(area.Top, area.Bottom-height-margin)
+	return win.RECT{Left: x, Top: y, Right: x + width, Bottom: y + height}
+}
+
+func placeMiniWindow(mini, main win.HWND, dpi int) {
+	monitor := win.MonitorFromWindow(main, win.MONITOR_DEFAULTTONEAREST)
+	info := win.MONITORINFO{CbSize: uint32(unsafe.Sizeof(win.MONITORINFO{}))}
+	var bounds win.RECT
+	if monitor == 0 || !win.GetMonitorInfo(monitor, &info) || !win.GetWindowRect(mini, &bounds) {
+		return
+	}
+	r := miniInitialBounds(info.RcWork, bounds.Right-bounds.Left, bounds.Bottom-bounds.Top, int32(20*max(96, dpi)/96))
+	win.SetWindowPos(mini, 0, r.Left, r.Top, 0, 0, win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE)
+}
 
 var (
 	createRoundRegion = syscall.NewLazyDLL("gdi32.dll").NewProc("CreateRoundRectRgn")
@@ -36,7 +56,15 @@ func configureMiniWindow(w *walk.MainWindow) {
 
 // Keep the floating player above ordinary windows without stealing focus.
 func keepMiniOnTop(h win.HWND) bool {
-	return win.SetWindowPos(h, win.HWND_TOPMOST, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
+	for attempt := 0; attempt < 3; attempt++ {
+		if !win.SetWindowPos(h, win.HWND_TOPMOST, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE) {
+			return false
+		}
+		if uint32(win.GetWindowLong(h, win.GWL_EXSTYLE))&win.WS_EX_TOPMOST != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func shapeMiniWindow(h win.HWND, dpi int) {

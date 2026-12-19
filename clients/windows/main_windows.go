@@ -448,14 +448,11 @@ func (d *desktop) initSurface(s *surface) error {
 			d.lyricHold = time.Now().Add(8 * time.Second)
 			d.lastLyricIndex = -1
 		}
-		step := 1
+		step := wheelScrollStep(delta, s.scene.pixelScroll)
 		if s.scene.pixelScroll {
 			if !s.scene.scrollArea.has(x, y) {
 				return
 			}
-			step = 72 * max(1, max(delta, -delta)/120)
-		} else if d.m.page != "lyrics" {
-			step = 3
 		}
 		if delta > 0 {
 			d.m.scroll = max(0, d.m.scroll-step)
@@ -1176,6 +1173,7 @@ func (d *desktop) toggleMini() {
 		}
 		_ = w.SetClientSize(walk.Size{Width: 340, Height: 184})
 		_ = w.SetMinMaxSize(walk.Size{Width: 300, Height: 180}, walk.Size{Width: 500, Height: 250})
+		placeMiniWindow(w.Handle(), d.main.window.Handle(), d.main.window.DPI())
 		if d.icon != nil {
 			_ = w.SetIcon(d.icon)
 		}

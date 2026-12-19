@@ -72,22 +72,7 @@ func (d *desktop) checkUpdates() {
 func releaseLines(text string) []string {
 	var result []string
 	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		words := strings.Fields(line)
-		if len(words) == 0 {
-			continue
-		}
-		line = ""
-		for _, word := range words {
-			if line != "" && len([]rune(line+" "+word)) > 48 {
-				result = append(result, line)
-				line = ""
-			}
-			if line != "" {
-				line += " "
-			}
-			line += word
-		}
-		if line != "" {
+		if line = strings.TrimSpace(line); line != "" {
 			result = append(result, line)
 		}
 	}

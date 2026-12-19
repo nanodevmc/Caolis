@@ -506,3 +506,82 @@ func TestArtistCardLeavesRoomForTracksOnShortWindows(t *testing.T) {
 		t.Fatalf("artist card leaves only %d track rows", visible)
 	}
 }
+
+func TestUnknownDurationDoesNotExposeSeek(t *testing.T) {
+	for _, duration := range []float64{0, -1, math.NaN(), math.Inf(1)} {
+		var s scene
+		addTimedSeek(&s, view{hasCurrent: true, duration: duration}, rect{0, 0, 300, 20})
+		for _, e := range s.items {
+			if e.action == "seek" || e.kind == "seekbar" {
+				t.Fatalf("duration %v exposes an unusable seek control", duration)
+			}
+		}
+	}
+	var s scene
+	addTimedSeek(&s, view{hasCurrent: true, duration: 180}, rect{0, 0, 300, 20})
+	found := false
+	for _, e := range s.items {
+		found = found || e.action == "seek"
+	}
+	if !found {
+		t.Fatal("known duration must allow seeking")
+	}
+}
+
+func TestProfileStatisticsAndArtistSummaryFit(t *testing.T) {
+	for _, lang := range []string{"en", "ru"} {
+		s := buildScene(view{page: "profile", lang: lang}, 1000, 620)
+		found := false
+		for _, e := range s.items {
+			if e.action == "page:statistics" {
+				found = true
+				if e.box.W < 280 {
+					t.Errorf("%s statistics button too narrow: %+v", lang, e.box)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing statistics button")
+		}
+		s = buildScene(view{page: "artist", lang: lang, artist: "Artist", artistSummary: "Summary", artistURL: "https://example.com"}, 1000, 620)
+		wrapped, link := false, false
+		for _, e := range s.items {
+			wrapped = wrapped || e.text == "Summary" && e.wrap && e.box.H >= 40
+			link = link || e.action == "artist-link"
+		}
+		if !wrapped || !link {
+			t.Fatal("artist summary or source link is missing")
+		}
+	}
+}
+
+func TestSettingsRowsAreClickableAndReleaseNotesWrap(t *testing.T) {
+	s := buildScene(view{page: "settings", lang: "ru"}, 1000, 620)
+	for _, e := range s.items {
+		if e.kind == "target" && (e.action == "theme" || e.action == "language") {
+			action, _ := s.hit(e.box.X+20, e.box.Y+e.box.H/2)
+			if action != e.action {
+				t.Errorf("settings row %s hit %q", e.action, action)
+			}
+		}
+	}
+	short := buildScene(view{page: "changelog", lang: "ru", infoLines: []string{"Short"}}, 800, 560)
+	long := buildScene(view{page: "changelog", lang: "ru", infoLines: []string{strings.Repeat("Long release note ", 100)}}, 800, 560)
+	if long.maxScroll <= short.maxScroll {
+		t.Fatal("long release notes must increase the scrollable height")
+	}
+}
+
+func TestWheelScrollStep(t *testing.T) {
+	for _, delta := range []int{-600, 600} {
+		if got := wheelScrollStep(delta, false); got != 15 {
+			t.Errorf("row scroll %d: got %d", delta, got)
+		}
+		if got := wheelScrollStep(delta, true); got != 360 {
+			t.Errorf("pixel scroll %d: got %d", delta, got)
+		}
+	}
+	if got := wheelScrollStep(30, false); got != 3 {
+		t.Errorf("small wheel delta: got %d", got)
+	}
+}

@@ -29,3 +29,16 @@ func TestMiniResizeEdgesAndBounds(t *testing.T) {
 		t.Fatalf("maximum size not respected: %+v", got)
 	}
 }
+
+func TestMiniInitialBoundsUsesMonitorWorkArea(t *testing.T) {
+	area := win.RECT{Left: -1920, Top: -100, Right: 0, Bottom: 940}
+	got := miniInitialBounds(area, 340, 184, 20)
+	want := win.RECT{Left: -360, Top: 736, Right: -20, Bottom: 920}
+	if got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	got = miniInitialBounds(win.RECT{Left: 10, Top: 20, Right: 310, Bottom: 200}, 340, 184, 20)
+	if got.Left != 10 || got.Top != 20 {
+		t.Fatalf("small work area placed window outside its origin: %+v", got)
+	}
+}

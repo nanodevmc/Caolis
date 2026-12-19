@@ -440,20 +440,21 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 			a.url = lookup(ctx, a.title, a.artist, a.album)
 		}
 		if len(data) == 0 && a.url != "" {
-			client := netcache.NewClient(12 * time.Second)
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.url, nil)
-			if err == nil {
-				if resp, err := client.Do(req); err == nil {
-					if resp.StatusCode == 200 {
-						data, _ = readArtwork(resp.Body)
-					}
-					resp.Body.Close()
-				}
-			}
+			data = fetchArtwork(ctx, a.url)
 		}
 		var img image.Image
 		if ctx.Err() == nil {
 			img = decodeArtwork(data)
+		}
+		// Old library entries and embedded tags may contain only thumbnails.
+		// Upgrade the full player when a matching online cover is available.
+		if img != nil && size >= 300 && min(img.Bounds().Dx(), img.Bounds().Dy()) < size && lookup != nil && a.title != "" && a.artist != "" {
+			if address := lookup(ctx, a.title, a.artist, a.album); address != "" && address != a.url {
+				if better := decodeArtwork(fetchArtwork(ctx, address)); better != nil &&
+					min(better.Bounds().Dx(), better.Bounds().Dy()) > min(img.Bounds().Dx(), img.Bounds().Dy()) {
+					img = better
+				}
+			}
 		}
 		if img != nil {
 			img = coverImage(img, size, radius)
@@ -495,6 +496,23 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 		})
 	}()
 	return nil
+}
+
+func fetchArtwork(ctx context.Context, address string) []byte {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := netcache.NewClient(12 * time.Second).Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	data, _ := readArtwork(resp.Body)
+	return data
 }
 
 func (r *renderer) markFailed(key string) {

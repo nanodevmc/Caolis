@@ -305,6 +305,7 @@ func (c *Catalog) searchDeezer(ctx context.Context, query string) ([]domain.Trac
 			Album struct {
 				Title string `json:"title"`
 				Cover string `json:"cover_medium"`
+				Large string `json:"cover_xl"`
 			} `json:"album"`
 		} `json:"data"`
 	}
@@ -326,7 +327,7 @@ func (c *Catalog) searchDeezer(ctx context.Context, query string) ([]domain.Trac
 		tracks = append(tracks, domain.Track{
 			ID: "deezer-" + strconv.FormatInt(item.ID, 10), Title: item.Title,
 			Artist: item.Artist.Name, Album: item.Album.Title, DurationSeconds: item.Duration,
-			ArtworkURL: item.Album.Cover, PageURL: item.Link, Source: "Deezer", StreamURL: preview, Preview: preview != "",
+			ArtworkURL: firstNonEmpty(item.Album.Large, item.Album.Cover), PageURL: item.Link, Source: "Deezer", StreamURL: preview, Preview: preview != "",
 		})
 	}
 	return tracks, nil
@@ -354,11 +355,22 @@ func (c *Catalog) searchITunes(ctx context.Context, query string) ([]domain.Trac
 		}
 		tracks = append(tracks, domain.Track{
 			ID: "itunes-" + strconv.FormatInt(item.ID, 10), Title: item.Name, Artist: item.Artist,
-			Album: item.Album, DurationSeconds: item.Duration / 1000, ArtworkURL: item.Artwork,
+			Album: item.Album, DurationSeconds: item.Duration / 1000, ArtworkURL: itunesArtworkURL(item.Artwork),
 			PageURL: item.Link, Source: "Apple Music",
 		})
 	}
 	return tracks, nil
+}
+
+// Request a larger version of Apple's artwork when the URL uses its
+// standard thumbnail format. Leave unfamiliar URLs unchanged.
+func itunesArtworkURL(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "https" || !strings.HasSuffix(strings.ToLower(u.Hostname()), ".mzstatic.com") {
+		return address
+	}
+	u.Path = strings.Replace(u.Path, "/100x100bb.", "/600x600bb.", 1)
+	return u.String()
 }
 
 func (c *Catalog) searchAudius(ctx context.Context, query string) ([]domain.Track, error) {

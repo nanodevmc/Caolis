@@ -130,7 +130,7 @@ var words = map[string][2]string{
 	"home": {"Home", "Главная"}, "search": {"Search", "Поиск"}, "wave": {"My Wave", "Моя волна"}, "liked": {"Liked", "Избранное"}, "library": {"Library", "Медиатека"}, "settings": {"Settings", "Настройки"}, "folder": {"Add folder", "Добавить папку"}, "collection": {"Your collection", "Твоя коллекция"}, "personal": {"Personal audio", "Личная музыка"},
 	"homeTitle": {"Your music", "Твоя музыка"}, "homeSub": {"Your library and listening recommendations", "Медиатека и рекомендации по прослушиваниям"}, "waveTitle": {"A mix based on your listening", "Микс по твоим прослушиваниям"}, "playWave": {"Play My Wave", "Запустить мою волну"}, "now": {"Now playing", "Сейчас играет"}, "forYou": {"For you", "Для тебя"}, "forYouSub": {"Based on your listening", "Подборка учитывает твои прослушивания"},
 	"searchTitle": {"Track search", "Поиск треков"}, "searchSub": {"Your library and online sources", "Медиатека и онлайн-источники"}, "searchHint": {"Search your library and online", "Поиск треков в медиатеке и онлайн"}, "empty": {"No tracks yet", "Треков пока нет"}, "searching": {"Searching…", "Поиск…"}, "loading": {"Loading…", "Загрузка…"}, "scan": {"Scanning library…", "Сканирование медиатеки…"},
-	"queue": {"Queue", "Очередь"}, "lyrics": {"Lyrics", "Текст песни"}, "noLyrics": {"Lyrics were not found", "Текст песни не найден"}, "profile": {"Profile", "Профиль"}, "back": {"Back", "Назад"}, "theme": {"Theme", "Тема"}, "language": {"Language", "Язык"}, "tray": {"Hide to tray on close", "Скрывать в трей при закрытии"}, "recommend": {"Keep recommendations in tray", "Рекомендации в трее"}, "autoplay": {"Autoplay", "Автовоспроизведение"}, "volume": {"Volume", "Громкость"}, "mini": {"Mini player", "Мини-плеер"}, "name": {"Profile name", "Имя профиля"}, "save": {"Save", "Сохранить"}, "export": {"Create transfer QR", "Создать QR для переноса"}, "import": {"Import profile", "Импорт профиля"}, "code": {"Transfer code", "Код переноса"}, "payload": {"QR payload", "Данные QR"}, "noProfile": {"Create a profile first", "Сначала создай профиль"}, "artist": {"Artist", "Исполнитель"}, "openWiki": {"Open artist page", "Открыть страницу исполнителя"}, "next": {"Next", "Далее"}, "skip": {"Skip", "Пропустить"}, "intro1": {"Music on your terms", "Музыка на твоих условиях"}, "intro2": {"Discover your sound", "Открой свой звук"}, "intro3": {"Controls close at hand", "Управление под рукой"}, "introSub1": {"Add a music folder to start your library.", "Добавь папку с музыкой, чтобы начать."}, "introSub2": {"Your listening shapes My Wave.", "Твои прослушивания формируют Мою волну."}, "introSub3": {"Use the player, queue and tray from anywhere.", "Управляй плеером, очередью и треем."}, "finish": {"Finish", "Готово"}, "close": {"Close", "Закрыть"},
+	"queue": {"Queue", "Очередь"}, "lyrics": {"Lyrics", "Текст песни"}, "noLyrics": {"Lyrics were not found", "Текст песни не найден"}, "profile": {"Profile", "Профиль"}, "back": {"Back", "Назад"}, "theme": {"Theme", "Тема"}, "language": {"Language", "Язык"}, "tray": {"Hide to tray on close", "Скрывать в трей при закрытии"}, "recommend": {"Keep recommendations in tray", "Рекомендации в трее"}, "autoplay": {"Autoplay", "Автовоспроизведение"}, "volume": {"Volume", "Громкость"}, "mini": {"Mini player", "Мини-плеер"}, "name": {"Profile name", "Имя профиля"}, "save": {"Save", "Сохранить"}, "export": {"Create transfer QR", "Создать QR для переноса"}, "import": {"Import profile", "Импорт профиля"}, "code": {"Transfer code", "Код переноса"}, "payload": {"QR payload", "Данные QR"}, "noProfile": {"No profile yet", "Профиль ещё не создан"}, "artist": {"Artist", "Исполнитель"}, "openWiki": {"Open artist page", "Открыть страницу исполнителя"}, "next": {"Next", "Далее"}, "skip": {"Skip", "Пропустить"}, "intro1": {"Music on your terms", "Музыка на твоих условиях"}, "intro2": {"Discover your sound", "Открой свой звук"}, "intro3": {"Controls close at hand", "Управление под рукой"}, "introSub1": {"Add a music folder to start your library.", "Добавь папку с музыкой, чтобы начать."}, "introSub2": {"Your listening shapes My Wave.", "Твои прослушивания формируют Мою волну."}, "introSub3": {"Use the player, queue and tray from anywhere.", "Управляй плеером, очередью и треем."}, "finish": {"Finish", "Готово"}, "close": {"Close", "Закрыть"},
 }
 
 func init() {
@@ -142,6 +142,7 @@ func init() {
 		"outputs": {"Audio output", "Устройство вывода"}, "systemOutput": {"System default", "По умолчанию в системе"}, "change": {"Change", "Изменить"}, "refresh": {"Refresh", "Обновить"},
 		"editQuery": {"Edit search", "Изменить запрос"}, "findLyrics": {"Find lyrics", "Найти текст"}, "titleField": {"Track title", "Название трека"}, "artistField": {"Artist", "Исполнитель"}, "copyQR": {"Copy QR data", "Скопировать данные QR"},
 		"cancel":       {"Cancel", "Отмена"},
+		"open":         {"Open", "Открыть"},
 		"quickActions": {"Mini player controls", "Кнопки мини-плеера"},
 		"like":         {"Like", "Нравится"}, "open-app": {"Open player", "Открыть плеер"},
 		"previous": {"Previous track", "Предыдущий трек"}, "next": {"Next track", "Следующий трек"},
@@ -197,6 +198,15 @@ func clockText(t float64) string {
 		t = 0
 	}
 	return fmt.Sprintf("%d:%02d", int(t)/60, int(t)%60)
+}
+
+// Windows may deliver several wheel notches in one message.
+func wheelScrollStep(delta int, pixels bool) int {
+	notches := max(1, max(delta, -delta)/120)
+	if pixels {
+		return 72 * notches
+	}
+	return 3 * notches
 }
 
 func likeIcon(liked bool) string {
@@ -557,12 +567,16 @@ func buildScene(v view, w, h int) scene {
 	}
 	if contains([]string{"statistics", "diagnostics", "why", "changelog", "updates"}, v.page) {
 		start := len(s.items)
-		for i, line := range v.infoLines {
-			r := rect{content.X, cy + i*52, content.W, 46}
+		y := cy
+		for _, line := range v.infoLines {
+			rows, _ := wrapLyrics([]lyricLine{{text: line}}, content.W-28, 15)
+			rowH := max(46, len(rows)*20+12)
+			r := rect{content.X, y, content.W, rowH}
 			s.panel(r, "surface2", 12)
 			s.add(element{kind: "text", box: rect{r.X + 14, r.Y + 5, r.W - 28, r.H - 10}, text: line, color: "text", size: 15, wrap: true})
+			y += rowH + 6
 		}
-		s.maxScroll = max(0, cy+len(v.infoLines)*52-(content.Y+content.H))
+		s.maxScroll = max(0, y-(content.Y+content.H))
 		finishScrollingPage(&s, start, rect{content.X, cy, content.W, max(1, content.Y+content.H-cy)}, min(max(0, v.scroll), s.maxScroll))
 		return s
 	}
@@ -612,7 +626,7 @@ func buildScene(v view, w, h int) scene {
 			}
 			return "off"
 		}
-		settings := []struct{ key, action, value string }{{"theme", "theme", v.theme}, {"language", "language", v.lang}, {"outputs", "outputs", "change"}, {"quickActions", "quick-actions", "change"}, {"recommend", "toggle-recommend", on(v.recommend)}, {"autoplay", "toggle-autoplay", on(v.autoplay)}, {"updates", "page:updates", "change"}, {"changelog", "page:changelog", "change"}, {"diagnostics", "page:diagnostics", "change"}, {"volume", "volume", ""}}
+		settings := []struct{ key, action, value string }{{"theme", "theme", v.theme}, {"language", "language", v.lang}, {"outputs", "outputs", "change"}, {"quickActions", "quick-actions", "change"}, {"recommend", "toggle-recommend", on(v.recommend)}, {"autoplay", "toggle-autoplay", on(v.autoplay)}, {"updates", "page:updates", "open"}, {"changelog", "page:changelog", "open"}, {"diagnostics", "page:diagnostics", "open"}, {"volume", "volume", ""}}
 		visible := max(1, (content.Y+content.H-cy)/58)
 		s.maxScroll = max(0, len(settings)-visible)
 		offset := min(max(v.scroll, 0), s.maxScroll)
@@ -626,6 +640,7 @@ func buildScene(v view, w, h int) scene {
 				addSlider(&s, rect{r.X + 125, r.Y + 15, r.W - 150, 20}, v.volume, "volume")
 				continue
 			}
+			s.add(element{kind: "target", box: r, action: z.action})
 			s.button(rect{r.X + r.W - 130, r.Y + 7, 118, 36}, t(z.value), "", z.action, false)
 		}
 		return s
@@ -652,8 +667,8 @@ func buildScene(v view, w, h int) scene {
 			if selected {
 				s.panel(rect{r.X, r.Y + 7, 3, r.H - 14}, "accent", 2)
 			}
+			s.add(element{kind: "target", box: r, action: action})
 			s.button(rect{r.X + r.W - 108, r.Y + 5, 96, 34}, t(map[bool]string{true: "on", false: "off"}[selected]), "", action, selected)
-			s.add(element{kind: "target", box: rect{r.X, r.Y, r.W - 110, r.H}, action: action})
 		}
 		return s
 	}
@@ -695,14 +710,14 @@ func buildScene(v view, w, h int) scene {
 		s.button(rect{content.X + bw + 8, cy + 68, bw, 34}, t("pasteTransfer"), "content_copy", "import", false)
 		s.label(rect{content.X, cy + 108, content.W, 24}, t("languageStats"), "text", 16, true, false)
 		statsH := addLanguageStats(&s, rect{content.X, cy + 134, content.W, 22}, v.profileLanguages, t("noStats"), 13)
-		s.button(rect{content.X, cy + 140 + statsH, min(220, content.W), 32}, t("statistics"), "analytics", "page:statistics", false)
+		s.button(rect{content.X, cy + 140 + statsH, min(320, content.W), 34}, t("statistics"), "analytics", "page:statistics", false)
 		if v.notice != "" {
 			s.label(rect{content.X, cy + 174 + statsH, content.W, 22}, v.notice, "muted", 13, false, false)
 		}
 		return s
 	}
 	if v.page == "artist" {
-		if compact || h < 680 {
+		if h < 480 {
 			s.panel(rect{content.X, cy, content.W, 50}, "surface2", 12)
 			s.add(element{kind: "art", box: rect{content.X + 7, cy + 7, 36, 36}, text: "artist:" + v.artist, background: "surface3", radius: 7})
 			linkW := 0
@@ -713,13 +728,20 @@ func buildScene(v view, w, h int) scene {
 			s.label(rect{content.X + 50, cy + 8, max(1, content.W-58-linkW), 34}, v.artistSummary, "muted", 13, false, false)
 			cy += 54
 		} else {
-			s.panel(rect{content.X, cy, content.W, 112}, "surface2", 16)
-			s.add(element{kind: "art", box: rect{content.X + 10, cy + 10, 92, 92}, text: "artist:" + v.artist, background: "surface3", radius: 12})
-			s.add(element{kind: "text", box: rect{content.X + 116, cy + 9, content.W - 130, 66}, text: v.artistSummary, color: "text", size: 15, wrap: true})
-			if v.artistURL != "" {
-				s.button(rect{content.X + 116, cy + 76, min(260, content.W-126), 30}, t("openWiki"), "", "artist-link", false)
+			cardH := 96
+			if h >= 680 {
+				cardH = 112
 			}
-			cy += 126
+			artSize := cardH - 20
+			textX := content.X + artSize + 24
+			textW := content.X + content.W - textX - 12
+			s.panel(rect{content.X, cy, content.W, cardH}, "surface2", 16)
+			s.add(element{kind: "art", box: rect{content.X + 10, cy + 10, artSize, artSize}, text: "artist:" + v.artist, background: "surface3", radius: 12})
+			s.add(element{kind: "text", box: rect{textX, cy + 9, textW, cardH - 49}, text: v.artistSummary, color: "text", size: 15, wrap: true})
+			if v.artistURL != "" {
+				s.button(rect{textX, cy + cardH - 36, min(260, textW), 30}, t("openWiki"), "", "artist-link", false)
+			}
+			cy += cardH + 14
 		}
 		if len(v.tracks) > 0 {
 			bh := 38
@@ -849,13 +871,20 @@ func addArtistLinks(s *scene, t domain.Track, area rect, size int) {
 	names := domain.ArtistNames(t)
 	for i, name := range names {
 		available := area.X + area.W - x
-		reserve := (len(names) - i - 1) * 32
+		reserve := (len(names) - i - 1) * 40
 		width := min(available, max(24, min(len([]rune(name))*(size+2)/2+8, available-reserve)))
 		if width < 12 {
 			break
 		}
 		s.add(element{kind: "text", box: rect{x, area.Y, width, area.H}, text: name, color: "muted", size: size, action: "artist:" + name})
-		x += width + 8
+		x += width
+		if i < len(names)-1 {
+			if x+16 >= area.X+area.W {
+				break
+			}
+			s.label(rect{x, area.Y, 16, area.H}, "·", "muted", size, false, true)
+			x += 16
+		}
 	}
 }
 
@@ -931,10 +960,18 @@ func titleLineCount(title string, width, size int) int {
 }
 func addTimedSeek(s *scene, v view, r rect) {
 	s.add(element{kind: "time", box: rect{r.X, r.Y, 38, r.H}, text: "elapsed", color: "muted", size: 12})
-	s.add(element{kind: "time", box: rect{r.X + r.W - 38, r.Y, 38, r.H}, text: "duration", color: "muted", size: 12, center: true})
+	if v.duration > 0 && !math.IsNaN(v.duration) && !math.IsInf(v.duration, 0) {
+		s.add(element{kind: "time", box: rect{r.X + r.W - 38, r.Y, 38, r.H}, text: "duration", color: "muted", size: 12, center: true})
+	} else {
+		s.label(rect{r.X + r.W - 38, r.Y, 38, r.H}, "—", "muted", 12, false, true)
+	}
 	addSeek(s, v, rect{r.X + 44, r.Y, max(1, r.W-88), r.H})
 }
 func addSeek(s *scene, v view, r rect) {
+	if !v.hasCurrent || v.duration <= 0 || math.IsNaN(v.duration) || math.IsInf(v.duration, 0) {
+		s.panel(rect{r.X, r.Y + r.H/2 - 2, r.W, 4}, "surface3", 2)
+		return
+	}
 	s.add(element{kind: "seekbar", box: r})
 	s.add(element{kind: "target", box: rect{r.X, r.Y - 5, r.W, r.H + 10}, action: "seek"})
 }
