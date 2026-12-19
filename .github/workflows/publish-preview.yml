@@ -1,0 +1,78 @@
+name: Publish preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Builds run ID
+        required: true
+        type: string
+      tag:
+        description: Preview tag, for example v0.1.0-preview.2
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: preview-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate build and tag
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.build_run }}
+          TAG: ${{ inputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo 'Invalid run ID'; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-preview\.[0-9]+$ ]] || { echo 'Invalid preview tag'; exit 1; }
+          run=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID")
+          jq -e --arg repo "$REPOSITORY" '.name == "Builds" and .event == "push" and .head_branch == "main" and .head_repository.full_name == $repo and .conclusion == "success"' <<< "$run" > /dev/null
+          sha=$(jq -r '.head_sha' <<< "$run")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          if gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          fetch-depth: 0
+      - name: Download verified build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.build_run }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          gh run download "$RUN_ID" --repo "$REPOSITORY" --name Caolis-Windows --dir dist/windows
+          gh run download "$RUN_ID" --repo "$REPOSITORY" --name Caolis-Android --dir dist/android
+          test -f dist/windows/Caolis.exe
+          test -f dist/windows/Caolis-Setup.exe
+          test -f dist/android/Caolis-Android.apk
+      - name: Publish preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ steps.source.outputs.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -eu
+          version=$(tr -d '\r\n' < version.txt)
+          [[ "$TAG" == "v$version-preview."* ]] || { echo 'Tag does not match version.txt'; exit 1; }
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then echo 'Tag already exists'; exit 1; fi
+          printf 'Preview build from %s. Android APK uses the debug signing key.\n\n' "$SHA" > notes.txt
+          awk -v version="$version" '
+            index($0, version " (") == 1 { active = 1 }
+            active && /^[0-9]+\.[0-9]+\.[0-9]+ \(/ && index($0, version " (") != 1 { exit }
+            active { print }
+          ' changelog.txt >> notes.txt
+          gh release create "$TAG" dist/windows/Caolis.exe dist/windows/Caolis-Setup.exe dist/android/Caolis-Android.apk \
+            --repo "$REPOSITORY" --prerelease --target "$SHA" --title "Caolis $TAG" --notes-file notes.txt
