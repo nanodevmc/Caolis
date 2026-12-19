@@ -10,6 +10,17 @@ class TrackSearchTest {
     private fun track(id: String, title: String, artist: String, uri: String = "") =
         Track(id = id, title = title, artist = artist, mediaUri = uri)
 
+    @Test fun explicitFieldsNeverMatchTheWrongMetadata() {
+        val artist = track("1", "Blue Moon", "Villian feat. madk1d", "content://music/1")
+        val title = track("2", "Villian", "Other", "content://music/2")
+        assertEquals(listOf(artist), TrackSearch.filter(listOf(artist, title), "author:(Villian)"))
+        assertEquals(listOf(title), TrackSearch.filter(listOf(artist, title), "song:Villian"))
+        assertEquals(listOf(artist), TrackSearch.filter(listOf(artist, title), "author:madk1d song:(Blue Moon)"))
+        assertEquals(listOf(artist), TrackSearch.merge(emptyList(), listOf(artist, title), "автор:(Villian)"))
+        assertEquals(emptyList<Track>(), TrackSearch.filter(listOf(artist), "author: song:Blue"))
+        assertEquals("The Artist Blue Moon live", SearchQuery.parse("live author:(The Artist) song:(Blue Moon)").remoteText)
+    }
+
     @Test fun matchesWordsAcrossFieldsAndNormalizesRussian() {
         val song = track("1", "Звёзды", "Мадк1д")
         assertTrue(TrackSearch.matches(song, "мадк1д звезды"))

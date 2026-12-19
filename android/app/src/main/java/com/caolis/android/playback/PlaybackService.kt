@@ -71,6 +71,7 @@ class PlaybackService : MediaSessionService() {
     private val featureStore by lazy { TrackFeatureStore(applicationContext) }
     private lateinit var featureQueue: FeatureLearningQueue
     private lateinit var sessionStore: PlaybackSessionStore
+    private lateinit var prefetch: AudioPrefetch
     private var lastSessionSave = 0L
     private val fade = FadeAudioProcessor()
     private val handler = Handler(Looper.getMainLooper())
@@ -91,7 +92,7 @@ class PlaybackService : MediaSessionService() {
         if (key == SettingsStore.KEY_LIKED) mediaSession?.let(::refreshButtons)
         if (key == SettingsStore.KEY_DISLIKED) {
             val player = mediaSession?.player
-            if (player != null && player.repeatMode == Player.REPEAT_MODE_ALL) {
+            if (player != null) {
                 val disliked = SettingsStore(this).dislikedTracks().mapTo(mutableSetOf()) { it.id }
                 for (index in player.mediaItemCount - 1 downTo 0) {
                     if (player.getMediaItemAt(index).mediaId in disliked) player.removeMediaItem(index)
@@ -133,6 +134,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         sessionStore = PlaybackSessionStore(this)
         sessionStore.restore(player)
+        prefetch = AudioPrefetch(this)
         player.setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -141,6 +143,10 @@ class PlaybackService : MediaSessionService() {
             true,
         )
         player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                prefetch.update(player)
+            }
+
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 sessionStore.save(player, true)
             }
@@ -205,6 +211,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        prefetch.close()
         featureQueue.close()
         featureScope.cancel()
         featureDispatcher.close()

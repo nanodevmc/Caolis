@@ -23,6 +23,7 @@ import (
 	"github.com/nanodevmc/caolis/internal/player"
 	"github.com/nanodevmc/caolis/internal/preferences"
 	"github.com/nanodevmc/caolis/internal/profile"
+	"github.com/nanodevmc/caolis/internal/searchquery"
 )
 
 type lyricLookup interface {
@@ -43,6 +44,7 @@ type model struct {
 	remote                                              *online.Catalog
 	lyricProvider                                       lyricLookup
 	queue                                               *player.Queue
+	prefetch                                            *trackPrefetch
 	sessions                                            *player.SessionStore
 	sessionWriter                                       *sessionWriter
 	audio                                               *audioOutput
@@ -235,13 +237,15 @@ func searchText(s string) string {
 }
 
 type searchMatcher struct {
-	query  string
-	fields []string
+	query   string
+	fields  []string
+	filters searchquery.Query
 }
 
 func newSearchMatcher(query string) searchMatcher {
-	m := searchMatcher{query: searchText(query)}
-	fields := strings.Fields(query)
+	filters := searchquery.Parse(query)
+	m := searchMatcher{query: searchText(filters.Text), filters: filters}
+	fields := strings.Fields(filters.Text)
 	if len(fields) > 1 {
 		for _, field := range fields {
 			if token := searchText(field); token != "" {
@@ -253,6 +257,12 @@ func newSearchMatcher(query string) searchMatcher {
 }
 
 func (m searchMatcher) score(t domain.Track) int {
+	if !m.filters.MatchesFields(t) {
+		return 0
+	}
+	if m.query == "" && (m.filters.HasAuthor || m.filters.HasSong) {
+		return 100
+	}
 	return m.scoreText(searchText(t.Artist), searchText(t.Title), searchText(t.Album))
 }
 
@@ -410,6 +420,11 @@ func (m *model) search(q string) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.searchCancel = cancel
+	filters := searchquery.Parse(q)
+	if !filters.Valid() {
+		m.searching = false
+		return
+	}
 	m.searching = true
 	go func() {
 		select {
@@ -463,9 +478,13 @@ func (m *model) search(q string) {
 		}
 		for i, source := range sources {
 			go func(i int, source string) {
-				if source == "zaycev" {
+				if source == "zaycev" && (filters.HasAuthor || (!filters.HasSong && filters.Text != "")) {
 					batch := newTrackBatch(m.post, func(page []domain.Track) { apply(i, page, false, nil) })
-					tracks, found, err := m.remote.SearchZaycevArtistPages(ctx, q, batch.add)
+					artist := filters.Text
+					if filters.HasAuthor {
+						artist = filters.Author
+					}
+					tracks, found, err := m.remote.SearchZaycevArtistPages(ctx, artist, batch.add)
 					batch.finish(ctx.Err() == nil)
 					if found {
 						tracks = nil // artist pages were already published
@@ -475,7 +494,7 @@ func (m *model) search(q string) {
 					m.post(func() { apply(i, tracks, true, err) })
 					return
 				}
-				tracks, err := m.remote.SearchSource(ctx, q, source)
+				tracks, err := m.remote.SearchSource(ctx, filters.RemoteText(), source)
 				m.post(func() { apply(i, tracks, true, err) })
 			}(i, source)
 		}
@@ -578,8 +597,28 @@ func (m *model) dislike(t domain.Track) {
 			m.fail(err)
 			return
 		}
-		if m.hasActive && m.activeTrack.ID == t.ID {
-			m.activeTrack.Disliked = m.stats.IsDisliked(t.ID)
+		if m.stats.IsDisliked(t.ID) {
+			wasCurrent := m.hasActive && m.activeTrack.ID == t.ID
+			wasPlaying := m.queue.Status().IsPlaying
+			upcoming := m.queue.Upcoming(1)
+			next, changed := m.queue.Remove(t.ID)
+			if wasCurrent && changed {
+				if len(upcoming) > 0 && next.ID != "" {
+					m.start(next, 0, wasPlaying)
+				} else {
+					if m.loadCancel != nil {
+						m.loadCancel()
+					}
+					m.loadID++
+					m.finishPlayback()
+					m.hasActive = false
+					m.activeTrack = domain.Track{}
+					m.duration = 0
+				}
+			} else {
+				m.refreshPrefetch()
+				m.save()
+			}
 		}
 		m.refreshTracks()
 		m.changed()
@@ -603,6 +642,18 @@ func (m *model) writeStats(write func() error, done func(error)) {
 }
 
 func (m *model) play(t domain.Track, list []domain.Track) {
+	if m.stats != nil && m.stats.IsDisliked(t.ID) {
+		return
+	}
+	if m.stats != nil {
+		filtered := make([]domain.Track, 0, len(list))
+		for _, item := range list {
+			if !m.stats.IsDisliked(item.ID) {
+				filtered = append(filtered, item)
+			}
+		}
+		list = filtered
+	}
 	// An explicit selection takes precedence over a session still being restored.
 	m.restored = player.Session{}
 	m.failedTracks = nil
@@ -624,6 +675,23 @@ func (m *model) play(t domain.Track, list []domain.Track) {
 }
 
 func (m *model) start(t domain.Track, pos float64, play bool) {
+	if m.stats != nil && m.stats.IsDisliked(t.ID) {
+		if next, ok := m.queue.SkipFailed(m.stats.DislikedIDs()); ok {
+			if !play && m.queue.Status().IsPlaying {
+				m.queue.TogglePlayback()
+			}
+			m.start(next, 0, play)
+			return
+		}
+		if m.loadCancel != nil {
+			m.loadCancel()
+		}
+		m.loadID++
+		m.hasActive = false
+		m.activeTrack = domain.Track{}
+		m.finishPlayback()
+		return
+	}
 	trackChanged := !m.hasActive || m.activeTrack.ID != t.ID
 	if m.stats != nil {
 		t.Disliked = m.stats.IsDisliked(t.ID)
@@ -650,10 +718,30 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 	m.changed()
 	ctx, cancel := context.WithCancel(context.Background())
 	m.loadCancel = cancel
+	var prepared *prefetchJob
+	if m.prefetch != nil {
+		prepared = m.prefetch.claim(t.ID)
+		if prepared != nil && pos != 0 {
+			prepared.discard()
+			prepared = nil
+		}
+		if m.queue.Status().IsPlaying {
+			m.prefetch.retain(m.queue.Upcoming(player.PrefetchTrackCount))
+		} else {
+			m.prefetch.retain(nil)
+		}
+	}
 	go func() {
-		source, err := retryAudioOpen(ctx, func() (*pcmSource, error) {
-			return m.openTrack(ctx, t, pos)
-		})
+		var source *pcmSource
+		var err error
+		if prepared != nil {
+			source, err = prepared.wait(ctx)
+		}
+		if source == nil && ctx.Err() == nil {
+			source, err = retryAudioOpen(ctx, func() (*pcmSource, error) {
+				return m.openTrack(ctx, t, pos)
+			})
+		}
 		m.post(func() {
 			if id != m.loadID || ctx.Err() != nil {
 				if source != nil {
@@ -678,6 +766,7 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 				m.fail(err)
 				return
 			}
+			m.refreshPrefetch()
 			if play {
 				at := time.Now()
 				m.writeStats(func() error { return m.stats.RecordPlay(t, at) }, func(err error) {
@@ -696,6 +785,21 @@ func (m *model) start(t domain.Track, pos float64, play bool) {
 			m.changed()
 		})
 	}()
+}
+
+func (m *model) refreshPrefetch() {
+	if !m.queue.Status().IsPlaying || m.closing {
+		if m.prefetch != nil {
+			m.prefetch.update(nil)
+		}
+		return
+	}
+	if m.prefetch == nil {
+		m.prefetch = &trackPrefetch{open: func(ctx context.Context, t domain.Track) (*pcmSource, error) {
+			return m.openTrack(ctx, t, 0)
+		}}
+	}
+	m.prefetch.update(m.queue.Upcoming(player.PrefetchTrackCount))
 }
 
 func (m *model) handlePlaybackFailure(t domain.Track, err error, tryNext bool) {
@@ -733,6 +837,7 @@ func (m *model) pauseAfterFailure() {
 	if m.queue.Status().IsPlaying {
 		m.queue.TogglePlayback()
 	}
+	m.refreshPrefetch()
 	m.save()
 }
 
@@ -744,6 +849,7 @@ func (m *model) finishPlayback() {
 	if m.queue.Status().IsPlaying {
 		m.queue.TogglePlayback()
 	}
+	m.refreshPrefetch()
 	if t, ok := m.current(); ok {
 		m.queue.SetPosition(t.ID, 0)
 	}
@@ -795,6 +901,7 @@ func (m *model) toggle() {
 	}
 	m.audio.toggle()
 	m.queue.TogglePlayback()
+	m.refreshPrefetch()
 	m.save()
 	m.changed()
 }

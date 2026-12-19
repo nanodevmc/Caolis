@@ -12,6 +12,8 @@ import (
 var ErrEmptyQueue = errors.New("playback queue is empty")
 var ErrQueueActive = errors.New("playback queue is already active")
 
+const PrefetchTrackCount = 3
+
 type State struct {
 	Queue         []domain.Track `json:"queue"`
 	CurrentID     string         `json:"currentId"`
@@ -37,8 +39,9 @@ type Status struct {
 }
 
 type Queue struct {
-	mu    sync.RWMutex
-	state State
+	mu               sync.RWMutex
+	state            State
+	nextShuffleOrder []int
 }
 
 func NewQueue() *Queue {
@@ -148,6 +151,9 @@ func (q *Queue) Add(tracks ...domain.Track) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	oldLen := len(q.state.Queue)
+	if len(tracks) > 0 {
+		q.nextShuffleOrder = nil
+	}
 	q.state.Queue = append(q.state.Queue, tracks...)
 	if q.state.CurrentID == "" && len(q.state.Queue) > 0 {
 		q.state.CurrentID = q.state.Queue[0].ID
@@ -190,6 +196,7 @@ func (q *Queue) Remove(id string) (domain.Track, bool) {
 	if len(kept) == len(q.state.Queue) {
 		return domain.Track{}, false
 	}
+	q.nextShuffleOrder = nil
 	oldOrder, oldCursor := q.state.ShuffleOrder, q.state.ShuffleCursor
 	q.state.Queue = kept
 	if len(kept) == 0 {
@@ -269,6 +276,55 @@ func (q *Queue) Next() (domain.Track, error) {
 	return q.nextLocked()
 }
 
+// Upcoming returns tracks in actual playback order without advancing the queue.
+// A shuffled repeat pass is prepared once so prefetch and Next use the same order.
+func (q *Queue) Upcoming(limit int) []domain.Track {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if limit <= 0 || len(q.state.Queue) < 2 || q.state.CurrentID == "" {
+		return nil
+	}
+	index := q.currentIndexLocked()
+	seen := map[string]bool{q.state.CurrentID: true}
+	result := make([]domain.Track, 0, min(limit, len(q.state.Queue)-1))
+	add := func(i int) {
+		if i < 0 || i >= len(q.state.Queue) || len(result) >= limit {
+			return
+		}
+		t := q.state.Queue[i]
+		if t.ID != "" && !seen[t.ID] {
+			seen[t.ID] = true
+			result = append(result, t)
+		}
+	}
+	if q.state.Shuffle && q.shuffleReadyLocked() {
+		for _, i := range q.state.ShuffleOrder[q.state.ShuffleCursor+1:] {
+			add(i)
+		}
+		if q.state.Repeat && len(result) < limit {
+			if len(q.nextShuffleOrder) == 0 {
+				last := q.state.ShuffleOrder[len(q.state.ShuffleOrder)-1]
+				q.nextShuffleOrder = newShuffleOrder(len(q.state.Queue), last)
+			}
+			for _, i := range q.nextShuffleOrder {
+				add(i)
+			}
+		}
+	} else {
+		for step := 1; step < len(q.state.Queue); step++ {
+			i := index + step
+			if i >= len(q.state.Queue) {
+				if !q.state.Repeat {
+					break
+				}
+				i %= len(q.state.Queue)
+			}
+			add(i)
+		}
+	}
+	return result
+}
+
 func (q *Queue) nextLocked() (domain.Track, error) {
 	if len(q.state.Queue) == 0 {
 		return domain.Track{}, ErrEmptyQueue
@@ -329,7 +385,16 @@ func (q *Queue) SkipFailed(failed map[string]bool) (domain.Track, bool) {
 // Every pass includes every occurrence once. Avoid an immediate repeat across
 // the boundary while keeping the previous last item in the new permutation.
 func (q *Queue) nextShufflePassLocked(previous int) {
-	order := make([]int, len(q.state.Queue))
+	order := q.nextShuffleOrder
+	q.nextShuffleOrder = nil
+	if len(order) != len(q.state.Queue) {
+		order = newShuffleOrder(len(q.state.Queue), previous)
+	}
+	q.state.ShuffleOrder, q.state.ShuffleCursor = order, 0
+}
+
+func newShuffleOrder(count, previous int) []int {
+	order := make([]int, count)
 	for i := range order {
 		order[i] = i
 	}
@@ -338,7 +403,7 @@ func (q *Queue) nextShufflePassLocked(previous int) {
 		i := 1 + rand.IntN(len(order)-1)
 		order[0], order[i] = order[i], order[0]
 	}
-	q.state.ShuffleOrder, q.state.ShuffleCursor = order, 0
+	return order
 }
 
 func (q *Queue) Previous() (domain.Track, error) {
@@ -372,6 +437,9 @@ func (q *Queue) Previous() (domain.Track, error) {
 
 func (q *Queue) SetOptions(repeat, shuffle bool) {
 	q.mu.Lock()
+	if q.state.Repeat != repeat || q.state.Shuffle != shuffle {
+		q.nextShuffleOrder = nil
+	}
 	q.state.Repeat = repeat
 	changed := q.state.Shuffle != shuffle
 	q.state.Shuffle = shuffle
@@ -382,6 +450,7 @@ func (q *Queue) SetOptions(repeat, shuffle bool) {
 }
 
 func (q *Queue) resetShuffleLocked() {
+	q.nextShuffleOrder = nil
 	q.state.ShuffleOrder, q.state.ShuffleCursor = nil, 0
 	if !q.state.Shuffle || len(q.state.Queue) == 0 {
 		return

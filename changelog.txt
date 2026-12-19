@@ -1,17 +1,21 @@
-0.1.0 (18.12.2026)
+0.1.0 (19.12.2026)
 
 Ru:
 
-- Добавлены перенос профиля через изображение QR и сохранение QR в PNG на Windows.
-- Исправлена задержка изменения громкости при заполненном аудиобуфере.
-- Удалено автоматическое выравнивание громкости.
-- Улучшено выравнивание строки поиска и завершение клиента из трея.
-- Добавлены уведомления об обновлениях и просмотр изменений версии.
+- Первый выпуск Caolis для Windows и Android.
+- Добавлены медиатека, поиск по локальным и онлайн-источникам, избранное и «Моя волна».
+- Поиск поддерживает фильтры author:(исполнитель) и song:(название).
+- Добавлены очередь, фоновое воспроизведение, тексты песен и дизлайки с пропуском трека.
+- Следующие три трека загружаются в фоне по мере воспроизведения.
+- Доступны настройки оформления и языка, статистика прослушиваний и перенос профиля по QR-коду.
+- Добавлена ежедневная очистка устаревших временных файлов Caolis.
 
 En:
 
-- Added QR image import and PNG export for Windows profile transfers.
-- Fixed delayed volume changes when the audio buffer is full.
-- Removed automatic volume normalization.
-- Centered the search field and improved quitting from the tray.
-- Added update notifications and version changelogs.
+- First Caolis release for Windows and Android.
+- Added a music library, local and online search, favorites, and My Wave.
+- Search supports author:(artist) and song:(title) filters.
+- Added a queue, background playback, lyrics, and skipping disliked tracks.
+- The next three tracks are prefetched in the background during playback.
+- Added appearance and language settings, listening statistics, and QR profile transfer.
+- Added daily cleanup of old Caolis temporary files.

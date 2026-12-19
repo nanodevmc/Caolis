@@ -7,6 +7,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import com.caolis.android.data.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,6 +15,7 @@ import org.json.JSONObject
 @UnstableApi
 internal class PlaybackSessionStore(context: Context) {
     private val prefs = context.getSharedPreferences("caolis-playback", Context.MODE_PRIVATE)
+    private val settings = SettingsStore(context.applicationContext)
 
     fun save(player: Player, includeQueue: Boolean) {
         val editor = prefs.edit()
@@ -49,12 +51,14 @@ internal class PlaybackSessionStore(context: Context) {
 
     fun restore(player: Player): Boolean = runCatching {
         val queue = JSONArray(prefs.getString("queue", "[]"))
+        val disliked = settings.dislikedTracks().mapTo(mutableSetOf()) { it.id }
+        val originalIndices = mutableListOf<Int>()
         val items = buildList {
             for (index in 0 until queue.length()) {
                 val item = queue.optJSONObject(index) ?: continue
                 val id = item.optString("id")
                 val uri = Uri.parse(item.optString("uri"))
-                if (id.isBlank() || uri.scheme !in setOf("content", "file", "http", "https")) continue
+                if (id.isBlank() || id in disliked || uri.scheme !in setOf("content", "file", "http", "https", "zaycev")) continue
                 val artists = item.optJSONArray("artists") ?: JSONArray()
                 val extras = Bundle().apply {
                     putString("mediaUri", uri.toString())
@@ -71,12 +75,17 @@ internal class PlaybackSessionStore(context: Context) {
                     .setAlbumTitle(item.optString("album")).setExtras(extras)
                     .setArtworkUri(item.optString("artwork").takeIf(String::isNotBlank)?.let(Uri::parse))
                     .build()
-                add(MediaItem.Builder().setMediaId(id).setUri(uri).setMediaMetadata(metadata).build())
+                add(MediaItem.Builder().setMediaId(id).setUri(uri)
+                    .setCustomCacheKey(AudioCache.keyFor(uri.toString(), item.optString("source"), item.optBoolean("preview")))
+                    .setMediaMetadata(metadata).build())
+                originalIndices.add(index)
             }
         }
         if (items.isEmpty()) return@runCatching false
-        val index = prefs.getInt("index", 0).coerceIn(items.indices)
-        val position = prefs.getLong("position", 0L).coerceAtLeast(0L)
+        val savedIndex = prefs.getInt("index", 0)
+        val index = originalIndices.indexOf(savedIndex).takeIf { it >= 0 }
+            ?: originalIndices.indexOfFirst { it > savedIndex }.takeIf { it >= 0 } ?: 0
+        val position = if (originalIndices[index] == savedIndex) prefs.getLong("position", 0L).coerceAtLeast(0L) else 0L
         player.repeatMode = prefs.getInt("repeat", Player.REPEAT_MODE_OFF).coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)
         player.shuffleModeEnabled = prefs.getBoolean("shuffle", false)
         player.setMediaItems(items, index, position)

@@ -194,6 +194,7 @@ func run() error {
 		return err
 	}
 	defer d.r.close()
+	go runTemporaryCleanup(d.stop, root, filepath.Dir(d.r.fontPath))
 	log.Print("renderer created")
 	d.r.lookup = d.m.remote.LookupArtwork
 	iconPath := filepath.Join(filepath.Dir(d.r.fontPath), "caolis.ico")
@@ -1015,6 +1016,7 @@ func (d *desktop) shutdown() {
 	}
 	log.Print("shutdown started")
 	d.m.closing = true
+	d.m.refreshPrefetch()
 	d.playbackActive.Store(false)
 	if d.m.audio != nil {
 		d.m.audio.silence()
@@ -1451,6 +1453,7 @@ func (d *desktop) action(a string) {
 			s.Repeat = !s.Repeat
 		}
 		m.queue.SetOptions(s.Repeat, s.Shuffle)
+		m.refreshPrefetch()
 		m.save()
 		d.refresh()
 	case "play-wave":

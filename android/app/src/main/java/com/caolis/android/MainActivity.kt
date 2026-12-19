@@ -343,8 +343,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (track.mediaUri.isBlank() || !track.isFullLength) return
+        val disliked = SettingsStore(this).dislikedTracks().mapTo(mutableSetOf()) { it.id }
+        if (track.id in disliked) {
+            Toast.makeText(this, if (SettingsStore(this).language == "ru") "Сначала уберите дизлайк" else "Remove the dislike first", Toast.LENGTH_SHORT).show()
+            return
+        }
         AppLogger.write(this, "INFO", "playback requested: source=${track.source}, queue_size=${queue.size}, wave=$wave")
-        playQueue = (queue + track).filter { it.mediaUri.isNotBlank() && it.isFullLength }.distinctBy { it.id }
+        playQueue = (queue + track).filter { it.mediaUri.isNotBlank() && it.isFullLength && it.id !in disliked }.distinctBy { it.id }
         val index = playQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         controller.apply {
             repeatMode = if (wave) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
@@ -358,7 +363,7 @@ class MainActivity : ComponentActivity() {
     private fun mediaItem(track: Track) = MediaItem.Builder()
         .setMediaId(track.id)
         .setUri(track.mediaUri)
-        .setCustomCacheKey(if (!track.preview && (track.source == "Internet Archive" || track.source.startsWith("Wikimedia Commons"))) AudioCache.key(track.mediaUri) else null)
+        .setCustomCacheKey(AudioCache.keyFor(track.mediaUri, track.source, track.preview))
         .setMediaMetadata(MediaMetadata.Builder()
             .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
             .setArtworkUri(track.artworkUri)

@@ -10,13 +10,17 @@ object TrackSearch {
         .replace(combiningMarks, "").replace(separators, " ").trim()
 
     fun matches(track: Track, query: String): Boolean {
-        val terms = normalize(query).split(' ').filter(String::isNotBlank)
-        return matchesTerms(track, terms)
+        val parsed = SearchQuery.parse(query)
+        val terms = normalize(parsed.text).split(' ').filter(String::isNotBlank)
+        return parsed.matchesFields(track) && matchesTerms(track, terms)
     }
 
     fun filter(tracks: List<Track>, query: String): List<Track> {
-        val terms = normalize(query).split(' ').filter(String::isNotBlank)
-        return if (terms.isEmpty()) tracks else tracks.filter { matchesTerms(it, terms) }
+        val parsed = SearchQuery.parse(query)
+        if (!parsed.valid) return emptyList()
+        val terms = normalize(parsed.text).split(' ').filter(String::isNotBlank)
+        return if (terms.isEmpty() && !parsed.filtered) tracks
+        else tracks.filter { parsed.matchesFields(it) && matchesTerms(it, terms) }
     }
 
     private fun matchesTerms(track: Track, terms: List<String>): Boolean {
@@ -33,8 +37,10 @@ object TrackSearch {
     fun merge(local: List<Track>, remote: List<Track>, query: String): List<Track> {
         if (remote.isEmpty() && query.isBlank()) return local.filter { it.isFullLength }
         val seen = mutableSetOf<String>()
-        val q = normalize(query)
-        return (local + remote.filter { it.mediaUri.isNotBlank() }).filter { it.isFullLength }.sortedByDescending { track ->
+        val parsed = SearchQuery.parse(query)
+        val q = normalize(parsed.text)
+        return (local + remote.filter { it.mediaUri.isNotBlank() })
+            .filter { it.isFullLength && (!parsed.filtered || parsed.matchesFields(it)) }.sortedByDescending { track ->
             val title = normalize(track.title)
             val artist = normalize(track.artist)
             (if (title == q) 8 else if (title.startsWith(q) && q.isNotEmpty()) 5 else 0) +

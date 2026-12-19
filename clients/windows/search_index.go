@@ -126,7 +126,11 @@ func mergeIndexedSearchResults(local []searchEntry, online []domain.Track, query
 		matches = append(matches, match{t, score})
 	}
 	for _, entry := range local {
-		add(entry.track, entry.key, matcher.scoreText(entry.artist, entry.title, entry.album))
+		if matcher.filters.HasAuthor || matcher.filters.HasSong {
+			add(entry.track, entry.key, matcher.score(entry.track))
+		} else {
+			add(entry.track, entry.key, matcher.scoreText(entry.artist, entry.title, entry.album))
+		}
 	}
 	for _, t := range online {
 		if score := matcher.score(t); score > 0 {

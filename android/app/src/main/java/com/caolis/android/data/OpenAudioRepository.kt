@@ -24,16 +24,18 @@ class OpenAudioRepository {
     private val cache = ConcurrentHashMap<String, Cached>()
 
     fun search(text: String, likedIds: Set<String>, artist: Boolean = false): Flow<SearchPart> = channelFlow {
-        val query = text.trim().take(120)
+        val parsed = if (artist) SearchQuery(text = text.trim()) else SearchQuery.parse(text.trim())
+        if (!parsed.valid) return@channelFlow
+        val query = parsed.remoteText.trim().take(120)
         if (query.length < 2) return@channelFlow
         SOURCES.forEach { source ->
             launch(Dispatchers.IO) {
                 val started = android.os.SystemClock.elapsedRealtime()
                 val key = "$source:$query"
                 try {
-                    if (artist && source == "zaycev") {
+                    if ((artist || parsed.author != null) && source == "zaycev") {
                         val tracks = linkedMapOf<String, Track>()
-                        artistPages(query).collect { page ->
+                        artistPages(parsed.author ?: query).collect { page ->
                             page.forEach { tracks[it.id] = it.copy(liked = it.id in likedIds) }
                             send(SearchPart(source, tracks.values.toList(), elapsedMs = android.os.SystemClock.elapsedRealtime() - started))
                         }

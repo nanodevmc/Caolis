@@ -5,6 +5,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.caolis.android.cleanup.TemporaryCleanup
 import com.caolis.core.Core
 import java.io.File
 
@@ -12,6 +13,7 @@ class CaolisApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         Core.configureCache(File(cacheDir, "http").absolutePath)
+        TemporaryCleanup.ensureScheduled(this)
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
