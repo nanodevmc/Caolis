@@ -69,7 +69,7 @@ func (c *Catalog) artistSample(ctx context.Context, artist string) []domain.Trac
 	}
 	id, count := "", 0
 	for candidate, info := range state.Props.State.Artist.Info {
-		if zaycevID.MatchString(candidate) && strings.EqualFold(strings.TrimSpace(info.Name), artist) && info.TrackCount > count {
+		if zaycevID.MatchString(candidate) && strings.EqualFold(strings.TrimSpace(info.Name), artist) && (id == "" || info.TrackCount > count) {
 			id, count = candidate, info.TrackCount
 		}
 	}

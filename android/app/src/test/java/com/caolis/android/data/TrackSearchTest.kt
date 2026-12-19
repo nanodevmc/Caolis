@@ -33,6 +33,12 @@ class TrackSearchTest {
         assertEquals(listOf(local), TrackSearch.merge(listOf(local), listOf(remote), "blue moon"))
     }
 
+    @Test fun remoteResultsMustMatchTheQuery() {
+        val guest = track("1", "умираю", "kantaa · madk1d", "https://example.org/1")
+        val unrelated = track("2", "LOVE FEAT DJ M", "Sencillo", "https://example.org/2")
+        assertEquals(listOf(guest), TrackSearch.merge(emptyList(), listOf(unrelated, guest), "madk1d"))
+    }
+
     @Test fun excludesPreviewsAndPrefersFullTracks() {
         val link = track("link", "Blue Moon", "Singer")
         val preview = track("preview", "Blue Moon", "Singer", "https://example.org/preview").copy(preview = true)

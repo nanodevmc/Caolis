@@ -152,20 +152,75 @@ func TestZaycevNonArtistSearchFiltersPreviews(t *testing.T) {
 	}
 }
 
+func TestZaycevArtistWithoutCountAndUnrenderedTracks(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/search.html" {
+			fmt.Fprint(w, `<script id="__NEXT_DATA__">{"props":{"initialReduxState":{"artist":{"info":{"123":{"name":"Artist"}}}}}}</script>`)
+			return
+		}
+		if r.URL.Path != "/artist/123.shtml" {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `<script id="__NEXT_DATA__">{"props":{"initialReduxState":{"playlist":{"info":{"1":{"track":"Song","artistName":"Artist","duration":"2:00"},"2":{"track":"Other","artistName":"Someone","duration":"2:00"}}}}}}</script>`)
+	}))
+	defer server.Close()
+	c := NewCatalog()
+	c.client, c.zaycev = server.Client(), server.URL
+	tracks, found, err := c.SearchZaycevArtistPages(context.Background(), "Artist", nil)
+	if err != nil || !found || len(tracks) != 1 || tracks[0].ID != "zaycev-1" || tracks[0].StreamURL == "" {
+		t.Fatalf("found=%v tracks=%+v err=%v", found, tracks, err)
+	}
+}
+
+func TestZaycevExpandsGuestCreditsWithoutDuplicates(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data string
+		switch r.URL.Path {
+		case "/search.html":
+			data = `{"artist":{"info":{"123":{"name":"Guest, Host","trackCount":2},"456":{"name":"Other","trackCount":2}}},"playlist":{"info":{"1":{"track":"First","artistName":"Guest, Host","duration":"2:00"}}}}`
+		case "/artist/123.shtml":
+			data = `{"playlist":{"info":{"1":{"track":"First","artistName":"Guest, Host","duration":"2:00"},"2":{"track":"Second","artistName":"Guest, Host","duration":"2:00"},"3":{"track":"Unrelated","artistName":"Other","duration":"2:00"}}}}`
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `<script id="__NEXT_DATA__">{"props":{"initialReduxState":%s}}</script>`, data)
+	}))
+	defer server.Close()
+	c := NewCatalog()
+	c.client, c.zaycev = server.Client(), server.URL
+	var published atomic.Int32
+	tracks, found, err := c.SearchZaycevArtistPages(context.Background(), "Guest", func(page []domain.Track) { published.Add(int32(len(page))) })
+	if err != nil || !found || len(tracks) != 2 || published.Load() != 2 {
+		t.Fatalf("found=%v tracks=%+v published=%d err=%v", found, tracks, published.Load(), err)
+	}
+}
+
 func TestLiveZaycevArtistPagination(t *testing.T) {
 	if os.Getenv("CAOLIS_LIVE_TEST") != "1" {
 		t.Skip("live provider test")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	tracks, found, err := NewCatalog().SearchZaycevArtistPages(ctx, "CUPSIZE", nil)
-	if err != nil || !found || len(tracks) <= 10 {
-		t.Fatalf("found=%v tracks=%d err=%v", found, len(tracks), err)
+	for _, artist := range []string{"CUPSIZE", "madk1d"} {
+		t.Run(artist, func(t *testing.T) {
+			tracks, found, err := NewCatalog().SearchZaycevArtistPages(ctx, artist, nil)
+			// Zaycev lists madk1d under collaboration credits and currently
+			// exposes fewer tracks than it does for CUPSIZE.
+			minimum := 1
+			if artist == "CUPSIZE" {
+				minimum = 11
+			}
+			if err != nil || !found || len(tracks) < minimum {
+				t.Fatalf("found=%v tracks=%d err=%v", found, len(tracks), err)
+			}
+			for _, track := range tracks {
+				if !domain.ArtistMatches(track, artist) {
+					t.Fatalf("unexpected track %q", track.ID)
+				}
+			}
+			t.Logf("%s: %d tracks", artist, len(tracks))
+		})
 	}
-	for _, track := range tracks {
-		if !domain.ArtistMatches(track, "CUPSIZE") {
-			t.Fatalf("unexpected track %q", track.ID)
-		}
-	}
-	t.Logf("CUPSIZE: %d tracks", len(tracks))
 }

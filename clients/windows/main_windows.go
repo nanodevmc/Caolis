@@ -101,7 +101,6 @@ type desktop struct {
 	lyricLayout                 lyricLayoutCache
 	lastVolume                  float64
 	playbackActive              atomic.Bool
-	diagnosticsVisible          atomic.Bool
 	frames                      frameGate
 	searchQueued                bool
 	transition                  *playerTransition
@@ -667,14 +666,15 @@ func (d *desktop) view(mini bool) view {
 	case "updates":
 		v.appVersion, v.updateStatus, v.updateBusy = caolis.Version(), d.updateStatus, d.updateBusy
 		v.updateAvailable = d.updateRelease != nil
+		v.updateInstallable = d.updateRelease != nil && d.updateRelease.WindowsInstaller != nil
 		if d.updateRelease != nil {
-			v.updateStatus = tr("updateAvailable", cfg.Language) + " " + d.updateRelease.Version
+			if !d.updateBusy && d.updateStatus == "" {
+				v.updateStatus = tr("updateAvailable", cfg.Language) + " " + d.updateRelease.Version
+			}
 			v.infoLines = releaseLines(d.updateRelease.Notes)
 		}
 	case "statistics":
 		v.infoLines = statisticsLines(m.stats.MonthlySummaries(), cfg.Language)
-	case "diagnostics":
-		v.infoLines = diagnosticLines(m.audio.diagnostics(), m.searchDiagnostics, cfg.Language)
 	case "why":
 		v.infoLines = m.explanation
 	}
@@ -827,7 +827,6 @@ func (d *desktop) refresh() {
 		d.captionTheme, d.captionSet = theme, true
 	}
 	d.refreshSurface(d.main)
-	d.diagnosticsVisible.Store(d.m.page == "diagnostics")
 	// Position an opened lyrics view even when playback is paused.
 	if d.followLyrics(time.Now()) {
 		d.refreshSurface(d.main)
@@ -1059,8 +1058,6 @@ func availableOutput(desired string, devices []outputDevice) string {
 func (d *desktop) animate() {
 	t := time.NewTicker(33 * time.Millisecond)
 	defer t.Stop()
-	diagnostics := time.NewTicker(time.Second)
-	defer diagnostics.Stop()
 	outputs := time.NewTicker(750 * time.Millisecond)
 	defer outputs.Stop()
 	updates := time.NewTicker(updateInterval)
@@ -1071,14 +1068,6 @@ func (d *desktop) animate() {
 			return
 		case <-updates.C:
 			d.main.window.Synchronize(d.checkUpdates)
-		case <-diagnostics.C:
-			if d.diagnosticsVisible.Load() {
-				d.main.window.Synchronize(func() {
-					if !d.exiting && d.m.page == "diagnostics" {
-						d.refreshSurface(d.main)
-					}
-				})
-			}
 		case <-outputs.C:
 			d.main.window.Synchronize(func() {
 				if !d.exiting && d.audioEnabled && d.m.audio == nil && time.Since(d.lastAudioInit) >= 30*time.Second {
@@ -1539,8 +1528,8 @@ func (d *desktop) action(a string) {
 		if d.updateRelease != nil {
 			openURL(d.updateRelease.URL)
 		}
-	case "refresh-diagnostics":
-		d.refresh()
+	case "install-update":
+		d.installUpdate()
 	case "full":
 		m.goPage("full")
 	case "lyrics":

@@ -67,3 +67,17 @@ func TestCheckReleases(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckIncludesOnlyVerifiedPlatformAssets(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	body := fmt.Sprintf(`{"tag_name":"v0.2.0","assets":[
+		{"name":"Caolis-Setup.exe","browser_download_url":"%s/download/v0.2.0/Caolis-Setup.exe","size":10,"state":"uploaded","digest":"sha256:%s"},
+		{"name":"Caolis-Android.apk","browser_download_url":"https://evil.example/app.apk","size":10,"state":"uploaded","digest":"sha256:%s"}
+	]}`, ReleasePage, hash, hash)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, body) }))
+	defer server.Close()
+	release, err := check(context.Background(), server.Client(), server.URL, "0.1.0")
+	if err != nil || release == nil || release.WindowsInstaller == nil || release.AndroidAPK != nil {
+		t.Fatalf("release=%+v err=%v", release, err)
+	}
+}

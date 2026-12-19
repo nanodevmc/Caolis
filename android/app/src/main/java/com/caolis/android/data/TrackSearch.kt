@@ -39,8 +39,9 @@ object TrackSearch {
         val seen = mutableSetOf<String>()
         val parsed = SearchQuery.parse(query)
         val q = normalize(parsed.text)
+        val terms = q.split(' ').filter(String::isNotBlank)
         return (local + remote.filter { it.mediaUri.isNotBlank() })
-            .filter { it.isFullLength && (!parsed.filtered || parsed.matchesFields(it)) }.sortedByDescending { track ->
+            .filter { it.isFullLength && parsed.matchesFields(it) && matchesTerms(it, terms) }.sortedByDescending { track ->
             val title = normalize(track.title)
             val artist = normalize(track.artist)
             (if (title == q) 8 else if (title.startsWith(q) && q.isNotEmpty()) 5 else 0) +

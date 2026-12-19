@@ -124,9 +124,18 @@ func Validate() error {
 }
 
 type Release struct {
-	Version string `json:"version"`
-	URL     string `json:"url"`
-	Notes   string `json:"notes"`
+	Version          string `json:"version"`
+	URL              string `json:"url"`
+	Notes            string `json:"notes"`
+	WindowsInstaller *Asset `json:"windowsInstaller,omitempty"`
+	AndroidAPK       *Asset `json:"androidApk,omitempty"`
+}
+
+type Asset struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 func Check(ctx context.Context) (*Release, error) {
@@ -160,6 +169,13 @@ func check(ctx context.Context, client *http.Client, endpoint, current string) (
 		Body       string `json:"body"`
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
+		Assets     []struct {
+			Name   string `json:"name"`
+			URL    string `json:"browser_download_url"`
+			Size   int64  `json:"size"`
+			Digest string `json:"digest"`
+			State  string `json:"state"`
+		} `json:"assets"`
 	}
 	const limit = 128 << 10
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -180,5 +196,18 @@ func check(ctx context.Context, client *http.Client, endpoint, current string) (
 	if !latest.NewerThan(installed) {
 		return nil, nil
 	}
-	return &Release{Version: version, URL: ReleasePage + "/tag/" + data.Tag, Notes: strings.TrimSpace(data.Body)}, nil
+	result := &Release{Version: version, URL: ReleasePage + "/tag/" + data.Tag, Notes: strings.TrimSpace(data.Body)}
+	for _, entry := range data.Assets {
+		asset := Asset{Name: entry.Name, URL: entry.URL, Size: entry.Size, SHA256: strings.TrimPrefix(entry.Digest, "sha256:")}
+		if entry.State != "uploaded" || !strings.HasPrefix(entry.Digest, "sha256:") || !asset.Valid(version) {
+			continue
+		}
+		switch asset.Name {
+		case WindowsInstallerName:
+			result.WindowsInstaller = &asset
+		case AndroidAPKName:
+			result.AndroidAPK = &asset
+		}
+	}
+	return result, nil
 }

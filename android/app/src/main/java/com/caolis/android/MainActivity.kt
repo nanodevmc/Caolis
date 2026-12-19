@@ -30,6 +30,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -171,7 +172,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import java.util.concurrent.Executor
 import com.caolis.android.playback.PlaybackWaveform
-import com.caolis.android.playback.PlaybackDiagnostics
 import com.google.common.util.concurrent.ListenableFuture
 
 internal var Lime by mutableStateOf(Color(0xFFC9F276))
@@ -183,7 +183,6 @@ private val HeroSurface = Color(0xFF262E20)
 internal val Muted = Color(0xFFA5AD9D)
 
 private data class AudioOutput(val id: Int, val key: String, val label: String)
-private data class ProviderDiagnostic(val count: Int, val elapsedMs: Long, val failed: Boolean)
 private val LocalArtistClick = compositionLocalOf<(String) -> Unit> { {} }
 private val LocalLyricsClick = compositionLocalOf<(Track) -> Unit> { {} }
 private val LocalFeedback = compositionLocalOf<Pair<Set<String>, (Track) -> Unit>?> { null }
@@ -275,7 +274,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AppLogger.write(this, "INFO", "application startup")
         theme = SettingsStore(this).theme
-        setContent { CaolisTheme(theme) { CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::seekTo, ::selectAudioOutput, ::scanProfileQr, ::appendWaveTracks, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, likesRevision, historyRevision, nowPlaying, waveActive, playing, playbackPosition, playbackDuration, theme, ::selectTheme, { moveTaskToBack(true) }, releases::showChangelog, releases::showUpdates) } }
+        setContent {
+            CaolisTheme(theme) {
+                CaolisApp(::play, ::nextTrack, ::previousTrack, ::togglePlayback, ::seekTo, ::selectAudioOutput, ::scanProfileQr, ::appendWaveTracks, audioOutputs, selectedAudioOutput, analyzedFeatures, profileImportRevision, likesRevision, historyRevision, nowPlaying, waveActive, playing, playbackPosition, playbackDuration, theme, ::selectTheme, { moveTaskToBack(true) }, releases::showChangelog, releases::showUpdates)
+                releases.DialogHost()
+            }
+        }
         releases.showNewChangelog()
     }
 
@@ -283,6 +287,11 @@ class MainActivity : ComponentActivity() {
         AppLogger.write(this, "INFO", "theme preference updated: $value")
         theme = value
         SettingsStore(this).theme = value
+    }
+
+    override fun onResume() {
+        super.onResume()
+        releases.onResume()
     }
 
     override fun onStart() {
@@ -579,8 +588,6 @@ private fun CaolisApp(
     var scanning by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf(false) }
-    var searchDiagnostics by remember { mutableStateOf<Map<String, ProviderDiagnostic>>(emptyMap()) }
-    var audioDiagnostics by remember { mutableStateOf(PlaybackDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())) }
     var searchRevision by remember { mutableIntStateOf(0) }
     var selectedFolder by remember { mutableStateOf(store.folderUri?.let(Uri::parse)) }
     var artistInfo by remember(destination.artist) { mutableStateOf<ArtistInfo?>(null) }
@@ -591,13 +598,6 @@ private fun CaolisApp(
     var showOnboarding by remember { mutableStateOf(!store.onboardingComplete) }
     var profileName by remember { mutableStateOf(store.profileName) }
     val text = copy(language)
-
-    LaunchedEffect(page) {
-        if (page == Page.SETTINGS) while (true) {
-            audioDiagnostics = PlaybackDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())
-            delay(1000)
-        }
-    }
 
     LaunchedEffect(profileImportRevision) { profileName = store.profileName }
     var feedbackRevision by remember { mutableIntStateOf(0) }
@@ -643,14 +643,12 @@ private fun CaolisApp(
             return@LaunchedEffect
         }
         online = emptyList()
-        searchDiagnostics = emptyMap()
         searching = true
         searchError = false
         delay(300)
         val parts = mutableMapOf<String, List<Track>>()
         var failures = 0
         onlineRepository.search(query, store.likedIds()).collect { part ->
-            searchDiagnostics = searchDiagnostics + (part.source to ProviderDiagnostic(part.tracks.size, part.elapsedMs, part.failed))
             parts[part.source] = part.tracks
             if (part.failed) failures++
             online = OpenAudioRepository.SOURCES.flatMap { parts[it].orEmpty() }
@@ -832,7 +830,15 @@ private fun CaolisApp(
         },
         containerColor = Ink,
     ) { padding ->
-        when (page) {
+        AnimatedContent(
+            targetState = page,
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInHorizontally(tween(220, easing = CubicBezierEasing(.2f, 0f, 0f, 1f))) { it / 12 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 20 })
+            },
+            label = "page-navigation",
+        ) { screen ->
+        when (screen) {
             Page.HOME -> HomeScreen(padding, library, visibleLocal, text, scanning, onPickFolder = { folderPicker.launch(selectedFolder) }, onPlay = { onPlay(it, library, false) }, onLike = { track ->
                 val next = !track.liked
                 store.setLiked(track.id, next, TrackCredit(track.artist, track.genre, track.language))
@@ -868,14 +874,6 @@ private fun CaolisApp(
                 languageStats = mergeCounts(store.languagePlays(), history.languages).toList().sortedByDescending { it.second }.take(3).joinToString(" · ") { "${it.first} (${it.second})" },
                 onSelectAudioOutput = onSelectAudioOutput, onLanguage = { language = it; store.language = it },
                 onTheme = onTheme, onAutoplay = { autoplay = it; store.autoplay = it },
-                diagnostics = buildList {
-                    add(if (language == "ru") "Опустошения буфера · ${audioDiagnostics.underruns}" else "Rebuffers · ${audioDiagnostics.underruns}")
-                    add(if (language == "ru") "В буфере · ${audioDiagnostics.bufferedMs} мс" else "Buffered · ${audioDiagnostics.bufferedMs} ms")
-                    add(if (language == "ru") "Макс. ожидание · ${audioDiagnostics.longestRebufferMs} мс" else "Longest rebuffer · ${audioDiagnostics.longestRebufferMs} ms")
-                    for (source in OpenAudioRepository.SOURCES) searchDiagnostics[source]?.let {
-                        add("$source · " + if (it.failed) (if (language == "ru") "Недоступен" else "Unavailable") else "${it.count} · ${it.elapsedMs} ms")
-                    }
-                },
                 onPickFolder = { folderPicker.launch(selectedFolder) },
                 onShowChangelog = onShowChangelog, onShowUpdates = onShowUpdates,
             )
@@ -888,6 +886,7 @@ private fun CaolisApp(
                 onSaveProfile = { name -> store.profileName = name.trim().limitProfileName(); profileName = store.profileName },
                 onScanProfile = onScanProfileQr,
             )
+        }
         }
     }
     AnimatedVisibility(
@@ -1030,8 +1029,17 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
             Spacer(Modifier.size(48.dp))
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (track != null) TrackArtwork(track, Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f))
-            else Surface(Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(CaolisIcons.GraphicEq, null, tint = Lime, modifier = Modifier.size(56.dp)) } }
+            AnimatedContent(
+                targetState = track, contentKey = { it?.id },
+                modifier = Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f),
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(140)) },
+                label = "player-artwork",
+            ) { current ->
+                if (current != null) TrackArtwork(current, Modifier.fillMaxSize())
+                else Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) {
+                    Box(contentAlignment = Alignment.Center) { Icon(CaolisIcons.GraphicEq, null, tint = Lime, modifier = Modifier.size(56.dp)) }
+                }
+            }
             Waveform(Modifier.fillMaxWidth().height(52.dp), playing)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(track?.displayTitle ?: text.myWave, color = Color(0xFFEDF2E5), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1328,6 +1336,9 @@ private fun ArtistScreen(
     val context = LocalContext.current
     val ru = SettingsStore(context).language == "ru"
     var expanded by remember(name) { mutableStateOf(false) }
+    var summaryTruncated by remember(info?.summary) { mutableStateOf(false) }
+    val artwork = info?.artworkUrl?.takeIf { it.isNotBlank() }
+    var artworkFailed by remember(artwork) { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1335,14 +1346,31 @@ private fun ArtistScreen(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = SurfaceTwo.copy(alpha = .92f)), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!info?.artworkUrl.isNullOrBlank()) {
-                        AsyncImage(info.artworkUrl, null, Modifier.size(100.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (artwork != null && !artworkFailed) {
+                            AsyncImage(
+                                model = artwork,
+                                contentDescription = null,
+                                modifier = Modifier.size(72.dp).clip(CircleShape),
+                                onError = { artworkFailed = true },
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
+                        Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     }
-                    Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     if (info != null) {
                         if (info.summary.isNotBlank()) {
-                            Text(info.summary, color = Muted, maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis)
-                            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) (if (ru) "Свернуть" else "Show less") else (if (ru) "Подробнее" else "Show more")) }
+                            Text(
+                                info.summary, color = Muted, maxLines = if (expanded) Int.MAX_VALUE else 5,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { if (!expanded) summaryTruncated = it.hasVisualOverflow },
+                            )
+                            if (summaryTruncated) {
+                                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) (if (ru) "Свернуть" else "Show less") else (if (ru) "Подробнее" else "Show more")) }
+                            }
                         } else Text(if (ru) "Описание недоступно" else "Biography unavailable", color = Muted)
                         if (info.pageUrl.startsWith("https://")) TextButton(onClick = { openExternal(context, Uri.parse(info.pageUrl)) }) {
                             Icon(CaolisIcons.OpenInNew, null); Spacer(Modifier.width(6.dp)); Text(if (info.source == "Wikipedia") text.openArticle else info.source)
@@ -1387,7 +1415,11 @@ private fun PlayerDock(track: Track, playing: Boolean, position: LongState, dura
         colors = CardDefaults.cardColors(containerColor = Color(0xFF22281B).copy(alpha = .78f)),
     ) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            TrackArtwork(track, Modifier.size(44.dp))
+            AnimatedContent(
+                targetState = track, contentKey = { it.id }, modifier = Modifier.size(44.dp),
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                label = "dock-artwork",
+            ) { current -> TrackArtwork(current, Modifier.fillMaxSize()) }
             Column(Modifier.weight(1f)) {
                 Text(track.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text(if (track.preview) "${track.artist} · ${if (ru) "Превью" else "Preview"}" else track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, color = Muted)
@@ -1437,7 +1469,6 @@ private fun SettingsScreen(
     audioFeatureSamples: Int,
     audioFeatureCount: Int,
     languageStats: String,
-    diagnostics: List<String>,
     onSelectAudioOutput: (String) -> Unit,
     onLanguage: (String) -> Unit,
     onTheme: (String) -> Unit,
@@ -1484,11 +1515,6 @@ private fun SettingsScreen(
                     Text(text.autoplay, modifier = Modifier.weight(1f))
                     Switch(checked = autoplay, onCheckedChange = onAutoplay)
                 }
-            }
-        }
-        item {
-            SettingsCard(if (language == "ru") "Диагностика" else "Diagnostics", if (language == "ru") "Аудио и источники последнего поиска" else "Audio and the latest search providers") {
-                diagnostics.forEach { Text(it, color = Muted, style = MaterialTheme.typography.bodyMedium) }
             }
         }
     }
@@ -1619,31 +1645,52 @@ private fun ProfileScreen(
         }
     }
     if (showQr) {
-        val encryptedQr by produceState<ProfileTransferCodec.EncryptedQr?>(null, profilePayload) {
-            value = withContext(Dispatchers.Default) { ProfileTransferCodec.encryptPayload(profilePayload) }
+        val qrDisplay by produceState<Result<Pair<Bitmap, String>>?>(null, profilePayload) {
+            value = withContext(Dispatchers.Default) {
+                runCatching {
+                    val encrypted = ProfileTransferCodec.encryptPayload(profilePayload)
+                    val matrix = MultiFormatWriter().encode(encrypted.payload, BarcodeFormat.QR_CODE, 600, 600)
+                    val pixels = IntArray(600 * 600) { index ->
+                        if (matrix[index % 600, index / 600]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    }
+                    Bitmap.createBitmap(pixels, 600, 600, Bitmap.Config.ARGB_8888) to encrypted.code
+                }
+            }
         }
-        if (encryptedQr == null) {
+        val result = qrDisplay
+        val display = result?.getOrNull()
+        if (display == null) {
             AlertDialog(
                 onDismissRequest = { showQr = false },
                 containerColor = SurfaceTwo,
                 title = { Text(text.showProfileQr) },
-                text = { Text(text.profileQrHelp, color = Muted) },
+                text = {
+                    Text(
+                        if (result == null) text.profileQrHelp
+                        else if (language == "ru") "Не удалось создать QR-код." else "Could not create the QR code.",
+                        color = Muted,
+                    )
+                },
                 confirmButton = { TextButton(onClick = { showQr = false }) { Text(text.back) } },
             )
         } else {
-        val bitmap = remember(encryptedQr!!.payload) {
-            val matrix = MultiFormatWriter().encode(encryptedQr!!.payload, BarcodeFormat.QR_CODE, 600, 600)
-            Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888).apply {
-                for (y in 0 until 600) for (x in 0 until 600) setPixel(x, y, if (matrix[x, y]) android.graphics.Color.rgb(16, 19, 13) else android.graphics.Color.rgb(244, 248, 236))
-            }
-        }
-        AlertDialog(
-            onDismissRequest = { showQr = false },
-            containerColor = SurfaceTwo,
-            title = { Text(text.showProfileQr) },
-            text = { Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Image(bitmap.asImageBitmap(), text.showProfileQr, Modifier.size(240.dp)); Text(text.profileQrHelp, color = Muted); Text("${text.accessCode}: ${encryptedQr!!.code}", fontWeight = FontWeight.Bold, color = Lime) } },
-            confirmButton = { Button(onClick = { showQr = false }) { Text(text.back) } },
-        )
+            AlertDialog(
+                onDismissRequest = { showQr = false },
+                containerColor = SurfaceTwo,
+                title = { Text(text.showProfileQr) },
+                text = {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Image(display.first.asImageBitmap(), text.showProfileQr, Modifier.fillMaxWidth().aspectRatio(1f))
+                        Text(text.profileQrHelp, color = Muted)
+                        Text("${text.accessCode}: ${display.second}", fontWeight = FontWeight.Bold, color = Lime)
+                    }
+                },
+                confirmButton = { Button(onClick = { showQr = false }) { Text(text.back) } },
+            )
         }
     }
 }

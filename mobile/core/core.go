@@ -49,6 +49,21 @@ func CheckUpdatesJSON() string {
 	return jsonString(release)
 }
 
+// DownloadReleaseAsset downloads a verified release file into the app's cache.
+// The URL is derived from the validated version and asset name.
+func DownloadReleaseAsset(version, name, sha256 string, size int64, path string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	asset := releaseinfo.Asset{
+		Name: name, URL: releaseinfo.ReleasePage + "/download/v" + version + "/" + name,
+		Size: size, SHA256: sha256,
+	}
+	if err := releaseinfo.DownloadAsset(ctx, version, asset, path); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
 // ConfigureCache enables the shared public-response cache in an app-owned directory.
 func ConfigureCache(directory string) bool { return netcache.Configure(directory) == nil }
 

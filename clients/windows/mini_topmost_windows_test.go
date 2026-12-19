@@ -42,7 +42,18 @@ func TestMiniWindowIsTopmost(t *testing.T) {
 	}
 	defer win.DestroyWindow(h)
 	win.ShowWindow(h, win.SW_SHOWNOACTIVATE)
-	if !keepMiniOnTop(h) {
+	// Window creation and visibility can leave messages pending on this
+	// thread. Process them before checking the window's Z order.
+	topmost := false
+	for attempt := 0; attempt < 3 && !topmost; attempt++ {
+		var message win.MSG
+		for win.PeekMessage(&message, 0, 0, 0, win.PM_REMOVE) {
+			win.TranslateMessage(&message)
+			win.DispatchMessage(&message)
+		}
+		topmost = keepMiniOnTop(h)
+	}
+	if !topmost {
 		ok := win.SetWindowPos(h, win.HWND_TOPMOST, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
 		t.Fatalf("could not set topmost: hwnd=%#x set=%t style=%#x error=%v", h, ok, uint32(win.GetWindowLong(h, win.GWL_EXSTYLE)), syscall.GetLastError())
 	}

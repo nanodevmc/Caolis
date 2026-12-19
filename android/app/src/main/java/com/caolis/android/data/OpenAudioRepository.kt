@@ -42,12 +42,22 @@ class OpenAudioRepository {
                 val started = android.os.SystemClock.elapsedRealtime()
                 val key = "$source:$query"
                 try {
-                    if ((artist || parsed.author != null) && source == "zaycev") {
+                    if (source == "zaycev") {
+                        val zaycevQuery = parsed.author ?: query
+                        val zaycevKey = "$source:$zaycevQuery"
+                        val cached = cache[zaycevKey]?.takeIf { System.currentTimeMillis() - it.time < 300_000L }
+                        if (cached != null) {
+                            send(SearchPart(source, cached.tracks.map { it.copy(liked = it.id in likedIds) }, elapsedMs = android.os.SystemClock.elapsedRealtime() - started))
+                            return@launch
+                        }
                         val tracks = linkedMapOf<String, Track>()
-                        artistPages(parsed.author ?: query).collect { page ->
+                        artistPages(zaycevQuery).collect { page ->
                             page.forEach { tracks[it.id] = it.copy(liked = it.id in likedIds) }
                             send(SearchPart(source, tracks.values.toList(), elapsedMs = android.os.SystemClock.elapsedRealtime() - started))
                         }
+                        if (cache.size >= 128) cache.clear()
+                        cache[zaycevKey] = Cached(System.currentTimeMillis(), tracks.values.map { it.copy(liked = false) })
+                        if (tracks.isEmpty()) send(SearchPart(source, emptyList(), elapsedMs = android.os.SystemClock.elapsedRealtime() - started))
                         return@launch
                     }
                     val cached = cache[key]?.takeIf { System.currentTimeMillis() - it.time < 300_000L }

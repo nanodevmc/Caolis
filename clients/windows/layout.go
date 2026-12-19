@@ -157,7 +157,7 @@ type view struct {
 	profilePlays, profileTracks                             int
 	infoLines                                               []string
 	appVersion, updateStatus                                string
-	updateAvailable, updateBusy                             bool
+	updateAvailable, updateInstallable, updateBusy          bool
 }
 
 var words = map[string][2]string{
@@ -191,38 +191,41 @@ func init() {
 		"quickActions": {"Mini player controls", "Кнопки мини-плеера"},
 		"like":         {"Like", "Нравится"}, "open-app": {"Open player", "Открыть плеер"},
 		"previous": {"Previous track", "Предыдущий трек"}, "next": {"Next track", "Следующий трек"},
-		"shuffle":           {"Shuffle", "Перемешивание"},
-		"searchFailed":      {"Online sources are unavailable. Try again later.", "Онлайн-источники недоступны. Попробуйте позже."},
-		"languageStats":     {"Listening languages", "Языки прослушиваний"},
-		"noStats":           {"No listening statistics yet", "Статистики прослушиваний пока нет"},
-		"playAll":           {"Play all", "Слушать всё"},
-		"trackCount":        {"Tracks: %d", "Треков: %d"},
-		"transferQR":        {"Transfer QR", "QR переноса"},
-		"wiki":              {"Wikipedia", "Википедия"},
-		"playCompactWave":   {"Play wave", "Запустить волну"},
-		"qrCopied":          {"QR data copied", "Данные QR скопированы"},
-		"addMusicFirst":     {"Add a music folder or search for a track first.", "Сначала добавь папку с музыкой или найди трек."},
-		"operationFailed":   {"The operation failed. See the log for details.", "Не удалось выполнить действие. Подробности в журнале."},
-		"audioUnavailable":  {"Audio output is unavailable. See the log for details.", "Аудиовыход недоступен. Подробности в журнале."},
-		"invalidTransfer":   {"Could not import the profile. Check the QR data and transfer code.", "Не удалось импортировать профиль. Проверь данные QR и код переноса."},
-		"saveQRImage":       {"Save QR image", "Сохранить QR"},
-		"importQRImage":     {"Import QR image", "Загрузить QR"},
-		"pasteTransfer":     {"Paste transfer data", "Вставить данные"},
-		"qrHelp":            {"Use the code on the receiving device to unlock the profile.", "Для открытия профиля на другом устройстве нужен этот код."},
-		"qrSaved":           {"QR image saved", "Изображение QR сохранено"},
-		"qrImageInvalid":    {"No supported Caolis QR found in the image.", "На изображении не найден QR переноса Caolis."},
-		"changelog":         {"What's new", "Что нового"},
-		"version":           {"Version", "Версия"},
-		"updates":           {"Updates", "Обновления"},
-		"checkUpdates":      {"Check now", "Проверить"},
-		"updateAvailable":   {"Update available", "Доступно обновление"},
-		"upToDate":          {"You're up to date", "Установлена последняя версия"},
-		"updateUnavailable": {"Update check unavailable", "Не удалось проверить обновления"},
-		"openRelease":       {"Open release", "Открыть релиз"},
-		"trayMini":          {"Mini player", "Мини-плеер"},
-		"trayToggle":        {"Play / pause", "Воспроизведение / пауза"},
-		"trayNext":          {"Next track", "Следующий трек"},
-		"trayExit":          {"Exit", "Выход"},
+		"shuffle":             {"Shuffle", "Перемешивание"},
+		"searchFailed":        {"Online sources are unavailable. Try again later.", "Онлайн-источники недоступны. Попробуйте позже."},
+		"languageStats":       {"Listening languages", "Языки прослушиваний"},
+		"noStats":             {"No listening statistics yet", "Статистики прослушиваний пока нет"},
+		"playAll":             {"Play all", "Слушать всё"},
+		"trackCount":          {"Tracks: %d", "Треков: %d"},
+		"transferQR":          {"Transfer QR", "QR переноса"},
+		"wiki":                {"Wikipedia", "Википедия"},
+		"playCompactWave":     {"Play wave", "Запустить волну"},
+		"qrCopied":            {"QR data copied", "Данные QR скопированы"},
+		"addMusicFirst":       {"Add a music folder or search for a track first.", "Сначала добавь папку с музыкой или найди трек."},
+		"operationFailed":     {"The operation failed. See the log for details.", "Не удалось выполнить действие. Подробности в журнале."},
+		"audioUnavailable":    {"Audio output is unavailable. See the log for details.", "Аудиовыход недоступен. Подробности в журнале."},
+		"invalidTransfer":     {"Could not import the profile. Check the QR data and transfer code.", "Не удалось импортировать профиль. Проверь данные QR и код переноса."},
+		"saveQRImage":         {"Save QR image", "Сохранить QR"},
+		"importQRImage":       {"Import QR image", "Загрузить QR"},
+		"pasteTransfer":       {"Paste transfer data", "Вставить данные"},
+		"qrHelp":              {"Use the code on the receiving device to unlock the profile.", "Для открытия профиля на другом устройстве нужен этот код."},
+		"qrSaved":             {"QR image saved", "Изображение QR сохранено"},
+		"qrImageInvalid":      {"No supported Caolis QR found in the image.", "На изображении не найден QR переноса Caolis."},
+		"changelog":           {"What's new", "Что нового"},
+		"version":             {"Version", "Версия"},
+		"updates":             {"Updates", "Обновления"},
+		"checkUpdates":        {"Check now", "Проверить"},
+		"updateAvailable":     {"Update available", "Доступно обновление"},
+		"upToDate":            {"You're up to date", "Установлена последняя версия"},
+		"updateUnavailable":   {"Update check unavailable", "Не удалось проверить обновления"},
+		"openRelease":         {"Open release", "Открыть релиз"},
+		"installUpdate":       {"Install update", "Установить обновление"},
+		"downloadingUpdate":   {"Downloading update…", "Загрузка обновления…"},
+		"installUpdateFailed": {"Update failed. Try again or open the release.", "Не удалось обновить. Повтори попытку или открой релиз."},
+		"trayMini":            {"Mini player", "Мини-плеер"},
+		"trayToggle":          {"Play / pause", "Воспроизведение / пауза"},
+		"trayNext":            {"Next track", "Следующий трек"},
+		"trayExit":            {"Exit", "Выход"},
 	} {
 		words[k] = v
 	}
@@ -585,7 +588,7 @@ func buildScene(v view, w, h int) scene {
 	// The toolbar, navigation and player stay fixed. Everything added after
 	// this point belongs to the scrolling page on track-list screens.
 	pageStart := len(s.items)
-	pageTitle := map[string]string{"home": "homeTitle", "search": "searchTitle", "wave": "wave", "liked": "liked", "library": "library", "settings": "settings", "queue": "queue", "profile": "profile", "artist": "artist", "outputs": "outputs", "themes": "theme", "languages": "language", "quick-actions": "quickActions", "statistics": "statistics", "diagnostics": "diagnostics", "why": "why", "changelog": "changelog", "updates": "updates"}[v.page]
+	pageTitle := map[string]string{"home": "homeTitle", "search": "searchTitle", "wave": "wave", "liked": "liked", "library": "library", "settings": "settings", "queue": "queue", "profile": "profile", "artist": "artist", "outputs": "outputs", "themes": "theme", "languages": "language", "quick-actions": "quickActions", "statistics": "statistics", "why": "why", "changelog": "changelog", "updates": "updates"}[v.page]
 	if pageTitle == "" {
 		pageTitle = "homeTitle"
 	}
@@ -603,14 +606,10 @@ func buildScene(v view, w, h int) scene {
 		headerH = 34
 	}
 	titleBox := rect{content.X, content.Y, content.W, headerH}
-	if contains([]string{"themes", "languages", "quick-actions", "outputs", "artist", "profile", "queue", "statistics", "diagnostics", "why", "changelog", "updates"}, v.page) {
+	if contains([]string{"themes", "languages", "quick-actions", "outputs", "artist", "profile", "queue", "statistics", "why", "changelog", "updates"}, v.page) {
 		s.flatButton(rect{content.X, content.Y + (headerH-34)/2, 34, 34}, "arrow_back", "back", false)
 		titleBox.X += 42
 		titleBox.W -= 42
-	}
-	if v.page == "diagnostics" && content.W >= 440 {
-		titleBox.W -= 128
-		s.button(rect{content.X + content.W - 120, content.Y, 120, 34}, t("refresh"), "refresh", "refresh-diagnostics", false)
 	}
 	s.label(titleBox, title, "text", titleSize, true, false)
 	sub := map[string]string{"home": t("homeSub"), "search": t("searchSub"), "wave": t("forYouSub")}[v.page]
@@ -654,11 +653,15 @@ func buildScene(v view, w, h int) scene {
 		s.label(rect{content.X, cy + 26, content.W, 24}, status, "muted", 14, false, false)
 		s.button(rect{content.X, cy + 54, 135, 34}, t("checkUpdates"), "refresh", "check-updates", false)
 		if v.updateAvailable {
-			s.button(rect{content.X + 143, cy + 54, 155, 34}, t("openRelease"), "open_in_new", "open-release", true)
+			if v.updateInstallable && !v.updateBusy {
+				s.button(rect{content.X + 143, cy + 54, 195, 34}, t("installUpdate"), "download", "install-update", true)
+			} else if !v.updateInstallable {
+				s.button(rect{content.X + 143, cy + 54, 155, 34}, t("openRelease"), "open_in_new", "open-release", true)
+			}
 		}
 		cy += 98
 	}
-	if contains([]string{"statistics", "diagnostics", "why", "changelog", "updates"}, v.page) {
+	if contains([]string{"statistics", "why", "changelog", "updates"}, v.page) {
 		start := len(s.items)
 		y := cy
 		for _, line := range v.infoLines {
@@ -672,9 +675,6 @@ func buildScene(v view, w, h int) scene {
 		s.maxScroll = max(0, y-(content.Y+content.H))
 		finishScrollingPage(&s, start, rect{content.X, cy, content.W, max(1, content.Y+content.H-cy)}, min(max(0, v.scroll), s.maxScroll))
 		return s
-	}
-	if v.page == "search" && content.W >= 480 && !compact {
-		s.button(rect{content.X + content.W - 130, content.Y + 53, 130, 28}, t("diagnostics"), "", "page:diagnostics", false)
 	}
 	if v.page == "home" || v.page == "wave" {
 		if v.page == "home" {
@@ -725,7 +725,7 @@ func buildScene(v view, w, h int) scene {
 		} else if motion == "system" {
 			motion = "systemMotion"
 		}
-		settings := []struct{ key, action, value string }{{"theme", "theme", v.theme}, {"language", "language", v.lang}, {"outputs", "outputs", "change"}, {"quickActions", "quick-actions", "change"}, {"recommend", "toggle-recommend", on(v.recommend)}, {"autoplay", "toggle-autoplay", on(v.autoplay)}, {"animations", "cycle-animations", motion}, {"updates", "page:updates", "open"}, {"changelog", "page:changelog", "open"}, {"diagnostics", "page:diagnostics", "open"}, {"volume", "volume", ""}}
+		settings := []struct{ key, action, value string }{{"theme", "theme", v.theme}, {"language", "language", v.lang}, {"outputs", "outputs", "change"}, {"quickActions", "quick-actions", "change"}, {"recommend", "toggle-recommend", on(v.recommend)}, {"autoplay", "toggle-autoplay", on(v.autoplay)}, {"animations", "cycle-animations", motion}, {"updates", "page:updates", "open"}, {"changelog", "page:changelog", "open"}, {"volume", "volume", ""}}
 		visible := max(1, (content.Y+content.H-cy)/58)
 		s.maxScroll = max(0, len(settings)-visible)
 		offset := min(max(v.scroll, 0), s.maxScroll)

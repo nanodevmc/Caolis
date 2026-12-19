@@ -71,7 +71,7 @@ tasks:
     deps: [android:core]
     dir: android
     cmds:
-      - .\gradlew.bat testDebugUnitTest --no-daemon {{default "" .GRADLE_ARGS}}
+      - cmd /d /c gradlew.bat testDebugUnitTest --no-daemon {{default "" .GRADLE_ARGS}}
 
   android:build:
     desc: Build the Android debug APK
@@ -79,4 +79,4 @@ tasks:
     deps: [android:core]
     dir: android
     cmds:
-      - .\gradlew.bat assembleDebug --no-daemon {{default "" .GRADLE_ARGS}}
+      - cmd /d /c gradlew.bat assembleDebug --no-daemon {{default "" .GRADLE_ARGS}}
