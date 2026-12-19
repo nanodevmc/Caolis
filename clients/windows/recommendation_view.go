@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"time"
 
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -8,12 +9,42 @@ import (
 )
 
 type recommendationKey struct {
-	catalog, settings, listening uint64
-	current                      string
+	catalog, settings, listening, discovery uint64
+	current                                 string
 }
 
 func (m *model) recommendationKey() recommendationKey {
-	return recommendationKey{m.local.Revision(), m.settings.Revision(), m.stats.Revision(), m.queue.Status().CurrentID}
+	return recommendationKey{m.local.Revision(), m.settings.Revision(), m.stats.Revision(), m.discoveryRevision, m.queue.Status().CurrentID}
+}
+
+// Fetch a small set of artist samples only when My Wave is opened.
+func (m *model) discoverRecommendations() {
+	if m.closing || m.discoveryCancel != nil || time.Since(m.discoveryAt) < 15*time.Minute {
+		return
+	}
+	signals := m.profileSignals(m.settings.SnapshotPreferences())
+	seeds := recommend.ArtistSeeds(m.rankedTracks, signals.ArtistPlays, 5)
+	if len(seeds) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	m.discoveryCancel, m.discoveryAt = cancel, time.Now()
+	go func() {
+		tracks := m.remote.DiscoverArtists(ctx, seeds)
+		cancel()
+		m.post(func() {
+			m.discoveryCancel = nil
+			if m.closing || len(tracks) == 0 {
+				return
+			}
+			m.discovered = tracks
+			m.discoveryRevision++
+			if m.page == "home" || m.page == "wave" {
+				m.refreshRecommendations()
+				m.changed()
+			}
+		})
+	}()
 }
 
 // Small libraries can be ranked immediately. Large libraries are ranked on a
@@ -25,10 +56,11 @@ func (m *model) refreshRecommendations() {
 		return
 	}
 	if m.local.Len() <= 1000 {
-		m.rankedTracks = m.buildRecommendations(key.current)
+		m.rankedTracks = m.buildRecommendations(key.current, m.discovered)
 		m.rankKey = key
 		m.rankedAt = time.Now()
 		m.tracks = m.rankedTracks
+		m.updateWaveRecommendations(key, m.rankedTracks)
 		return
 	}
 	// Retain the previous recommendation list while the new one is computed.
@@ -37,8 +69,9 @@ func (m *model) refreshRecommendations() {
 		return
 	}
 	m.rankPending = true
+	discovered := m.discovered
 	go func() {
-		tracks := m.buildRecommendations(key.current)
+		tracks := m.buildRecommendations(key.current, discovered)
 		m.post(func() {
 			m.rankPending = false
 			if m.closing {
@@ -53,6 +86,7 @@ func (m *model) refreshRecommendations() {
 				return
 			}
 			m.rankedTracks, m.rankKey, m.rankedAt = tracks, key, time.Now()
+			m.updateWaveRecommendations(key, tracks)
 			if visible {
 				m.tracks = tracks
 				m.changed()
@@ -61,9 +95,20 @@ func (m *model) refreshRecommendations() {
 	}()
 }
 
+func (m *model) updateWaveRecommendations(key recommendationKey, tracks []domain.Track) {
+	if !m.wave || key.discovery == 0 || m.waveDiscoveryRevision == key.discovery {
+		return
+	}
+	if m.queue.Status().CurrentID == "" {
+		return
+	}
+	m.queue.UpdateWaveUpcoming(tracks)
+	m.waveDiscoveryRevision = key.discovery
+}
+
 // Stores publish immutable snapshots. This method may run on a worker.
-func (m *model) buildRecommendations(current string) []domain.Track {
-	all := m.local.All()
+func (m *model) buildRecommendations(current string, discovered []domain.Track) []domain.Track {
+	all := recommend.MergeCandidates(m.local.All(), discovered)
 	cfg := m.settings.SnapshotForRanking()
 	disliked := m.stats.DislikedIDs()
 	liked := make(map[string]bool, len(cfg.LikedTrackIDs))
@@ -78,7 +123,13 @@ func (m *model) buildRecommendations(current string) []domain.Track {
 	}
 	s := m.profileSignals(cfg)
 	artists, genres := m.profilePreferences(cfg)
-	ranked := recommend.Rank(all, recommend.Signals{
+	playable := all[:0]
+	for _, track := range all {
+		if !track.Disliked {
+			playable = append(playable, track)
+		}
+	}
+	ranked := recommend.Rank(playable, recommend.Signals{
 		PreferredArtists: artists, PreferredGenres: genres,
 		ArtistPlayCounts: s.ArtistPlays, GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays,
 		TrackPlayCounts: s.TrackPlays, TrackSkipCounts: s.TrackSkips, RecentlyPlayed: s.RecentTracks,

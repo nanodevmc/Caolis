@@ -28,6 +28,9 @@ func ProjectURL() string { return caolis.ProjectURL }
 
 func BrowserUserAgent() string { return caolis.BrowserUserAgent() }
 
+// TrackSearchTitle separates source and version annotations from a track title.
+func TrackSearchTitle(title string) string { return domain.TrackSearchTitle(title) }
+
 func CurrentChangelog(language string) string {
 	return releaseinfo.Notes(caolis.Changelog, caolis.Version(), language)
 }

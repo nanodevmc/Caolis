@@ -31,7 +31,7 @@ object ListeningHistory {
         for ((id, count) in plays) {
             if (count <= 0) continue
             val credit = credits[id] ?: continue
-            add(artists, credit.artist, count)
+            for (artist in splitArtists(credit.artist)) add(artists, artist, count)
             add(genres, credit.genre, count)
             add(languages, credit.language, count)
         }

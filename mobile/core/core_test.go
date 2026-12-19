@@ -8,6 +8,12 @@ import (
 	"testing"
 )
 
+func TestTrackSearchTitle(t *testing.T) {
+	if got := TrackSearchTitle("Ты чё обиделась (hitmo.net)"); got != "Ты чё обиделась" {
+		t.Fatalf("unexpected title %q", got)
+	}
+}
+
 func TestRankTracksJSONUsesSharedRecommendationEngine(t *testing.T) {
 	input := `{"tracks":[{"id":"plain","title":"A"},{"id":"liked","title":"B","liked":true}],"signals":{}}`
 	var got []struct {

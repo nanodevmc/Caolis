@@ -1,6 +1,7 @@
 package com.caolis.android.data
 
 import android.net.Uri
+import com.caolis.core.Core
 
 data class Track(
     val id: String,
@@ -22,6 +23,8 @@ data class Track(
     val skipCount: Int = 0,
     val audioFeatures: List<Float> = emptyList(),
 ) {
+    val displayTitle: String by lazy { Core.trackSearchTitle(title) }
+
     val isFullLength: Boolean
         get() = !preview && durationSeconds !in 1..34
 

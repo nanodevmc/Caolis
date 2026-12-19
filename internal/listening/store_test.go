@@ -85,6 +85,25 @@ func TestSignalsLearnLocalLanguageAndRecentListening(t *testing.T) {
 	}
 }
 
+func TestSignalsCountEveryCollaboratorAndLegacyCredits(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, track := range []domain.Track{
+		{ID: "a", Artist: "Madk1d, Cupsize", Artists: []string{"Madk1d", "Cupsize"}},
+		{ID: "b", Artist: "Madk1d × Another"},
+	} {
+		if err := store.RecordPlay(track, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := store.Signals(time.Now()).ArtistPlays
+	if got["madk1d"] != 2 || got["cupsize"] != 1 || got["another"] != 1 {
+		t.Fatalf("collaborators were not counted individually: %v", got)
+	}
+}
+
 func TestRecordPlayRequiresTrackIdentity(t *testing.T) {
 	store, err := Open(filepath.Join(t.TempDir(), "listening.json"))
 	if err != nil {

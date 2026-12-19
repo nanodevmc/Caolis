@@ -219,10 +219,18 @@ func (p *Provider) lookupLRCLIB(ctx context.Context, query Query) (*Record, erro
 	// Try structured fields first, then a title-only search to recover from
 	// featured-artist tags and inconsistent punctuation in local metadata.
 	searches := []url.Values{}
-	if query.Artist != "" {
-		searches = append(searches, url.Values{"track_name": {query.Title}, "artist_name": {query.Artist}})
+	// Russian catalogues frequently spell ё as е. Search both spellings while
+	// comparing candidates with the same normalization used for local tags.
+	titles := []string{foldRussianYo(query.Title)}
+	if titles[0] != query.Title {
+		titles = append(titles, query.Title)
 	}
-	searches = append(searches, url.Values{"q": {query.Title}})
+	for _, title := range titles {
+		if query.Artist != "" {
+			searches = append(searches, url.Values{"track_name": {title}, "artist_name": {query.Artist}})
+		}
+		searches = append(searches, url.Values{"q": {title}})
+	}
 	var best *Record
 	bestScore := 0
 	var lastErr error
@@ -378,10 +386,14 @@ func matches(candidate, requested string) bool {
 
 func normalize(value string) string {
 	var builder strings.Builder
-	for _, r := range strings.ToLower(value) {
+	for _, r := range strings.ToLower(foldRussianYo(value)) {
 		if unicode.IsLetter(r) || unicode.IsNumber(r) {
 			builder.WriteRune(r)
 		}
 	}
 	return builder.String()
+}
+
+func foldRussianYo(value string) string {
+	return strings.NewReplacer("ё", "е", "Ё", "Е").Replace(value)
 }

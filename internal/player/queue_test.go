@@ -223,3 +223,19 @@ func TestShuffleOrderSurvivesEditsAndRejectsInvalidSavedOrder(t *testing.T) {
 		t.Fatal("disabled shuffle retained its order")
 	}
 }
+
+func TestUpdateWaveUpcomingPreservesPlayback(t *testing.T) {
+	q := NewQueue()
+	_ = q.Replace([]domain.Track{{ID: "a"}, {ID: "b"}, {ID: "c"}}, "b")
+	q.SetPosition("b", 42)
+	q.UpdateWaveUpcoming([]domain.Track{{ID: "d"}, {ID: "a"}, {ID: "e"}})
+	s := q.Snapshot()
+	if s.CurrentID != "b" || s.CurrentIndex != 1 || s.Position != 42 || !s.IsPlaying || len(s.Queue) != 5 {
+		t.Fatalf("playback changed: %+v", s)
+	}
+	for i, id := range []string{"a", "b", "d", "e", "c"} {
+		if s.Queue[i].ID != id {
+			t.Fatalf("unexpected queue: %+v", s.Queue)
+		}
+	}
+}

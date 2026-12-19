@@ -114,7 +114,7 @@ func (d *desktop) importProfileImage() {
 				d.refresh()
 				return
 			}
-			v, ok := prompt(d.main.window, lang, tr("importQRImage", lang), []string{tr("code", lang)}, []string{""})
+			v, ok := d.prompt(lang, tr("importQRImage", lang), tr("save", lang), []string{tr("code", lang)}, []string{""})
 			if ok {
 				d.applyProfileImport(payload, v[0], lang)
 			}

@@ -100,6 +100,23 @@ func TestRankRecognizesIndividualCollaborationCredits(t *testing.T) {
 	}
 }
 
+func TestRankSpreadsArtistsAndLearnsGuestCredits(t *testing.T) {
+	tracks := []domain.Track{
+		{ID: "a", Title: "A", Artist: "Madk1d"},
+		{ID: "b", Title: "B", Artist: "Madk1d"},
+		{ID: "c", Title: "C", Artist: "Madk1d"},
+		{ID: "d", Title: "D", Artist: "Cupsize"},
+		{ID: "e", Title: "E", Artist: "Another"},
+	}
+	got := Rank(tracks, Signals{ArtistPlayCounts: map[string]int{"madk1d, cupsize": 8}})
+	if got[0].Score != 16 || got[0].Track.Artist == got[1].Track.Artist || got[1].Track.Artist == got[2].Track.Artist {
+		t.Fatalf("expected guest credit and artist variety: %+v", got)
+	}
+	if got[0].Track.ID != "d" && got[1].Track.ID != "d" && got[2].Track.ID != "d" {
+		t.Fatalf("collaborator was not included early: %+v", got)
+	}
+}
+
 func TestInvalidAcousticFeaturesDoNotAffectRanking(t *testing.T) {
 	valid := make([]float32, 128)
 	valid[0] = 1

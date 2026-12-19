@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ListeningHistoryTest {
+    @Test fun creditsEveryCollaborator() {
+        val result = ListeningHistory.summarize(mapOf("a" to 3), mapOf("a" to TrackCredit("Madk1d, Cupsize")))
+        assertEquals(mapOf("madk1d" to 3, "cupsize" to 3), result.artists)
+    }
+
     @Test fun combinesLocalAndOnlineCreditsAndIgnoresMissingOrInvalidPlays() {
         val result = ListeningHistory.summarize(
             mapOf("local" to 2, "online" to 3, "missing" to 4, "bad" to -1),

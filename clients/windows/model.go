@@ -67,6 +67,11 @@ type model struct {
 	rankedTracks                                        []domain.Track
 	rankedAt                                            time.Time
 	rankPending                                         bool
+	discovered                                          []domain.Track
+	discoveryCancel                                     context.CancelFunc
+	discoveryAt                                         time.Time
+	discoveryRevision                                   uint64
+	waveDiscoveryRevision                               uint64
 	artist                                              string
 	autoPlayArtist                                      string
 	artistInfo                                          *online.ArtistInfo
@@ -224,6 +229,9 @@ func (m *model) goPage(page string) {
 	}
 	m.notice = ""
 	m.refreshTracks()
+	if page == "wave" {
+		m.discoverRecommendations()
+	}
 	m.changed()
 }
 
@@ -1407,6 +1415,26 @@ func languageStats(counts map[string]int, lang string) []string {
 	var result []string
 	for _, key := range keys[:min(5, len(keys))] {
 		result = append(result, fmt.Sprintf("%s · %d", domain.LanguageName(key, lang), counts[key]))
+	}
+	return result
+}
+
+func profileStats(counts map[string]int) []string {
+	keys := make([]string, 0, len(counts))
+	for key, count := range counts {
+		if key != "" && count > 0 {
+			keys = append(keys, key)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if counts[keys[i]] == counts[keys[j]] {
+			return keys[i] < keys[j]
+		}
+		return counts[keys[i]] > counts[keys[j]]
+	})
+	result := make([]string, 0, min(5, len(keys)))
+	for _, key := range keys[:min(5, len(keys))] {
+		result = append(result, fmt.Sprintf("%s · %d", key, counts[key]))
 	}
 	return result
 }

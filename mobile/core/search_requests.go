@@ -2,9 +2,12 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/nanodevmc/caolis/internal/online"
 )
 
 type catalogRequest struct {
@@ -61,6 +64,17 @@ func (s *catalogRequests) cancel(id int64) {
 		req.timer.Stop()
 		req.cancel()
 	}
+}
+
+// StartArtistDiscovery starts a cancellable recommendation search.
+func StartArtistDiscovery(seedsJSON string) int64 {
+	return searches.start(func(ctx context.Context) string {
+		var seeds []string
+		if err := json.Unmarshal([]byte(seedsJSON), &seeds); err != nil {
+			return errorJSON(err)
+		}
+		return jsonString(online.NewCatalog().DiscoverArtists(ctx, seeds))
+	})
 }
 
 // StartCatalogSearch starts a cancellable source request for the Android UI.

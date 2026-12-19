@@ -12,7 +12,56 @@ import (
 	"time"
 
 	"github.com/lxn/walk"
+	"github.com/nanodevmc/caolis/internal/player"
 )
+
+type shutdownBlockedStore struct {
+	started, release chan struct{}
+}
+
+func (s *shutdownBlockedStore) Save(player.Session) error {
+	close(s.started)
+	<-s.release
+	return nil
+}
+
+func (s *shutdownBlockedStore) SavePosition(string, float64) error { return nil }
+
+func TestShutdownDoesNotBlockTheUIOnDiskWrites(t *testing.T) {
+	m, err := newModel(t.TempDir(), func(f func()) { f() }, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &shutdownBlockedStore{started: make(chan struct{}), release: make(chan struct{})}
+	m.sessionWriter = newSessionWriter(store)
+	d := &desktop{m: m, stop: make(chan struct{})}
+	created := make(chan (<-chan struct{}), 1)
+	go func() { created <- d.startShutdown() }()
+	var done <-chan struct{}
+	select {
+	case done = <-created:
+	case <-time.After(5 * time.Second):
+		close(store.release)
+		t.Fatal("starting shutdown blocked on disk")
+	}
+	select {
+	case <-store.started:
+	case <-time.After(5 * time.Second):
+		close(store.release)
+		t.Fatal("final session write did not start")
+	}
+	select {
+	case <-done:
+		t.Fatal("shutdown finished before the final write")
+	default:
+	}
+	close(store.release)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not finish")
+	}
+}
 
 // Run the hidden window in a separate process so this also catches a message
 // loop or cleanup that prevents the executable from exiting.
@@ -39,6 +88,7 @@ func TestQuitExitsProcess(t *testing.T) {
 		if !d.exiting {
 			t.Fatal("quit did not start shutdown")
 		}
+		d.shutdown()
 		if _, err := os.Stat(filepath.Join(root, "session.json")); err != nil {
 			t.Fatalf("session not saved before exit: %v", err)
 		}

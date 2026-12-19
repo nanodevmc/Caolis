@@ -6,6 +6,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class RecommendationRankingTest {
+    @Test fun discoveryIncludesGuestArtists() {
+        val tracks = listOf(Track(id = "a", title = "Together", artist = "Madk1d, Cupsize", mediaUri = ""))
+        assertEquals(listOf("madk1d", "Cupsize"), RecommendationEngine.discoverySeeds(tracks, mapOf("madk1d" to 5)))
+    }
+
     @Test fun resolvesLikedPreferencesWithoutIncludingUnlikedOrBlankValues() {
         val tracks = listOf(
             Track(id = "a", title = "A", artist = " Artist ", genre = " Rap ", mediaUri = ""),

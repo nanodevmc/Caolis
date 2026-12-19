@@ -58,6 +58,23 @@ func TestLyricsDrawerKeepsBackgroundInteractive(t *testing.T) {
 	}
 }
 
+func TestTrackAnnotationsAreSeparatedInPlayerAndLists(t *testing.T) {
+	track := domain.Track{ID: "song", Title: "Ты чё обиделась (hitmo.net)", Artist: "Madk1d", Path: "song.mp3"}
+	for _, page := range []string{"home", "search", "full"} {
+		v := view{page: page, lang: "ru", current: track, tracks: []domain.Track{track}, hasCurrent: true}
+		found := false
+		for _, e := range buildScene(v, 1200, 720).items {
+			if e.text == track.Title {
+				t.Errorf("%s exposes the source annotation in the title", page)
+			}
+			found = found || e.text == "Ты чё обиделась"
+		}
+		if !found {
+			t.Errorf("%s is missing the clean title", page)
+		}
+	}
+}
+
 func TestNestedPagesExposeBackNavigation(t *testing.T) {
 	for _, page := range []string{"themes", "languages", "quick-actions", "outputs", "artist", "profile", "queue"} {
 		for _, size := range [][2]int{{800, 560}, {1024, 480}, {1200, 720}} {
@@ -538,11 +555,14 @@ func TestProfileStatisticsAndArtistSummaryFit(t *testing.T) {
 	for _, lang := range []string{"en", "ru"} {
 		s := buildScene(view{page: "profile", lang: lang}, 1000, 620)
 		found := false
-		for _, e := range s.items {
-			if e.action == "page:statistics" {
-				found = true
-				if e.box.W < 280 {
-					t.Errorf("%s statistics button too narrow: %+v", lang, e.box)
+		for offset := 0; offset <= s.maxScroll+100; offset += 100 {
+			page := buildScene(view{page: "profile", lang: lang, scroll: offset}, 1000, 620)
+			for _, e := range page.items {
+				if e.action == "page:statistics" {
+					found = true
+					if e.box.W < 280 {
+						t.Errorf("%s statistics button too narrow: %+v", lang, e.box)
+					}
 				}
 			}
 		}

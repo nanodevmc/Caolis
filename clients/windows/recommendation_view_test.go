@@ -90,7 +90,7 @@ func TestRecommendationsInvalidateOnPreferencesAndListening(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.refreshTracks()
-	if m.tracks[0].ID != "a" || !m.tracks[1].Disliked {
+	if len(m.tracks) != 1 || m.tracks[0].ID != "a" {
 		t.Fatal("feedback did not invalidate recommendations")
 	}
 }

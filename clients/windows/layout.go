@@ -109,6 +109,9 @@ func (s scene) focusable(index int) bool {
 	if e.action == "" || e.action == "lyrics-panel" {
 		return false
 	}
+	if e.clip != (rect{}) && !e.clip.has(e.box.X+e.box.W/2, e.box.Y+e.box.H/2) {
+		return false
+	}
 	if s.drawerBounds != (rect{}) && index < s.drawerStart {
 		b := e.box
 		if e.clip != (rect{}) {
@@ -150,6 +153,8 @@ type view struct {
 	animations                                              string
 	quickActions                                            []string
 	profileLanguages                                        []string
+	profileArtists, profileGenres                           []string
+	profilePlays, profileTracks                             int
 	infoLines                                               []string
 	appVersion, updateStatus                                string
 	updateAvailable, updateBusy                             bool
@@ -164,7 +169,17 @@ var words = map[string][2]string{
 
 func init() {
 	for k, v := range map[string][2]string{
-		"qrTooLarge":   {"This profile is too large for a QR code.", "Профиль слишком большой для QR-кода."},
+		"qrTooLarge":     {"This profile is too large for a QR code.", "Профиль слишком большой для QR-кода."},
+		"qrRenderFailed": {"Could not display the QR code", "Не удалось показать QR-код"},
+		"localProfile":   {"Local profile", "Локальный профиль"},
+		"profileAbout":   {"Your preferences and listening history stay on this device. Transfer them with an encrypted QR code.", "Предпочтения и история остаются на устройстве. Для переноса используй зашифрованный QR-код."},
+		"createProfile":  {"Create profile", "Создать профиль"}, "editProfile": {"Edit profile", "Изменить профиль"},
+		"transferProfile":  {"Profile transfer", "Перенос профиля"},
+		"transferAbout":    {"Import a profile from another device using its QR image or copied data and transfer code.", "Импортируй профиль с другого устройства по QR-изображению или скопированным данным и коду переноса."},
+		"profileListening": {"Listening overview", "Обзор прослушиваний"},
+		"profilePlays":     {"Plays on this device", "Прослушиваний на устройстве"}, "profileTracks": {"Tracks played", "Прослушано треков"},
+		"topArtists": {"Top artists", "Частые исполнители"}, "topGenres": {"Top genres", "Частые жанры"},
+		"waveOnline":   {"Artist names are used to find tracks on Zaycev.net.", "Для поиска треков имена исполнителей передаются в Zaycev.net."},
 		"noArtistInfo": {"Artist information was not found", "Информация об исполнителе не найдена"},
 		"on":           {"On", "Вкл."}, "off": {"Off", "Выкл."}, "en": {"English", "English"}, "ru": {"Русский", "Русский"},
 		"animations": {"Animations", "Анимации"}, "systemMotion": {"System", "Система"},
@@ -275,7 +290,7 @@ func buildScene(v view, w, h int) scene {
 		s.panel(rect{0, 0, w, h}, "surface", 18)
 		if v.hasCurrent {
 			s.add(element{kind: "art", box: rect{18, 20, 64, 64}, text: v.current.ID, background: "surface2", radius: 12})
-			s.label(rect{94, 20, w - 140, 30}, v.current.Title, "text", 17, true, false)
+			s.label(rect{94, 20, w - 140, 30}, domain.TrackSearchTitle(v.current.Title), "text", 17, true, false)
 			artist := v.current.Artist
 			if v.loading {
 				artist = t("loading")
@@ -414,7 +429,7 @@ func buildScene(v view, w, h int) scene {
 			rx := x + aw + gap
 			if h < 520 {
 				fontSize := 22
-				lines := titleLineCount(v.current.Title, rw, fontSize)
+				lines := titleLineCount(domain.TrackSearchTitle(v.current.Title), rw, fontSize)
 				titleH := min(lines*31+6, max(24, h-270))
 				metadataH := 0
 				if v.hasCurrent {
@@ -425,7 +440,7 @@ func buildScene(v view, w, h int) scene {
 				s.add(element{kind: "wave", box: rect{rx, ry, rw, 24}, text: "player", color: "accent"})
 				ry += 30
 				if v.hasCurrent {
-					s.add(element{kind: "text", box: rect{rx, ry, rw, titleH}, text: v.current.Title, color: "text", size: fontSize, bold: true, wrap: true})
+					s.add(element{kind: "text", box: rect{rx, ry, rw, titleH}, text: domain.TrackSearchTitle(v.current.Title), color: "text", size: fontSize, bold: true, wrap: true})
 					ry += titleH
 					addArtistLinks(&s, v.current, rect{rx, ry, rw, 22}, 14)
 					ry += 26
@@ -449,14 +464,14 @@ func buildScene(v view, w, h int) scene {
 			if h < 520 {
 				fontSize = min(fontSize, 28)
 			}
-			lines := titleLineCount(v.current.Title, rw, fontSize)
+			lines := titleLineCount(domain.TrackSearchTitle(v.current.Title), rw, fontSize)
 			titleH := min(max(1, lines)*(fontSize*14/10)+8, max(1, h-332))
 			total := 36 + 20 + titleH + 24 + 14 + 42 + 12 + 60 + 12 + 26
 			ry := min(max(76, (h+52-total)/2), max(76, h-12-(56+titleH+38+54+76+20)))
 			s.add(element{kind: "wave", box: rect{rx, ry, rw, 36}, text: "player", color: "accent"})
 			ry += 56
 			if v.hasCurrent {
-				s.add(element{kind: "text", box: rect{rx, ry + 3, rw, titleH - 3}, text: v.current.Title, color: "text", size: fontSize, bold: true, wrap: true})
+				s.add(element{kind: "text", box: rect{rx, ry + 3, rw, titleH - 3}, text: domain.TrackSearchTitle(v.current.Title), color: "text", size: fontSize, bold: true, wrap: true})
 				ry += titleH
 				addArtistLinks(&s, v.current, rect{rx, ry, rw, 26}, 15)
 				ry += 38
@@ -477,7 +492,7 @@ func buildScene(v view, w, h int) scene {
 			s.label(rect{40, 72, w - 80, 28}, t("code")+": "+v.qr, "accent", 20, true, true)
 			s.label(rect{40, 101, w - 80, 22}, t("qrHelp"), "muted", 13, false, true)
 			qrSize := min(480, min(w-80, h-190))
-			s.add(element{kind: "qr", box: rect{(w - qrSize) / 2, 126, qrSize, qrSize}, text: "profile", background: "surface2", radius: 12})
+			s.add(element{kind: "qr", box: rect{(w - qrSize) / 2, 126, qrSize, qrSize}, text: t("qrRenderFailed"), background: "surface2", radius: 12})
 			buttonY := 132 + qrSize
 			s.button(rect{w/2 - 166, buttonY, 160, 36}, t("saveQRImage"), "download", "save-qr", true)
 			s.button(rect{w/2 + 6, buttonY, 160, 36}, t("copyQR"), "content_copy", "copy-qr", false)
@@ -613,6 +628,9 @@ func buildScene(v view, w, h int) scene {
 	}
 	if v.page == "queue" {
 		sub = fmt.Sprintf(t("trackCount"), len(v.tracks))
+	}
+	if v.page == "wave" {
+		sub = t("waveOnline")
 	}
 	if v.notice != "" && contains([]string{"settings", "themes", "languages", "quick-actions", "outputs"}, v.page) {
 		sub = v.notice
@@ -777,24 +795,9 @@ func buildScene(v view, w, h int) scene {
 		return s
 	}
 	if v.page == "profile" {
-		name := v.profile
-		if name == "" {
-			name = t("noProfile")
-		}
-		s.label(rect{content.X, cy, content.W, 26}, name, "text", 18, true, false)
-		bw := min(190, (content.W-8)/2)
-		s.button(rect{content.X, cy + 28, bw, 34}, t("name"), "edit", "profile-edit", false)
-		if v.profile != "" {
-			s.button(rect{content.X + bw + 8, cy + 28, bw, 34}, t("export"), "qr_code", "export", true)
-		}
-		s.button(rect{content.X, cy + 68, bw, 34}, t("importQRImage"), "download", "import-qr", false)
-		s.button(rect{content.X + bw + 8, cy + 68, bw, 34}, t("pasteTransfer"), "content_copy", "import", false)
-		s.label(rect{content.X, cy + 108, content.W, 24}, t("languageStats"), "text", 16, true, false)
-		statsH := addLanguageStats(&s, rect{content.X, cy + 134, content.W, 22}, v.profileLanguages, t("noStats"), 13)
-		s.button(rect{content.X, cy + 140 + statsH, min(320, content.W), 34}, t("statistics"), "analytics", "page:statistics", false)
-		if v.notice != "" {
-			s.label(rect{content.X, cy + 174 + statsH, content.W, 22}, v.notice, "muted", 13, false, false)
-		}
+		end := addProfilePage(&s, v, rect{content.X, cy, content.W, 0})
+		s.maxScroll = max(0, end+12-(content.Y+content.H))
+		finishScrollingPage(&s, pageStart, content, min(max(0, v.scroll), s.maxScroll))
 		return s
 	}
 	if v.page == "artist" {
@@ -901,7 +904,7 @@ func buildScene(v view, w, h int) scene {
 			}
 		}
 		s.add(element{kind: "art", box: rect{r.X + 9, r.Y + (r.H-artSize)/2, artSize, artSize}, text: z.ID, background: "surface3", radius: 10})
-		s.label(rect{r.X + textX, r.Y + titleY, max(0, titleWidth), titleH}, z.Title, "text", 16, true, false)
+		s.label(rect{r.X + textX, r.Y + titleY, max(0, titleWidth), titleH}, domain.TrackSearchTitle(z.Title), "text", 16, true, false)
 		addArtistLinks(&s, z, rect{r.X + textX, r.Y + artistY, max(0, artistLimit-textX), 23}, 13)
 		actionStep := 44
 		if compact {
@@ -985,10 +988,11 @@ func addBottomPlayer(s *scene, v view, w, h, bottom int) {
 	s.panel(r, "surface2", 22)
 	if v.narrowPane {
 		s.add(element{kind: "art", box: rect{r.X + 10, r.Y + 10, 42, 42}, text: v.current.ID, background: "surface3", radius: 9})
-		labelW := max(30, w-210)
-		s.label(rect{r.X + 60, r.Y + 8, labelW, 24}, v.current.Title, "text", 14, true, false)
+		labelW := max(30, w-260)
+		s.label(rect{r.X + 60, r.Y + 8, labelW, 24}, domain.TrackSearchTitle(v.current.Title), "text", 14, true, false)
 		s.label(rect{r.X + 60, r.Y + 32, labelW, 20}, v.current.Artist, "muted", 12, false, false)
 		s.add(element{kind: "target", box: rect{r.X + 8, r.Y + 6, 52 + labelW, 48}, action: "full"})
+		s.flatButton(rect{w - 158, r.Y + 13, 30, 36}, "lyrics", "toggle-lyrics", v.lyricsOpen)
 		s.flatButton(rect{w - 120, r.Y + 13, 30, 36}, "skip_previous", "previous", false)
 		s.button(rect{w - 86, r.Y + 10, 38, 40}, "", playIcon(v.playing, v.loading), "toggle", true)
 		s.flatButton(rect{w - 44, r.Y + 13, 30, 36}, "skip_next", "next", false)
@@ -998,14 +1002,14 @@ func addBottomPlayer(s *scene, v view, w, h, bottom int) {
 	}
 	s.add(element{kind: "art", box: rect{r.X + 14, r.Y + 14, 52, 52}, text: v.current.ID, background: "surface3", radius: 10})
 	leftEnd := max(184, min(300, w/5+20))
-	s.label(rect{r.X + 78, r.Y + 13, leftEnd - r.X - 86, 25}, v.current.Title, "text", 15, true, false)
+	s.label(rect{r.X + 78, r.Y + 13, leftEnd - r.X - 86, 25}, domain.TrackSearchTitle(v.current.Title), "text", 15, true, false)
 	artist := v.current.Artist
 	if v.loading {
 		artist = tr("loading", v.lang)
 	}
 	s.label(rect{r.X + 78, r.Y + 38, leftEnd - r.X - 86, 22}, artist, "muted", 12, false, false)
 	s.add(element{kind: "target", box: rect{r.X + 12, r.Y + 10, leftEnd - r.X - 20, 58}, action: "full"})
-	rightStart := w - 276
+	rightStart := w - 322
 	cx := w / 2
 	if cx-110 < leftEnd+4 || cx+110 > rightStart-8 {
 		cx = (leftEnd + rightStart) / 2
@@ -1016,6 +1020,7 @@ func addBottomPlayer(s *scene, v view, w, h, bottom int) {
 	// Keep the seek target clear of the adjacent control groups.
 	seekWidth := min(420, max(100, 2*min(cx-leftEnd-8, rightStart-cx-8)))
 	addTimedSeek(s, v, rect{cx - seekWidth/2, r.Y + 51, seekWidth, 20})
+	s.flatButton(rect{w - 322, r.Y + 17, 38, 38}, "lyrics", "toggle-lyrics", v.lyricsOpen)
 	s.flatButton(rect{w - 276, r.Y + 17, 38, 38}, "queue_music", "queue", false)
 	s.flatButton(rect{w - 230, r.Y + 17, 38, 38}, "picture_in_picture_alt", "mini", false)
 	s.flatButton(rect{w - 184, r.Y + 17, 38, 38}, "volume_up", "mute", false)
@@ -1042,7 +1047,7 @@ func addCompactFullPlayer(s *scene, v view, w, h int) {
 	y += art + 8
 	s.add(element{kind: "wave", box: rect{24, y, w - 48, 18}, text: "player", color: "accent"})
 	y += 22
-	s.add(element{kind: "text", box: rect{24, y, w - 48, 30}, text: v.current.Title, color: "text", size: 22, bold: true, center: true})
+	s.add(element{kind: "text", box: rect{24, y, w - 48, 30}, text: domain.TrackSearchTitle(v.current.Title), color: "text", size: 22, bold: true, center: true})
 	y += 30
 	s.label(rect{24, y, w - 48, 22}, v.current.Artist, "muted", 15, false, true)
 	y += 24

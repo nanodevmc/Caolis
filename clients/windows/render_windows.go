@@ -249,6 +249,30 @@ func (r *renderer) roundButton(c *walk.Canvas, b rect, fill walk.Color, radius i
 	return c.DrawImageStretched(bmp, wr(b)) == nil
 }
 
+// Prepare the bitmap before opening the QR page so a rendering failure can
+// be reported to the user. GDI objects stay on the UI thread.
+func (r *renderer) prepareProfileQR(payload string) error {
+	if payload == "" {
+		return fmt.Errorf("empty profile QR payload")
+	}
+	if r.qr != nil && r.qrPayload == payload {
+		return nil
+	}
+	code, err := qrcode.New(payload, qrcode.Medium)
+	if err != nil {
+		return err
+	}
+	bitmap, err := walk.NewBitmapFromImage(code.Image(1024))
+	if err != nil {
+		return err
+	}
+	if r.qr != nil {
+		r.qr.Dispose()
+	}
+	r.qr, r.qrPayload = bitmap, payload
+	return nil
+}
+
 func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover string, p palette, levels [64]float64, playing bool, phase float64, qr string, position, duration float64) {
 	var displayLevels [64]float64
 	if playing {
@@ -403,18 +427,10 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 			}
 		case "qr":
 			r.fill(c, e.box, hexColor(0xffffff), 8)
-			if qr != "" && r.qrPayload != qr {
-				if r.qr != nil {
-					r.qr.Dispose()
-					r.qr = nil
-				}
-				if im, err := qrcode.New(qr, qrcode.Medium); err == nil {
-					r.qr, _ = walk.NewBitmapFromImage(im.Image(1024))
-					r.qrPayload = qr
-				}
-			}
-			if r.qr != nil {
+			if r.qr != nil && qr != "" && r.qrPayload == qr {
 				_ = c.DrawImageStretched(r.qr, wr(e.box.inset(12)))
+			} else if e.text != "" {
+				_ = c.DrawText(e.text, r.font(15, false, false), hexColor(0x252525), wr(e.box.inset(16)), walk.TextVCenter|walk.TextCenter|walk.TextWordbreak|walk.TextNoPrefix)
 			}
 		}
 	}

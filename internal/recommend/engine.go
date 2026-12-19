@@ -42,7 +42,9 @@ func (s Signals) WithDislikes(tracks []domain.Track) Signals {
 				counts[key]++
 			}
 		}
-		add(track.Artist, s.DislikedArtists)
+		for _, artist := range domain.ArtistNames(track) {
+			add(artist, s.DislikedArtists)
+		}
 		add(track.Genre, s.DislikedGenres)
 		add(domain.LanguageKey(track.Language), s.DislikedLanguages)
 	}
@@ -106,6 +108,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 	type entry struct {
 		index, score int
 		title        string
+		artists      []string
 	}
 	entries := make([]entry, 0, len(candidates))
 	// Providers and imported profiles may use different tags for the same language.
@@ -113,6 +116,26 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 	for name, count := range signals.LanguagePlayCounts {
 		if key := domain.LanguageKey(name); key != "" && count > 0 {
 			languagePlays[key] = min(1_000_000, languagePlays[key]+min(count, 1_000_000))
+		}
+	}
+	// Older profiles may store a whole collaboration as a single artist.
+	// Give each credited performer the listening signal when importing it.
+	artistPlays := make(map[string]int, len(signals.ArtistPlayCounts))
+	for credit, count := range signals.ArtistPlayCounts {
+		if count <= 0 {
+			continue
+		}
+		for _, name := range domain.ArtistNames(domain.Track{Artist: credit}) {
+			key := strings.ToLower(name)
+			artistPlays[key] = min(1_000_000, artistPlays[key]+min(count, 1_000_000))
+		}
+	}
+	preferredArtists := make(map[string]bool, len(signals.PreferredArtists))
+	for credit, preferred := range signals.PreferredArtists {
+		if preferred {
+			for _, name := range domain.ArtistNames(domain.Track{Artist: credit}) {
+				preferredArtists[strings.ToLower(name)] = true
+			}
 		}
 	}
 	// Artists, genres and languages repeat across a library. Normalize each
@@ -142,10 +165,12 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		}
 		// A collaboration can have several credits. Use the strongest matching
 		// signal so extra credits do not multiply its score.
-		artistPlays, artistDislikes := signals.ArtistPlayCounts[artist], signals.DislikedArtists[artist]
-		preferredArtist := signals.PreferredArtists[artist]
+		plays, artistDislikes := artistPlays[artist], signals.DislikedArtists[artist]
+		preferredArtist := preferredArtists[artist]
+		var keys []string
 		if len(track.Artists) > 0 || track.Artist != "" {
-			keys, found := artistKeys[track.Artist]
+			var found bool
+			keys, found = artistKeys[track.Artist]
 			if !found || len(track.Artists) > 0 {
 				keys = make([]string, 0, len(track.Artists)+2)
 				for _, name := range domain.ArtistNames(track) {
@@ -156,9 +181,9 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 				}
 			}
 			for _, name := range keys {
-				artistPlays = max(artistPlays, signals.ArtistPlayCounts[name])
+				plays = max(plays, artistPlays[name])
 				artistDislikes = max(artistDislikes, signals.DislikedArtists[name])
-				preferredArtist = preferredArtist || signals.PreferredArtists[name]
+				preferredArtist = preferredArtist || preferredArtists[name]
 			}
 		}
 		score -= boundedCount(artistDislikes, 4, 16)
@@ -170,7 +195,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		if preferredArtist {
 			score += 10
 		}
-		score += boundedCount(artistPlays, 2, 18)
+		score += boundedCount(plays, 2, 18)
 		if signals.PreferredGenres[genre] {
 			score += 6
 		}
@@ -180,7 +205,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 			score -= 15
 		}
 		score += acousticSimilarity(track.AudioFeatures, signals.AudioProfile)
-		entries = append(entries, entry{i, score, strings.ToLower(track.Title)})
+		entries = append(entries, entry{i, score, strings.ToLower(track.Title), keys})
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].score == entries[j].score {
@@ -191,11 +216,48 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		}
 		return entries[i].score > entries[j].score
 	})
-	ranked := make([]RankedTrack, len(entries))
-	for i, e := range entries {
-		ranked[i] = RankedTrack{Track: candidates[e.index], Score: e.score}
+	// Choose from a bounded window of the strongest candidates. Penalize any
+	// recently heard credit, including guests, so a prolific artist cannot
+	// monopolize the queue. Keep the original score for explanations.
+	ranked := make([]RankedTrack, 0, len(entries))
+	var recent [4][]string
+	weights := [4]int{36, 20, 12, 6}
+	for len(entries) > 0 {
+		best, bestScore := 0, -int(^uint(0)>>1)-1
+		for i := 0; i < min(32, len(entries)); i++ {
+			if entries[i].score <= bestScore {
+				break
+			}
+			penalty := 0
+			for j, previous := range recent {
+				if sharedCredit(entries[i].artists, previous) {
+					penalty += weights[j]
+				}
+			}
+			adjusted := entries[i].score - min(48, penalty)
+			if adjusted > bestScore {
+				best, bestScore = i, adjusted
+			}
+		}
+		e := entries[best]
+		ranked = append(ranked, RankedTrack{Track: candidates[e.index], Score: e.score})
+		copy(recent[1:], recent[:len(recent)-1])
+		recent[0] = e.artists
+		copy(entries[1:best+1], entries[:best])
+		entries = entries[1:]
 	}
 	return ranked
+}
+
+func sharedCredit(a, b []string) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if x == y {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func acousticSimilarity(features, profile []float32) int {

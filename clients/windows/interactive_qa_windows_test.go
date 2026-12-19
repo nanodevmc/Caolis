@@ -152,6 +152,9 @@ func TestInteractiveVisualQA(t *testing.T) {
 		d.m.page = "qr"
 		d.qrCode = "0123456789012345"
 		d.qrPayload = "caolis-profile:v3:visual-qa-fixture"
+		if err := d.r.prepareProfileQR(d.qrPayload); err != nil {
+			t.Fatal(err)
+		}
 	case "artist":
 		d.m.page, d.m.artist = "artist", tracks[0].Artist
 		d.m.artistInfo = &online.ArtistInfo{Name: d.m.artist, Summary: "Тестовая информация об исполнителе для проверки адаптивной карточки."}

@@ -173,6 +173,34 @@ func (q *Queue) Add(tracks ...domain.Track) {
 	}
 }
 
+// UpdateWaveUpcoming refreshes recommendations without interrupting playback
+// or losing the already played portion of the queue.
+func (q *Queue) UpdateWaveUpcoming(tracks []domain.Track) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	i := q.state.CurrentIndex
+	if i < 0 || i >= len(q.state.Queue) || q.state.Queue[i].ID != q.state.CurrentID {
+		return
+	}
+	queue := append([]domain.Track(nil), q.state.Queue[:i+1]...)
+	seen := make(map[string]bool, len(queue))
+	for _, track := range queue {
+		seen[track.ID] = true
+	}
+	// Retain any explicitly queued items that are absent from the new mix.
+	for _, list := range [][]domain.Track{tracks, q.state.Queue[i+1:]} {
+		for _, track := range list {
+			if track.ID != "" && !seen[track.ID] {
+				seen[track.ID] = true
+				queue = append(queue, track)
+			}
+		}
+	}
+	q.state.Queue = queue
+	q.nextShuffleOrder = nil
+	q.resetShuffleLocked()
+}
+
 // Remove deletes a track from the queue and reports whether the current item changed.
 func (q *Queue) Remove(id string) (domain.Track, bool) {
 	q.mu.Lock()

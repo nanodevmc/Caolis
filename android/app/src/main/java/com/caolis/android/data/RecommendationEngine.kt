@@ -9,6 +9,28 @@ import java.nio.ByteOrder
 object RecommendationEngine {
     data class Reason(val kind: String, val value: String = "", val count: Int = 0)
 
+    fun discoverySeeds(tracks: List<Track>, plays: Map<String, Int>): List<String> {
+        val names = linkedMapOf<String, String>()
+        fun add(name: String) {
+            val key = name.trim().lowercase()
+            if (key.isNotEmpty() && names.size < 5) names.putIfAbsent(key, name.trim())
+        }
+        val heard = plays.entries.filter { it.value > 0 }.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        heard.firstOrNull()?.let { splitArtists(it.key).forEach(::add) }
+        tracks.take(128).forEach { it.artistNames.drop(1).forEach(::add) }
+        heard.forEach { splitArtists(it.key).forEach(::add) }
+        tracks.take(128).forEach { it.artistNames.forEach(::add) }
+        return names.values.toList()
+    }
+
+    fun mergeCandidates(local: List<Track>, discovered: List<Track>): List<Track> {
+        if (discovered.isEmpty()) return local
+        val ids = local.mapTo(mutableSetOf(), Track::id)
+        fun song(track: Track) = track.displayTitle.trim().lowercase() + "|" + track.artistNames.firstOrNull().orEmpty().lowercase()
+        val songs = local.mapTo(mutableSetOf(), ::song)
+        return local + discovered.filter { ids.add(it.id) && songs.add(song(it)) }
+    }
+
     fun soundMatches(track: List<Float>, profile: List<Float>): Boolean {
         if (track.size != AudioFeatureAnalyzer.FEATURE_COUNT || profile.size != track.size) return false
         var dot = 0.0; var left = 0.0; var right = 0.0
@@ -66,11 +88,11 @@ object RecommendationEngine {
         val genres = mutableSetOf<String>()
         for (track in tracks) {
             if (track.id !in likedIds) continue
-            track.artist.trim().lowercase().takeIf(String::isNotEmpty)?.let(artists::add)
+            track.artistNames.forEach { it.trim().lowercase().takeIf(String::isNotEmpty)?.let(artists::add) }
             track.genre.trim().lowercase().takeIf(String::isNotEmpty)?.let(genres::add)
         }
         for (credit in credits) {
-            credit.artist.trim().lowercase().takeIf(String::isNotEmpty)?.let(artists::add)
+            splitArtists(credit.artist).forEach { it.lowercase().let(artists::add) }
             credit.genre.trim().lowercase().takeIf(String::isNotEmpty)?.let(genres::add)
         }
         return artists to genres
@@ -99,6 +121,7 @@ object RecommendationEngine {
                         .put("id", track.id)
                         .put("title", track.title)
                         .put("artist", track.artist)
+                        .put("artists", JSONArray(track.artistNames))
                         .put("genre", track.genre)
                         .put("language", track.language)
                         .put("liked", track.liked)

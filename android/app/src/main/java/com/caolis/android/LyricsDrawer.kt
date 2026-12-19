@@ -61,7 +61,7 @@ internal fun LyricsDrawer(track: Track, position: LongState, followPlayer: Boole
     var loading by remember(track.id) { mutableStateOf(true) }
     var failed by remember(track.id) { mutableStateOf(false) }
     var editing by remember(track.id) { mutableStateOf(false) }
-    var title by remember(track.id) { mutableStateOf(track.title) }
+    var title by remember(track.id) { mutableStateOf(track.displayTitle) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
     var revision by remember(track.id) { mutableIntStateOf(0) }
     LaunchedEffect(track.id, revision) {
@@ -71,7 +71,7 @@ internal fun LyricsDrawer(track: Track, position: LongState, followPlayer: Boole
         source = ""
         val queryTitle = title.trim()
         val queryArtist = artist.trim()
-        val original = queryTitle == track.title && queryArtist == track.artist
+        val original = queryTitle == track.displayTitle && queryArtist == track.artist
         val result = withContext(Dispatchers.IO) {
             runCatching { LyricsRepository.get(queryTitle, queryArtist, if (original) track.album else "", if (original) track.durationSeconds else 0) }
         }
@@ -104,7 +104,7 @@ internal fun LyricsDrawer(track: Track, position: LongState, followPlayer: Boole
                 Text(text.lyricsButton, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, text.back) }
             }
-            Text(track.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(track.displayTitle, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(track.artist, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (editing) {
                 OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(if (ru) "Название трека" else "Track title") })

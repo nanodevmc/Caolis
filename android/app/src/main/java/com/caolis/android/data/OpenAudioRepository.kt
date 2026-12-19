@@ -23,6 +23,15 @@ class OpenAudioRepository {
     private data class Cached(val time: Long, val tracks: List<Track>)
     private val cache = ConcurrentHashMap<String, Cached>()
 
+    suspend fun discover(artists: List<String>, likedIds: Set<String>): List<Track> {
+        val request = Core.startArtistDiscovery(JSONArray(artists).toString())
+        return try {
+            parseTracks(awaitSearch(request)).map { it.copy(liked = it.id in likedIds) }
+        } finally {
+            Core.cancelCatalogSearch(request)
+        }
+    }
+
     fun search(text: String, likedIds: Set<String>, artist: Boolean = false): Flow<SearchPart> = channelFlow {
         val parsed = if (artist) SearchQuery(text = text.trim()) else SearchQuery.parse(text.trim())
         if (!parsed.valid) return@channelFlow
@@ -91,8 +100,10 @@ class OpenAudioRepository {
     }
 
     // The Go request owns its HTTP context, so cancellation also stops the network work.
-    private suspend fun searchSource(query: String, source: String): String = suspendCancellableCoroutine { continuation ->
-        val request = Core.startCatalogSearch(query, source)
+    private suspend fun searchSource(query: String, source: String): String =
+        awaitSearch(Core.startCatalogSearch(query, source))
+
+    private suspend fun awaitSearch(request: Long): String = suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { Core.cancelCatalogSearch(request) }
         Dispatchers.IO.dispatch(continuation.context, Runnable {
             try {

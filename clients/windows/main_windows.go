@@ -74,6 +74,7 @@ type desktop struct {
 	phase                       float64
 	lastFrame, lastSave         time.Time
 	stop                        chan struct{}
+	shutdownDone                chan struct{}
 	exitGuard                   *exitWatchdog
 	exiting, settingEdit        bool
 	editRect                    rect
@@ -307,7 +308,7 @@ func (d *desktop) handleMainClosing(cancel *bool) {
 		return
 	}
 	d.beginExit()
-	d.shutdown()
+	d.startShutdown()
 }
 
 func (d *desktop) beginExit() {
@@ -322,8 +323,12 @@ func (d *desktop) quit() {
 	}
 	d.beginExit()
 	d.main.window.Hide()
-	d.shutdown()
-	_ = d.main.window.Close()
+	// Let the tray command return before destroying windows or releasing
+	// resources. A synchronous WM_CLOSE here can re-enter the tray menu loop.
+	if win.PostMessage(d.main.window.Handle(), win.WM_CLOSE, 0, 0) == 0 {
+		d.startShutdown()
+		win.PostQuitMessage(0)
+	}
 }
 
 func (d *desktop) initSurface(s *surface) error {
@@ -623,7 +628,7 @@ func (d *desktop) view(mini bool) view {
 		v.lyricLines = m.lyricLines
 		v.overlayPage = m.previousPage
 		v.overlayScroll = m.pageScroll[m.previousPage]
-		v.lyricTitle, v.lyricArtist = m.lyricTrack.Title, m.lyricTrack.Artist
+		v.lyricTitle, v.lyricArtist = domain.TrackSearchTitle(m.lyricTrack.Title), m.lyricTrack.Artist
 		if m.lyric != nil {
 			v.lyricSource = m.lyric.Source
 		}
@@ -645,7 +650,16 @@ func (d *desktop) view(mini bool) view {
 	v.tray = cfg.HideToTrayOnClose
 	v.animations = cfg.Animations
 	if page == "profile" {
-		v.profileLanguages = languageStats(m.profileSignals(cfg).LanguagePlays, cfg.Language)
+		signals := m.profileSignals(cfg)
+		v.profileLanguages = languageStats(signals.LanguagePlays, cfg.Language)
+		v.profileArtists = profileStats(signals.ArtistPlays)
+		v.profileGenres = profileStats(signals.GenrePlays)
+		for _, count := range signals.TrackPlays {
+			if count > 0 {
+				v.profilePlays += count
+				v.profileTracks++
+			}
+		}
 	}
 	switch page {
 	case "changelog":
@@ -1104,13 +1118,15 @@ func (d *desktop) animate() {
 		}
 	}
 }
-func (d *desktop) shutdown() {
-	select {
-	case <-d.stop:
-		return
-	default:
-		close(d.stop)
+
+// startShutdown runs on the UI thread. Disk drains and driver teardown run
+// independently after the final state has been captured.
+func (d *desktop) startShutdown() <-chan struct{} {
+	if d.shutdownDone != nil {
+		return d.shutdownDone
 	}
+	d.shutdownDone = make(chan struct{})
+	close(d.stop)
 	log.Print("shutdown started")
 	d.m.closing = true
 	d.m.refreshPrefetch()
@@ -1141,23 +1157,36 @@ func (d *desktop) shutdown() {
 	if d.m.artistCancel != nil {
 		d.m.artistCancel()
 	}
+	if d.m.discoveryCancel != nil {
+		d.m.discoveryCancel()
+	}
 	if d.m.scanCancel != nil {
 		d.m.scanCancel()
 	}
 	d.m.save()
-	if d.m.sessionWriter != nil {
-		d.m.sessionWriter.close()
-	}
-	if d.m.statsWriter != nil {
-		d.m.statsWriter.close()
-	}
-	if d.m.settingsWriter != nil {
-		d.m.settingsWriter.close()
-	}
-	if d.m.audio != nil {
-		d.m.audio.close()
-	}
-	log.Print("shutdown resources released")
+	m, done := d.m, d.shutdownDone
+	go func() {
+		defer close(done)
+		if m.sessionWriter != nil {
+			m.sessionWriter.close()
+		}
+		if m.statsWriter != nil {
+			m.statsWriter.close()
+		}
+		if m.settingsWriter != nil {
+			m.settingsWriter.close()
+		}
+		if m.audio != nil {
+			m.audio.close()
+		}
+		log.Print("shutdown resources released")
+	}()
+	return done
+}
+
+// Called after the message loop has ended, while the exit watchdog is active.
+func (d *desktop) shutdown() {
+	<-d.startShutdown()
 }
 
 func (d *desktop) findArt(id string) (artData, bool) {
@@ -1516,10 +1545,16 @@ func (d *desktop) action(a string) {
 		m.goPage("full")
 	case "lyrics":
 		m.openLyrics()
+	case "toggle-lyrics":
+		if m.page == "lyrics" {
+			d.closeLyricsDrawer()
+		} else if _, ok := m.current(); ok {
+			m.openLyrics()
+		}
 	case "edit-lyrics":
 		lang := m.settings.SnapshotPreferences().Language
 		track := m.lyricTrack
-		values, ok := prompt(d.main.window, lang, tr("editQuery", lang), []string{tr("titleField", lang), tr("artistField", lang)}, []string{track.Title, track.Artist})
+		values, ok := d.prompt(lang, tr("editQuery", lang), tr("findLyrics", lang), []string{tr("titleField", lang), tr("artistField", lang)}, []string{domain.TrackSearchTitle(track.Title), track.Artist})
 		if ok && strings.TrimSpace(values[0]) != "" {
 			track.Title, track.Artist = strings.TrimSpace(values[0]), strings.TrimSpace(values[1])
 			m.openLyricsFor(track)
@@ -1667,76 +1702,10 @@ func (d *desktop) playWave() {
 	d.refresh()
 }
 
-func prompt(owner walk.Form, lang, title string, labels, defaults []string) ([]string, bool) {
-	dlg, err := walk.NewDialogWithFixedSize(owner)
-	if err != nil {
-		return nil, false
-	}
-	defer dlg.Dispose()
-	_ = dlg.SetTitle(title)
-	layout := walk.NewVBoxLayout()
-	_ = layout.SetMargins(walk.Margins{HNear: 18, VNear: 16, HFar: 18, VFar: 16})
-	_ = layout.SetSpacing(8)
-	if dlg.SetLayout(layout) != nil {
-		return nil, false
-	}
-	var edits []*walk.LineEdit
-	for i, label := range labels {
-		l, e := walk.NewLabel(dlg)
-		if e != nil {
-			return nil, false
-		}
-		_ = l.SetText(label)
-		ed, e := walk.NewLineEdit(dlg)
-		if e != nil {
-			return nil, false
-		}
-		_ = ed.SetMinMaxSize(walk.Size{Width: 380, Height: 28}, walk.Size{})
-		if i < len(defaults) {
-			_ = ed.SetText(defaults[i])
-		}
-		edits = append(edits, ed)
-	}
-	buttons, err := walk.NewComposite(dlg)
-	if err != nil {
-		return nil, false
-	}
-	row := walk.NewHBoxLayout()
-	_ = row.SetMargins(walk.Margins{})
-	if buttons.SetLayout(row) != nil {
-		return nil, false
-	}
-	_, _ = walk.NewHSpacer(buttons)
-	ok, err := walk.NewPushButton(buttons)
-	if err != nil {
-		return nil, false
-	}
-	_ = ok.SetText(tr("save", lang))
-	_ = ok.SetMinMaxSize(walk.Size{Width: 94, Height: 32}, walk.Size{})
-	ok.Clicked().Attach(dlg.Accept)
-	_ = dlg.SetDefaultButton(ok)
-	no, err := walk.NewPushButton(buttons)
-	if err != nil {
-		return nil, false
-	}
-	_ = no.SetText(tr("cancel", lang))
-	_ = no.SetMinMaxSize(walk.Size{Width: 94, Height: 32}, walk.Size{})
-	no.Clicked().Attach(dlg.Cancel)
-	_ = dlg.SetCancelButton(no)
-	_ = dlg.SetClientSize(walk.Size{Width: 440, Height: len(labels)*64 + 78})
-	if dlg.Run() != walk.DlgCmdOK {
-		return nil, false
-	}
-	var values []string
-	for _, e := range edits {
-		values = append(values, e.Text())
-	}
-	return values, true
-}
 func (d *desktop) editProfile() {
 	cfg := d.m.settings.SnapshotPreferences()
 	lang := cfg.Language
-	v, ok := prompt(d.main.window, lang, tr("profile", lang), []string{tr("name", lang)}, []string{cfg.ProfileName})
+	v, ok := d.prompt(lang, tr("profile", lang), tr("save", lang), []string{tr("name", lang)}, []string{cfg.ProfileName})
 	if !ok {
 		return
 	}
@@ -1759,6 +1728,12 @@ func (d *desktop) exportProfile() {
 			d.m.fail(err)
 			return
 		}
+		if err := d.r.prepareProfileQR(q.Payload); err != nil {
+			log.Printf("render profile QR: %v", err)
+			d.m.notice = tr("qrRenderFailed", d.m.settings.SnapshotPreferences().Language)
+			d.refresh()
+			return
+		}
 		d.qrPayload = q.Payload
 		d.qrCode = q.Code
 		d.m.goPage("qr")
@@ -1767,7 +1742,7 @@ func (d *desktop) exportProfile() {
 func (d *desktop) importProfile() {
 	lang := d.m.settings.SnapshotPreferences().Language
 	payload, _ := walk.Clipboard().Text()
-	v, ok := prompt(d.main.window, lang, tr("import", lang), []string{tr("payload", lang), tr("code", lang)}, []string{payload, ""})
+	v, ok := d.prompt(lang, tr("import", lang), tr("save", lang), []string{tr("payload", lang), tr("code", lang)}, []string{payload, ""})
 	if !ok {
 		return
 	}

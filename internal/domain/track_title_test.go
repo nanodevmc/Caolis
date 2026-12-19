@@ -17,3 +17,14 @@ func TestTrackSearchTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestTrackTitlePartsPreservesAnnotationsSeparately(t *testing.T) {
+	title, notes := TrackTitleParts("Ты чё обиделась (hitmo.net) [Official Audio]")
+	if title != "Ты чё обиделась" || len(notes) != 2 || notes[0] != "hitmo.net" || notes[1] != "Official Audio" {
+		t.Fatalf("title=%q annotations=%q", title, notes)
+	}
+	title, notes = TrackTitleParts("Song (mix [2025]) Part 2")
+	if title != "Song Part 2" || len(notes) != 1 || notes[0] != "mix [2025]" {
+		t.Fatalf("nested title=%q annotations=%q", title, notes)
+	}
+}

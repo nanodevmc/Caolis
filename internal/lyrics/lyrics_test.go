@@ -57,6 +57,32 @@ func TestLookupRemovesTitleAnnotations(t *testing.T) {
 	}
 }
 
+func TestLookupFindsRussianTitleWithYoAndSourceAnnotation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/get" {
+			if r.URL.Query().Get("track_name") != "Ты чё обиделась" {
+				t.Errorf("annotation leaked into exact lookup: %s", r.URL)
+			}
+			http.NotFound(w, r)
+			return
+		}
+		if r.URL.Query().Get("q") == "Ты че обиделась" {
+			_ = json.NewEncoder(w).Encode([]Record{
+				{TrackName: "Ты че обиделась", ArtistName: "Another Artist", PlainLyrics: "Wrong"},
+				{TrackName: "ты че обиделась", ArtistName: "madk1d, и, тёмный принц", SyncedLyrics: "[00:01.00]Example"},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]Record{})
+	}))
+	defer server.Close()
+	p := &Provider{baseURL: server.URL, client: server.Client()}
+	got, err := p.Lookup(context.Background(), Query{Title: "Ты чё обиделась (hitmo.net)", Artist: "Madk1d, Тёмный принц"})
+	if err != nil || got == nil || got.SyncedLyrics == "" {
+		t.Fatalf("result=%+v err=%v", got, err)
+	}
+}
+
 func TestLookupSearchesByTitleWhenArtistMetadataIsIncomplete(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/search" || r.URL.Query().Get("q") != "Blue Moon" {

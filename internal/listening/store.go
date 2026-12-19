@@ -15,6 +15,7 @@ import (
 
 type TrackStats struct {
 	Artist       string         `json:"artist,omitempty"`
+	Artists      []string       `json:"artists,omitempty"`
 	Genre        string         `json:"genre,omitempty"`
 	Language     string         `json:"language,omitempty"`
 	PlayCount    int            `json:"playCount"`
@@ -147,8 +148,8 @@ func (s *Store) MonthlySummaries() []MonthSummary {
 			}
 			m.Plays += count
 			m.Tracks++
-			if artist := key(stats.Artist); artist != "" {
-				m.Artists[artist] += count
+			for _, artist := range domain.ArtistNames(domain.Track{Artist: stats.Artist, Artists: stats.Artists}) {
+				m.Artists[key(artist)] += count
 			}
 			if language := domain.LanguageKey(stats.Language); language != "" {
 				m.Languages[language] += count
@@ -190,13 +191,13 @@ func (s *Store) Signals(now time.Time) Signals {
 	}
 	for id, stats := range tracks {
 		if stats.Disliked {
-			result.Disliked = append(result.Disliked, domain.Track{ID: id, Artist: stats.Artist, Genre: stats.Genre, Language: stats.Language})
+			result.Disliked = append(result.Disliked, domain.Track{ID: id, Artist: stats.Artist, Artists: stats.Artists, Genre: stats.Genre, Language: stats.Language})
 		}
 		result.TrackPlays[id] = stats.PlayCount
 		result.TrackSkips[id] = stats.SkipCount
 		if stats.PlayCount > 0 {
-			if artist := key(stats.Artist); artist != "" {
-				result.ArtistPlays[artist] += stats.PlayCount
+			for _, artist := range domain.ArtistNames(domain.Track{Artist: stats.Artist, Artists: stats.Artists}) {
+				result.ArtistPlays[key(artist)] += stats.PlayCount
 			}
 			if genre := key(stats.Genre); genre != "" {
 				result.GenrePlays[genre] += stats.PlayCount
@@ -228,6 +229,9 @@ func (s *Store) update(track domain.Track, change func(*TrackStats)) error {
 	stats := next[track.ID]
 	if track.Artist != "" {
 		stats.Artist = track.Artist
+		stats.Artists = domain.ArtistNames(track)
+	} else if len(track.Artists) > 0 {
+		stats.Artists = domain.ArtistNames(track)
 	}
 	if track.Genre != "" {
 		stats.Genre = track.Genre

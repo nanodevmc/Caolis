@@ -366,7 +366,7 @@ class MainActivity : ComponentActivity() {
         .setUri(track.mediaUri)
         .setCustomCacheKey(AudioCache.keyFor(track.mediaUri, track.source, track.preview))
         .setMediaMetadata(MediaMetadata.Builder()
-            .setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
+            .setTitle(track.displayTitle).setArtist(track.artist).setAlbumTitle(track.album)
             .setArtworkUri(track.artworkUri)
             .setExtras(Bundle().apply {
                 putString("mediaUri", track.mediaUri)
@@ -558,6 +558,8 @@ private fun CaolisApp(
     }
     var library by remember { mutableStateOf<List<Track>>(emptyList()) }
     var online by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var discovered by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var discoveryAt by remember { mutableStateOf(0L) }
     var query by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -668,11 +670,28 @@ private fun CaolisApp(
     val months by produceState(emptyList<MonthSummary>(), historyRevision) {
         value = withContext(Dispatchers.IO) { store.monthlySummaries() }
     }
-    val visibleLocal by produceState(library, library, page, nowPlaying?.id, analyzedFeatures, dislikedTracks, likesRevision, profileImportRevision, history) {
+    val discoverySeeds = remember(library, history, profileImportRevision) {
+        RecommendationEngine.discoverySeeds(library, mergeCounts(store.artistPlays(), history.artists))
+    }
+    LaunchedEffect(page, discoverySeeds) {
+        if (page != Page.MY_WAVE || discoverySeeds.isEmpty() ||
+            System.currentTimeMillis() - discoveryAt < 15 * 60 * 1000L) return@LaunchedEffect
+        try {
+            val tracks = onlineRepository.discover(discoverySeeds, store.likedIds())
+            if (tracks.isNotEmpty()) discovered = tracks
+            discoveryAt = System.currentTimeMillis()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            discoveryAt = System.currentTimeMillis()
+            AppLogger.write(context, "WARN", "recommendation discovery failed", error)
+        }
+    }
+    val visibleLocal by produceState(library, library, discovered, page, nowPlaying?.id, analyzedFeatures, dislikedTracks, likesRevision, profileImportRevision, history) {
         value = if (page == Page.HOME || page == Page.MY_WAVE) withContext(Dispatchers.Default) {
             val (likedArtists, likedGenres) = RecommendationEngine.likedPreferences(library, store.likedIds(), store.likedCredits())
             RecommendationEngine.rank(
-                tracks = library,
+                tracks = RecommendationEngine.mergeCandidates(library, discovered),
                 likedArtists = store.preferredArtists() + likedArtists,
                 likedGenres = store.preferredGenres() + likedGenres,
                 artistPlays = mergeCounts(store.artistPlays(), history.artists),
@@ -701,6 +720,7 @@ private fun CaolisApp(
             onLibrary = { t, liked -> library = library.map { if (it.id == t.id) it.copy(liked = liked) else it } },
             onOnline = { t, liked ->
                 online = online.map { if (it.id == t.id) it.copy(liked = liked) else it }
+                discovered = discovered.map { if (it.id == t.id) it.copy(liked = liked) else it }
                 artistTracks = artistTracks.map { if (it.id == t.id) it.copy(liked = liked) else it }
             },
         )
@@ -925,6 +945,8 @@ private fun MyWaveScreen(padding: PaddingValues, tracks: List<Track>, text: Copy
                 Column(Modifier.fillMaxWidth().background(HeroSurface).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(text.myWave, color = Lime, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text(text.waveHint, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                    Text(if (language == "ru") "Для поиска треков имена исполнителей передаются в Zaycev.net."
+                        else "Artist names are used to find tracks on Zaycev.net.", color = Muted, fontSize = 12.sp)
                     Waveform(Modifier.fillMaxWidth().height(100.dp), playing)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = onStartWave, enabled = tracks.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)) {
@@ -981,7 +1003,7 @@ private fun FullPlayerScreen(padding: PaddingValues, track: Track?, playing: Boo
             else Surface(Modifier.widthIn(max = 260.dp).fillMaxWidth().aspectRatio(1f), shape = RoundedCornerShape(28.dp), color = SurfaceTwo) { Box(contentAlignment = Alignment.Center) { Icon(CaolisIcons.GraphicEq, null, tint = Lime, modifier = Modifier.size(56.dp)) } }
             Waveform(Modifier.fillMaxWidth().height(52.dp), playing)
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(track?.title ?: text.myWave, color = Color(0xFFEDF2E5), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track?.displayTitle ?: text.myWave, color = Color(0xFFEDF2E5), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (track != null) ArtistLinks(track)
                 if (track?.preview == true) {
                     Text(if (ru) "Превью трека" else "Track preview", color = Muted, fontSize = 12.sp)
@@ -1213,7 +1235,7 @@ private fun TrackLine(track: Track, text: Copy, onPlay: (Track) -> Unit, onExpla
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TrackArtwork(track, Modifier.size(52.dp))
             Column(Modifier.weight(1f)) {
-                Text(track.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.displayTitle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (track.artistNames.isEmpty()) Text(text.unknownArtist, color = Muted, style = MaterialTheme.typography.bodySmall)
                 else ArtistLinks(track)
                 if (track.preview) Text(if (SettingsStore(context).language == "ru") "Превью · ${track.source}" else "Preview · ${track.source}", color = Muted, fontSize = 11.sp)
@@ -1336,7 +1358,7 @@ private fun PlayerDock(track: Track, playing: Boolean, position: LongState, dura
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             TrackArtwork(track, Modifier.size(44.dp))
             Column(Modifier.weight(1f)) {
-                Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(track.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text(if (track.preview) "${track.artist} · ${if (ru) "Превью" else "Preview"}" else track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 10.sp, color = Muted)
             }
             IconButton(onClick = onPrevious) { Icon(CaolisIcons.SkipPrevious, null, tint = Muted) }

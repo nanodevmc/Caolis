@@ -7,7 +7,7 @@ import (
 	"unicode"
 )
 
-var artistSeparator = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|×|&|/)\s+|[,;]\s*`)
+var artistSeparator = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|×|x|&|/)\s+|[,;]\s*`)
 
 // ArtistNames returns distinct, clickable credits in their original order.
 func ArtistNames(t Track) []string {
