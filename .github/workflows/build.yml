@@ -51,14 +51,8 @@ jobs:
         shell: pwsh
         working-directory: clients/windows
         run: |
-          ./scripts/prepare-resources.ps1
-          go test -count=1 ./...
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go vet ./...
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Force -Path build | Out-Null
-          go build -trimpath -ldflags '-H=windowsgui' -o build/Caolis.exe .
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/test.ps1
+          ./scripts/build-client.ps1
           ./scripts/build-installer.ps1
           ./scripts/test-installer.ps1
       - uses: actions/upload-artifact@v4
