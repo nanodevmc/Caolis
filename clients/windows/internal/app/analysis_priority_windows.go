@@ -6,8 +6,9 @@ import (
 	"runtime"
 	"syscall"
 
-	"github.com/nanodevmc/caolis/internal/audiofeatures"
 	"golang.org/x/sys/windows"
+
+	"github.com/nanodevmc/caolis/internal/audiofeatures"
 )
 
 var (

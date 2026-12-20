@@ -8,10 +8,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"unicode"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 )
 
 func TestInterfaceTranslationKeysExist(t *testing.T) {
+	translations := localize.Entries()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -31,8 +33,15 @@ func TestInterfaceTranslationKeysExist(t *testing.T) {
 			if !ok || len(call.Args) == 0 {
 				return true
 			}
-			fn, ok := call.Fun.(*ast.Ident)
-			if !ok || (fn.Name != "tr" && !(name == "layout.go" && fn.Name == "t")) {
+			isTranslation := false
+			switch fn := call.Fun.(type) {
+			case *ast.SelectorExpr:
+				pkg, ok := fn.X.(*ast.Ident)
+				isTranslation = ok && pkg.Name == "localize" && fn.Sel.Name == "Translate"
+			case *ast.Ident:
+				isTranslation = name == "layout.go" && fn.Name == "t"
+			}
+			if !isTranslation {
 				return true
 			}
 			literal, ok := call.Args[0].(*ast.BasicLit)
@@ -40,7 +49,7 @@ func TestInterfaceTranslationKeysExist(t *testing.T) {
 				return true
 			}
 			key, err := strconv.Unquote(literal.Value)
-			if err != nil || words[key][0] == "" || words[key][1] == "" {
+			if err != nil || translations[key][0] == "" || translations[key][1] == "" {
 				t.Errorf("%s: missing translation for %q", fset.Position(literal.Pos()), key)
 			}
 			return true
@@ -48,19 +57,8 @@ func TestInterfaceTranslationKeysExist(t *testing.T) {
 	}
 	// These keys are selected dynamically by the interface.
 	for _, key := range []string{"intro1", "intro2", "intro3", "introSub1", "introSub2", "introSub3", "dark-lime", "dark-ocean", "dark-violet", "dark-amber", "en", "ru", "like", "open-app", "shuffle"} {
-		if words[key][0] == "" || words[key][1] == "" {
+		if translations[key][0] == "" || translations[key][1] == "" {
 			t.Errorf("missing dynamic translation for %q", key)
-		}
-	}
-}
-
-func TestRussianInterfaceTranslationsContainCyrillic(t *testing.T) {
-	for key, pair := range words {
-		if key == "en" {
-			continue // Language names remain recognizable when choosing a locale.
-		}
-		if !strings.ContainsFunc(pair[1], func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) }) {
-			t.Errorf("Russian translation %q has no Cyrillic text: %q", key, pair[1])
 		}
 	}
 }

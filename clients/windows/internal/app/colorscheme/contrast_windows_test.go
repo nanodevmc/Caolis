@@ -1,6 +1,6 @@
 //go:build windows
 
-package app
+package colorscheme
 
 import (
 	"math"
@@ -27,7 +27,7 @@ func themeContrast(a, b walk.Color) float64 {
 
 func TestThemeTextContrast(t *testing.T) {
 	for _, theme := range []string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"} {
-		palette := colors(theme)
+		palette := Colors(theme)
 		for _, foreground := range []string{"text", "muted", "accent"} {
 			for _, background := range []string{"bg", "surface", "surface2", "surface3", "hero", "selected"} {
 				if ratio := themeContrast(palette[foreground], palette[background]); ratio < 4.5 {

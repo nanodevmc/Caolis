@@ -1,11 +1,15 @@
 package app
 
+import (
+	"github.com/nanodevmc/caolis/windows/internal/app/localize"
+)
+
 import "fmt"
 
 // addProfilePage lays out the profile, transfer controls and listening summary
 // in the page's scrolling area. The player and navigation remain fixed.
 func addProfilePage(s *scene, v view, area rect) int {
-	t := func(key string) string { return tr(key, v.lang) }
+	t := func(key string) string { return localize.Translate(key, v.lang) }
 	x, y, w := area.X, area.Y, area.W
 	pad := min(20, max(10, w/24))
 	inner := max(1, w-2*pad)

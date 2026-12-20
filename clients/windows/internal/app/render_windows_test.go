@@ -17,7 +17,10 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/windows/internal/app/artwork"
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )
 
 func canvasImage(c *walk.Canvas) (*image.RGBA, error) {
@@ -58,6 +61,7 @@ func TestRenderScenesOffscreen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer window.Dispose()
+	window.SetSuspended(true)
 	r, err := newRenderer(func(f func()) { f() }, func() {}, func(string) (artData, bool) { return artData{}, false })
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +101,7 @@ func TestRenderScenesOffscreen(t *testing.T) {
 					rad := min(sz/2, (e.radius*sz+e.box.W/2)/e.box.W)
 					key := fmt.Sprintf("%s|%d|%d", e.text, sz, rad)
 					if r.images[key] == nil {
-						b, err := walk.NewBitmapFromImage(coverImage(cover, sz, rad))
+						b, err := walk.NewBitmapFromImage(artwork.CoverImage(cover, sz, rad))
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -113,7 +117,7 @@ func TestRenderScenesOffscreen(t *testing.T) {
 					bitmap.Dispose()
 					t.Fatal(err)
 				}
-				r.paint(canvas, s, walk.Rectangle{Width: size[0], Height: size[1]}, "", colors(v.theme), v.levels, false, 0, "", v.position, v.duration)
+				r.paint(canvas, s, walk.Rectangle{Width: size[0], Height: size[1]}, "", colorscheme.Colors(v.theme), v.levels, false, 0, "", v.position, v.duration)
 				im, err := canvasImage(canvas)
 				canvas.Dispose()
 				bitmap.Dispose()
@@ -167,7 +171,7 @@ func TestRenderScenesOffscreen(t *testing.T) {
 			if canvas.DPI() != dpi {
 				t.Errorf("canvas DPI %d, want %d", canvas.DPI(), dpi)
 			}
-			r.paint(canvas, s, walk.Rectangle{}, "", colors(v.theme), v.levels, false, 0, "", v.position, v.duration)
+			r.paint(canvas, s, walk.Rectangle{}, "", colorscheme.Colors(v.theme), v.levels, false, 0, "", v.position, v.duration)
 			im, err := canvasImage(canvas)
 			canvas.Dispose()
 			bitmap.Dispose()
@@ -217,7 +221,7 @@ func TestRenderScenesOffscreen(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, layer := range layers {
-			r.paint(canvas, layer, walk.Rectangle{}, "", colors(v.theme), v.levels, false, 0, "", 0, v.duration)
+			r.paint(canvas, layer, walk.Rectangle{}, "", colorscheme.Colors(v.theme), v.levels, false, 0, "", 0, v.duration)
 		}
 		im, err := canvasImage(canvas)
 		canvas.Dispose()

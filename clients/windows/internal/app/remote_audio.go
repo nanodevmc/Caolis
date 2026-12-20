@@ -17,8 +17,10 @@ import (
 	"time"
 
 	caolis "github.com/nanodevmc/caolis"
+
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/online"
+	"github.com/nanodevmc/caolis/windows/internal/app/streamcache"
 )
 
 var audioHTTP = func() *http.Client {
@@ -72,7 +74,7 @@ func copyAudio(dst io.Writer, src io.Reader, cancel context.CancelFunc, idle tim
 	timer := time.AfterFunc(idle, cancel)
 	defer timer.Stop()
 	reader := &progressReader{Reader: src, timer: timer, idle: idle}
-	return io.Copy(dst, io.LimitReader(reader, maxAudioBytes+1))
+	return io.Copy(dst, io.LimitReader(reader, streamcache.MaxBytes+1))
 }
 
 var errShortRemoteAudio = errors.New("remote audio is shorter than the minimum track duration")
@@ -177,7 +179,7 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 	if resp.StatusCode != http.StatusOK {
 		return fail(fmt.Errorf("audio server: HTTP %d", resp.StatusCode))
 	}
-	if resp.ContentLength > maxAudioBytes {
+	if resp.ContentLength > streamcache.MaxBytes {
 		return fail(errors.New("audio exceeds cache size limit"))
 	}
 	ext := audioExtension(resp.Header.Get("Content-Type"), u.Path)
@@ -196,7 +198,7 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 	path := filepath.Join(dir, key+ext)
 	// Unknown durations require a complete decode header before playback.
 	if ext == ".mp3" && t.DurationSeconds >= online.MinimumTrackSeconds {
-		stream, err := newCachedStream(body, cancel, dir, path)
+		stream, err := streamcache.New(body, cancel, dir, path)
 		if err != nil {
 			return nil, err
 		}
@@ -228,7 +230,7 @@ func (m *model) openTrack(ctx context.Context, t domain.Track, position float64)
 	if closeErr != nil {
 		return nil, closeErr
 	}
-	if n == 0 || n > maxAudioBytes {
+	if n == 0 || n > streamcache.MaxBytes {
 		return nil, errors.New("empty or oversized audio")
 	}
 	if err := os.Rename(tmp, path); err != nil {

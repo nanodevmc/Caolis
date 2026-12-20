@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/lxn/walk"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )
 
 var getGUIResources = syscall.NewLazyDLL("user32.dll").NewProc("GetGuiResources")
@@ -33,6 +35,7 @@ func TestRendererRepeatedFramesDoesNotLeakGDI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer window.Dispose()
+	window.SetSuspended(true)
 	r, err := newRenderer(func(f func()) { f() }, func() {}, func(string) (artData, bool) { return artData{}, false })
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +53,7 @@ func TestRendererRepeatedFramesDoesNotLeakGDI(t *testing.T) {
 	defer canvas.Dispose()
 	v := view{page: "home", lang: "ru", theme: "dark-lime", playing: true}
 	s := buildScene(v, 1200, 720)
-	p := colors(v.theme)
+	p := colorscheme.Colors(v.theme)
 	for i := 0; i < 5; i++ {
 		r.paint(canvas, s, walk.Rectangle{}, "", p, v.levels, true, 0, "", 1, 200)
 	}
@@ -78,6 +81,7 @@ func BenchmarkRenderWave(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer window.Dispose()
+	window.SetSuspended(true)
 	r, err := newRenderer(func(f func()) { f() }, func() {}, func(string) (artData, bool) { return artData{}, false })
 	if err != nil {
 		b.Fatal(err)
@@ -94,7 +98,7 @@ func BenchmarkRenderWave(b *testing.B) {
 	}
 	defer canvas.Dispose()
 	s := scene{items: []element{{kind: "wave", box: rect{0, 0, 1200, 100}, text: "player", color: "accent"}}}
-	p := colors("dark-lime")
+	p := colorscheme.Colors("dark-lime")
 	var levels [64]float64
 	b.ReportAllocs()
 	b.ResetTimer()

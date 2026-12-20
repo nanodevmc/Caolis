@@ -5,6 +5,8 @@ package app
 import (
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/windowframe"
 )
 
 // The custom caption and canvas are both greedy Walk widgets. Give the caption
@@ -39,7 +41,7 @@ func (l *fillLayoutItem) PerformLayout() []walk.LayoutResultItem {
 	header := 0
 	for _, child := range l.Children() {
 		if child.Handle() == l.caption && (child.Visible() || child.Geometry().ConsumingSpaceWhenInvisible) {
-			header = min(size.Height, walk.IntFrom96DPI(captionHeight, dpi))
+			header = min(size.Height, walk.IntFrom96DPI(windowframe.Height, dpi))
 			break
 		}
 	}

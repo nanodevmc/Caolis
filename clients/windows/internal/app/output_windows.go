@@ -14,6 +14,8 @@ import (
 	"unsafe"
 
 	"github.com/gen2brain/malgo"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/outputswitch"
 )
 
 const (
@@ -489,36 +491,11 @@ func (a *audioOutput) selectDevice(id string, reopen bool) (string, bool, error)
 	if a.context == nil {
 		return "", false, errors.New("audio context closed")
 	}
-	selected, ready, err := switchOutputDevice(a.selected, a.device != nil, id, reopen, func() {
+	selected, ready, err := outputswitch.SwitchOutputDevice(a.selected, a.device != nil, id, reopen, func() {
 		_ = a.device.Stop()
 		a.device.Uninit()
 		a.device = nil
 	}, a.openDevice)
 	a.selected = selected
 	return selected, ready, err
-}
-
-// Restore the previous output if a driver rejects a change. A failed restore
-// remains retryable even when the requested device was the system default.
-func switchOutputDevice(current string, active bool, target string, reopen bool, closeDevice func(), openDevice func(string) error) (string, bool, error) {
-	if active && current == target && !reopen {
-		return current, true, nil
-	}
-	if active {
-		closeDevice()
-	}
-	if err := openDevice(target); err != nil {
-		fallback := current
-		if !active {
-			fallback = ""
-		}
-		if fallback == target {
-			return "", false, err
-		}
-		if restoreErr := openDevice(fallback); restoreErr != nil {
-			return "", false, errors.Join(err, restoreErr)
-		}
-		return fallback, true, err
-	}
-	return target, true, nil
 }

@@ -8,6 +8,8 @@ import (
 
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/lyrics"
+	"github.com/nanodevmc/caolis/windows/internal/app/localize"
+	"github.com/nanodevmc/caolis/windows/internal/app/tracksearch"
 )
 
 func TestInteractiveTargetsAtCommonSizes(t *testing.T) {
@@ -402,19 +404,19 @@ func BenchmarkCachedLyricsScene(b *testing.B) {
 func TestLocalSearchAndTranslations(t *testing.T) {
 	x := domain.Track{Title: "Династия", Artist: "VILLIAN", Album: "Зло"}
 	for _, q := range []string{"династия", "  villian  ", "ЗЛО"} {
-		if !matches(x, q) {
+		if !tracksearch.Matches(x, q) {
 			t.Errorf("missing %q", q)
 		}
 	}
-	if matches(x, "other") {
+	if tracksearch.Matches(x, "other") {
 		t.Fatal("unexpected match")
 	}
-	for key, values := range words {
+	for key, values := range localize.Entries() {
 		if values[0] == "" || values[1] == "" {
 			t.Errorf("missing translation %s", key)
 		}
 	}
-	if tr("wave", "ru") != "Моя волна" || clockText(65.9) != "1:05" {
+	if localize.Translate("wave", "ru") != "Моя волна" || clockText(65.9) != "1:05" {
 		t.Fatal("formatting")
 	}
 }
@@ -468,10 +470,10 @@ func TestImportedCountsAndArtistMatching(t *testing.T) {
 }
 
 func TestOutputStatusAndRetryRemainVisible(t *testing.T) {
-	s := buildScene(view{page: "outputs", lang: "ru", outputStatus: tr("audioUnavailable", "ru")}, 720, 440)
+	s := buildScene(view{page: "outputs", lang: "ru", outputStatus: localize.Translate("audioUnavailable", "ru")}, 720, 440)
 	status, retry := false, false
 	for _, e := range s.items {
-		if e.kind == "text" && e.text == tr("audioUnavailable", "ru") {
+		if e.kind == "text" && e.text == localize.Translate("audioUnavailable", "ru") {
 			status = e.box.Y >= 0 && e.box.Y+e.box.H <= 440
 		}
 		if e.action == "output-refresh" {
@@ -486,15 +488,15 @@ func TestOutputStatusAndRetryRemainVisible(t *testing.T) {
 func TestSearchRelevance(t *testing.T) {
 	track := domain.Track{Title: "Династия", Artist: "VILLIAN / madk1d"}
 	for _, q := range []string{"madk1d", "Династия VILLIAN", "VILLIAN династия"} {
-		if searchRelevance(track, q) == 0 {
+		if tracksearch.Relevance(track, q) == 0 {
 			t.Errorf("missing %q", q)
 		}
 	}
-	if searchRelevance(track, "unrelated") != 0 {
+	if tracksearch.Relevance(track, "unrelated") != 0 {
 		t.Fatal("unrelated result")
 	}
 	exact := domain.Track{Title: "Song", Artist: "madk1d"}
-	if searchRelevance(exact, "madk1d") <= searchRelevance(track, "madk1d") {
+	if tracksearch.Relevance(exact, "madk1d") <= tracksearch.Relevance(track, "madk1d") {
 		t.Fatal("exact artist should rank first")
 	}
 }
@@ -509,7 +511,7 @@ func TestMergedSearchRanksAndPrefersPlayableCopies(t *testing.T) {
 		{ID: "exact", Title: "Artist", Artist: "Other", StreamURL: "https://example.test/exact"},
 		{ID: "unrelated", Title: "Else", Artist: "Other"},
 	}
-	got := mergeSearchResults(local, online, "artist")
+	got := tracksearch.Merge(local, online, "artist")
 	if len(got) != 3 || got[0].ID != "local" || got[1].ID != "exact" || got[2].ID != "partial" {
 		t.Fatalf("unexpected merged results: %+v", got)
 	}

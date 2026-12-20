@@ -115,7 +115,7 @@ func TestStreamingShortAudioIsNotPublished(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer source.decoder.Close()
-	cache := &cachedStream{complete: true}
+	cache := &fakeNetworkStream{complete: true}
 	source.network = cache
 	source.length = 180 * sampleRate // Incorrect catalogue metadata.
 	_, err = io.Copy(io.Discard, source)

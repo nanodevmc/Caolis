@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/lxn/walk"
+
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )
 
 func TestTrackPageScrollClipsRendering(t *testing.T) {
@@ -20,6 +22,7 @@ func TestTrackPageScrollClipsRendering(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer window.Dispose()
+	window.SetSuspended(true)
 	r, err := newRenderer(func(f func()) { f() }, func() {}, func(string) (artData, bool) { return artData{}, false })
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +47,7 @@ func TestTrackPageScrollClipsRendering(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer canvas.Dispose()
-		r.paint(canvas, s, walk.Rectangle{}, "", colors(v.theme), v.levels, false, 0, "", 0, 0)
+		r.paint(canvas, s, walk.Rectangle{}, "", colorscheme.Colors(v.theme), v.levels, false, 0, "", 0, 0)
 		im, err := canvasImage(canvas)
 		if err != nil {
 			t.Fatal(err)

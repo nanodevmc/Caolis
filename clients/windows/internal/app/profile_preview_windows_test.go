@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/lxn/walk"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )
 
 func TestProfilePreview(t *testing.T) {
@@ -23,6 +25,7 @@ func TestProfilePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer window.Dispose()
+	window.SetSuspended(true)
 	r, err := newRenderer(nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +42,7 @@ func TestProfilePreview(t *testing.T) {
 	}
 	v := view{page: "profile", lang: "ru", theme: "dark-lime", profile: "Никита", profilePlays: 124, profileTracks: 38,
 		profileArtists: []string{"madk1d · 42", "cupsize · 24"}, profileGenres: []string{"Hip-hop · 64"}, profileLanguages: []string{"Русский · 110"}}
-	r.paint(canvas, buildScene(v, 1200, 720), walk.Rectangle{}, "", colors(v.theme), [64]float64{}, false, 0, "", 0, 0)
+	r.paint(canvas, buildScene(v, 1200, 720), walk.Rectangle{}, "", colorscheme.Colors(v.theme), [64]float64{}, false, 0, "", 0, 0)
 	canvas.Dispose()
 	img, err := bmp.ToImage()
 	if err != nil {

@@ -11,7 +11,9 @@ import (
 	"time"
 
 	caolis "github.com/nanodevmc/caolis"
+
 	"github.com/nanodevmc/caolis/internal/releaseinfo"
+	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 )
 
 const updateInterval = 15 * time.Minute
@@ -50,16 +52,16 @@ func (d *desktop) checkUpdates() {
 			lang := d.m.settings.SnapshotPreferences().Language
 			if err != nil {
 				log.Printf("update check: %v", err)
-				d.updateStatus = tr("updateUnavailable", lang)
+				d.updateStatus = localize.Translate("updateUnavailable", lang)
 			} else if release == nil {
 				d.updateRelease = nil
-				d.updateStatus = tr("upToDate", lang)
+				d.updateStatus = localize.Translate("upToDate", lang)
 			} else {
 				newRelease := d.updateRelease == nil || d.updateRelease.Version != release.Version
 				d.updateRelease = release
 				d.updateStatus = ""
 				if newRelease && d.tray != nil {
-					_ = d.tray.ShowInfo("Caolis", tr("updateAvailable", lang)+" "+release.Version)
+					_ = d.tray.ShowInfo("Caolis", localize.Translate("updateAvailable", lang)+" "+release.Version)
 				}
 			}
 			if d.m.page == "updates" || d.m.page == "settings" {
@@ -67,14 +69,4 @@ func (d *desktop) checkUpdates() {
 			}
 		})
 	}()
-}
-
-func releaseLines(text string) []string {
-	var result []string
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			result = append(result, line)
-		}
-	}
-	return result
 }

@@ -8,6 +8,8 @@ import (
 	"unsafe"
 
 	"github.com/lxn/win"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )
 
 var editHost *desktop
@@ -23,7 +25,7 @@ var editHostProc = syscall.NewCallback(func(hwnd, msg, wp, lp, id, ref uintptr) 
 		switch uint32(msg) {
 		case win.WM_CTLCOLOREDIT, win.WM_CTLCOLORSTATIC:
 			if win.HWND(lp) == d.edit.Handle() && d.editBrush != 0 {
-				p := colors(d.editTheme)
+				p := colorscheme.Colors(d.editTheme)
 				win.SetTextColor(win.HDC(wp), win.COLORREF(p["text"]))
 				win.SetBkColor(win.HDC(wp), win.COLORREF(p["surface2"]))
 				return uintptr(d.editBrush)

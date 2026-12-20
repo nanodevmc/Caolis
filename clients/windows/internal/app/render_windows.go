@@ -22,45 +22,20 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+	qrcode "github.com/skip2/go-qrcode"
+
 	"github.com/nanodevmc/caolis/internal/library"
 	"github.com/nanodevmc/caolis/internal/netcache"
-	qrcode "github.com/skip2/go-qrcode"
+	"github.com/nanodevmc/caolis/windows/internal/app/artwork"
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
+	"github.com/nanodevmc/caolis/windows/internal/app/lyrictext"
+	"github.com/nanodevmc/caolis/windows/internal/app/wave"
 )
 
 //go:embed assets/MaterialIcons-Regular.ttf assets/MaterialIcons-Regular.codepoints assets/caolis.ico assets/caolis.png
 var assets embed.FS
 
-type palette map[string]walk.Color
-
-func hexColor(n uint32) walk.Color { return walk.RGB(byte(n>>16), byte(n>>8), byte(n)) }
-func colors(theme string) palette {
-	accent, on := uint32(0xc9f276), uint32(0x17220b)
-	switch theme {
-	case "dark-ocean":
-		accent = 0x9bd3f5
-		on = 0x10232e
-	case "dark-violet":
-		accent = 0xd0bcff
-		on = 0x241742
-	case "dark-amber":
-		accent = 0xffc779
-		on = 0x30200c
-	}
-	m := map[string]uint32{"bg": 0x11140f, "surface": 0x191d17, "surface2": 0x22271e, "surface3": 0x30372b, "hero": 0x262e20, "selected": 0x303b22, "text": 0xe9eee3, "muted": 0xa5ad9d, "accent": accent, "onAccent": on}
-	p := palette{}
-	for k, v := range m {
-		p[k] = hexColor(v)
-	}
-	p["lyric-near"] = mixColor(p["surface"], p["text"], 0.72)
-	p["lyric-mid"] = mixColor(p["surface"], p["text"], 0.56)
-	p["lyric-far"] = mixColor(p["surface"], p["text"], 0.42)
-	return p
-}
-
-func mixColor(background, foreground walk.Color, amount float64) walk.Color {
-	channel := func(a, b byte) byte { return byte(float64(a) + (float64(b)-float64(a))*amount + 0.5) }
-	return walk.RGB(channel(background.R(), foreground.R()), channel(background.G(), foreground.G()), channel(background.B(), foreground.B()))
-}
+type palette = colorscheme.Palette
 
 var gdi = syscall.NewLazyDLL("gdi32.dll")
 var addFont = gdi.NewProc("AddFontResourceExW")
@@ -73,7 +48,7 @@ type renderer struct {
 	logo       *walk.Bitmap
 	scrim      *walk.Bitmap
 	images     map[string]*walk.Bitmap
-	artUsage   artworkUsage
+	artUsage   artwork.Usage
 	waveLevels [64]float64
 	waveTime   time.Time
 	waveClock  func() time.Time
@@ -231,7 +206,7 @@ func (r *renderer) roundButton(c *walk.Canvas, b rect, fill walk.Color, radius i
 	if bmp == nil {
 		img := image.NewNRGBA(image.Rect(0, 0, w, h))
 		imagedraw.Draw(img, img.Bounds(), image.NewUniform(color.NRGBA{R: fill.R(), G: fill.G(), B: fill.B(), A: 255}), image.Point{}, imagedraw.Src)
-		roundAlpha(img, rad)
+		artwork.RoundAlpha(img, rad)
 		var err error
 		bmp, err = walk.NewBitmapFromImageForDPI(img, dpi)
 		if err != nil {
@@ -285,7 +260,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 			if r.waveTime.IsZero() {
 				elapsed = 16 * time.Millisecond
 			}
-			r.waveLevels = smoothWave(r.waveLevels, waveDisplayLevels(levels), elapsed)
+			r.waveLevels = wave.Smooth(r.waveLevels, wave.DisplayLevels(levels), elapsed)
 			r.waveTime = now
 		}
 		displayLevels = r.waveLevels
@@ -324,7 +299,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 				c = p["accent"]
 			}
 			if e.fade > 0 && e.fadeBg != "" {
-				c = mixColor(p[e.fadeBg], c, 1-e.fade)
+				c = colorscheme.Mix(p[e.fadeBg], c, 1-e.fade)
 			}
 			return c
 		}
@@ -387,7 +362,7 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 			font := r.font(e.size, false, false)
 			_ = c.DrawText(e.text, font, paintColor(e.color), wr(e.box), flags)
 			if step := lyricVisualStep(e, position); step > 0 {
-				_ = c.DrawText(lyricPrefix(e.text, step), font, p["accent"], wr(e.box), flags)
+				_ = c.DrawText(lyrictext.Prefix(e.text, step), font, p["accent"], wr(e.box), flags)
 			}
 		case "icon":
 			if glyph, ok := r.icons[e.text]; ok {
@@ -419,18 +394,18 @@ func (r *renderer) paint(c *walk.Canvas, s scene, update walk.Rectangle, hover s
 					amp = 0.16
 				}
 				if playing {
-					amp = fastWaveAmplitude(displayLevels[i*64/count])
+					amp = wave.FastAmplitude(displayLevels[i*64/count])
 				}
 				h := max(3, int(float64(e.box.H)*amp))
 				x := e.box.X + int(float64(i)*step)
 				r.fill(c, rect{x, e.box.Y + (e.box.H-h)/2, max(2, int(step*0.49)), h}, paintColor(e.color), 2)
 			}
 		case "qr":
-			r.fill(c, e.box, hexColor(0xffffff), 8)
+			r.fill(c, e.box, colorscheme.Hex(0xffffff), 8)
 			if r.qr != nil && qr != "" && r.qrPayload == qr {
 				_ = c.DrawImageStretched(r.qr, wr(e.box.inset(12)))
 			} else if e.text != "" {
-				_ = c.DrawText(e.text, r.font(15, false, false), hexColor(0x252525), wr(e.box.inset(16)), walk.TextVCenter|walk.TextCenter|walk.TextWordbreak|walk.TextNoPrefix)
+				_ = c.DrawText(e.text, r.font(15, false, false), colorscheme.Hex(0x252525), wr(e.box.inset(16)), walk.TextVCenter|walk.TextCenter|walk.TextWordbreak|walk.TextNoPrefix)
 			}
 		}
 	}
@@ -443,7 +418,7 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 	}
 	key := fmt.Sprintf("%s|%d|%d", id, size, radius)
 	if b := r.images[key]; b != nil {
-		r.artUsage.touch(key)
+		r.artUsage.Touch(key)
 		return b
 	}
 	if r.pending[key] || len(r.pending) >= 256 {
@@ -473,7 +448,7 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 		}
 		if len(data) == 0 && a.path != "" {
 			if f, err := os.Open(a.path); err == nil {
-				data, _ = readArtwork(f)
+				data, _ = artwork.Read(f)
 				_ = f.Close()
 			}
 		}
@@ -485,20 +460,20 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 		}
 		var img image.Image
 		if ctx.Err() == nil {
-			img = decodeArtwork(data)
+			img = artwork.Decode(data)
 		}
 		// Old library entries and embedded tags may contain only thumbnails.
 		// Upgrade the full player when a matching online cover is available.
 		if img != nil && size >= 300 && min(img.Bounds().Dx(), img.Bounds().Dy()) < size && lookup != nil && a.title != "" && a.artist != "" {
 			if address := lookup(ctx, a.title, a.artist, a.album); address != "" && address != a.url {
-				if better := decodeArtwork(fetchArtwork(ctx, address)); better != nil &&
+				if better := artwork.Decode(fetchArtwork(ctx, address)); better != nil &&
 					min(better.Bounds().Dx(), better.Bounds().Dy()) > min(img.Bounds().Dx(), img.Bounds().Dy()) {
 					img = better
 				}
 			}
 		}
 		if img != nil {
-			img = coverImage(img, size, radius)
+			img = artwork.CoverImage(img, size, radius)
 		}
 		if r.ctx.Err() != nil {
 			return
@@ -518,7 +493,7 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 				return
 			}
 			if len(r.images) >= 128 {
-				oldKey := r.artUsage.oldest()
+				oldKey := r.artUsage.Oldest()
 				if oldKey == "" {
 					for k := range r.images {
 						oldKey = k
@@ -529,10 +504,10 @@ func (r *renderer) art(id string, size, radius int) *walk.Bitmap {
 					old.Dispose()
 				}
 				delete(r.images, oldKey)
-				r.artUsage.remove(oldKey)
+				r.artUsage.Remove(oldKey)
 			}
 			r.images[key] = b
-			r.artUsage.touch(key)
+			r.artUsage.Touch(key)
 			r.changed()
 		})
 	}()
@@ -552,7 +527,7 @@ func fetchArtwork(ctx context.Context, address string) []byte {
 	if resp.StatusCode != http.StatusOK {
 		return nil
 	}
-	data, _ := readArtwork(resp.Body)
+	data, _ := artwork.Read(resp.Body)
 	return data
 }
 

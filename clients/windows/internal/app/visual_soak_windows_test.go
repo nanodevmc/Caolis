@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/lxn/walk"
+
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )
 
 // TestWindowsVisualSoak exercises the real GDI renderer and PCM conversion
@@ -72,7 +74,7 @@ func TestWindowsVisualSoak(t *testing.T) {
 			v.levels[i] = .5 + .45*math.Sin(float64(index+i)*.15)
 		}
 		s := buildScene(v, width, height)
-		r.paint(canvas, s, walk.Rectangle{}, "", colors(theme), v.levels, true, 0, "", v.position, v.duration)
+		r.paint(canvas, s, walk.Rectangle{}, "", colorscheme.Colors(theme), v.levels, true, 0, "", v.position, v.duration)
 	}
 	// Warm the same fonts, palettes and controls used during the run.
 	for _, width := range []int{800, 1200} {

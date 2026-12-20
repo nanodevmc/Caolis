@@ -16,6 +16,7 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/internal/lyrics"
 	"github.com/nanodevmc/caolis/internal/online"

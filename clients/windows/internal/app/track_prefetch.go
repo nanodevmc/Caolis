@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/gopxl/beep/v2"
+
 	"github.com/nanodevmc/caolis/internal/domain"
 )
 
@@ -93,7 +94,7 @@ func (j *prefetchJob) wait(ctx context.Context) (*pcmSource, error) {
 		return nil, j.err
 	}
 	if j.source.network != nil {
-		if err := j.source.network.failure(); err != nil {
+		if err := j.source.network.Failure(); err != nil {
 			j.discard()
 			return nil, err
 		}

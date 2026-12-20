@@ -1,6 +1,6 @@
 //go:build windows
 
-package app
+package windowframe
 
 import (
 	"runtime"
@@ -19,31 +19,31 @@ const (
 
 var setDwmWindowAttribute = syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
 
-type captionPalette struct {
-	background, foreground, border uint32
+type Palette struct {
+	Background, Foreground, Border uint32
 }
 
-func titleBarPalette(theme string) captionPalette {
+func Colors(theme string) Palette {
 	switch theme {
 	case "dark-ocean":
-		return captionPalette{0x172128, 0xe1edf5, 0x2b414e}
+		return Palette{0x172128, 0xe1edf5, 0x2b414e}
 	case "dark-violet":
-		return captionPalette{0x211b29, 0xeee6fa, 0x40334d}
+		return Palette{0x211b29, 0xeee6fa, 0x40334d}
 	case "dark-amber":
-		return captionPalette{0x272015, 0xf8edda, 0x493b27}
+		return Palette{0x272015, 0xf8edda, 0x493b27}
 	default:
-		return captionPalette{0x191d17, 0xe9eee3, 0x30372b}
+		return Palette{0x191d17, 0xe9eee3, 0x30372b}
 	}
 }
 
 // DWM expects COLORREF values in BGR byte order.
-func captionColorRef(rgb uint32) uint32 {
+func ColorRef(rgb uint32) uint32 {
 	return (rgb>>16)&0xff | rgb&0xff00 | (rgb&0xff)<<16
 }
 
 // The caption colour attribute is supported on Windows 11. Older versions
 // need a client-drawn caption to follow the selected application theme.
-func applyTitleBarTheme(hwnd win.HWND, theme string) bool {
+func ApplyTheme(hwnd win.HWND, theme string) bool {
 	if hwnd == 0 || setDwmWindowAttribute.Find() != nil {
 		return false
 	}
@@ -53,11 +53,11 @@ func applyTitleBarTheme(hwnd win.HWND, theme string) bool {
 		return int32(result) >= 0
 	}
 	set(dwmUseImmersiveDarkMode, 1)
-	p := titleBarPalette(theme)
-	if !set(dwmCaptionColor, captionColorRef(p.background)) {
+	p := Colors(theme)
+	if !set(dwmCaptionColor, ColorRef(p.Background)) {
 		return false
 	}
-	set(dwmTextColor, captionColorRef(p.foreground))
-	set(dwmBorderColor, captionColorRef(p.border))
+	set(dwmTextColor, ColorRef(p.Foreground))
+	set(dwmBorderColor, ColorRef(p.Border))
 	return true
 }

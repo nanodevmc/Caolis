@@ -1,4 +1,4 @@
-package app
+package queue
 
 import (
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -7,7 +7,7 @@ import (
 
 // resolveSessionQueue preserves the selected occurrence when missing files are
 // removed. If that occurrence vanished, resume at the next surviving item.
-func resolveSessionQueue(state player.State, lookup func(string) (domain.Track, bool)) player.State {
+func ResolveSessionQueue(state player.State, lookup func(string) (domain.Track, bool)) player.State {
 	current := state.CurrentIndex
 	if current < 0 || current >= len(state.Queue) || state.Queue[current].ID != state.CurrentID {
 		current = -1

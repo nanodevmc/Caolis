@@ -1,6 +1,6 @@
 //go:build windows
 
-package app
+package tracksearch
 
 import (
 	"testing"
@@ -19,12 +19,12 @@ func TestFieldSearchFiltersLocalAndOnlineTracks(t *testing.T) {
 		{"author:madk1d song:(Blue Moon)", "artist"},
 		{"song:Villian", "title"},
 	} {
-		got := mergeSearchResults([]domain.Track{artist}, []domain.Track{title}, tc.query)
+		got := Merge([]domain.Track{artist}, []domain.Track{title}, tc.query)
 		if len(got) != 1 || got[0].ID != tc.id {
 			t.Errorf("%s: got %+v", tc.query, got)
 		}
 	}
-	if got := mergeSearchResults([]domain.Track{artist}, []domain.Track{title}, "author:"); len(got) != 0 {
+	if got := Merge([]domain.Track{artist}, []domain.Track{title}, "author:"); len(got) != 0 {
 		t.Fatalf("empty author returned %+v", got)
 	}
 }

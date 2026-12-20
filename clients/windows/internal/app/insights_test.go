@@ -7,19 +7,21 @@ import (
 	"time"
 
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/windows/internal/app/artwork"
+	"github.com/nanodevmc/caolis/windows/internal/app/wave"
 )
 
 func TestArtworkUsageKeepsRecentlyUsed(t *testing.T) {
-	var u artworkUsage
-	u.touch("a")
-	u.touch("b")
-	u.touch("c")
-	u.touch("a")
-	if got := u.oldest(); got != "b" {
+	var u artwork.Usage
+	u.Touch("a")
+	u.Touch("b")
+	u.Touch("c")
+	u.Touch("a")
+	if got := u.Oldest(); got != "b" {
 		t.Fatalf("oldest = %q", got)
 	}
-	u.remove("b")
-	if got := u.oldest(); got != "c" {
+	u.Remove("b")
+	if got := u.Oldest(); got != "c" {
 		t.Fatalf("oldest = %q", got)
 	}
 }
@@ -27,13 +29,13 @@ func TestArtworkUsageKeepsRecentlyUsed(t *testing.T) {
 func TestWaveAndTransitionBounds(t *testing.T) {
 	for i := 0; i <= 1000; i++ {
 		x := float64(i) / 1000
-		if diff := math.Abs(fastWaveAmplitude(x) - waveAmplitude(x)); diff > .008 {
+		if diff := math.Abs(wave.FastAmplitude(x) - wave.Amplitude(x)); diff > .008 {
 			t.Fatalf("wave error %v at %v", diff, x)
 		}
 	}
 	var target [64]float64
 	target[10] = 1
-	smoothed := smoothWave([64]float64{}, target, 16*time.Millisecond)
+	smoothed := wave.Smooth([64]float64{}, target, 16*time.Millisecond)
 	if smoothed[10] <= 0 || smoothed[10] >= 1 || smoothed[9] != 0 {
 		t.Fatal(smoothed)
 	}

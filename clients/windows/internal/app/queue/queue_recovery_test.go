@@ -1,4 +1,4 @@
-package app
+package queue
 
 import (
 	"testing"
@@ -48,22 +48,22 @@ func TestResolveSessionQueuePreservesOccurrenceAndPosition(t *testing.T) {
 	state := player.State{CurrentID: "a", CurrentIndex: 3, Position: 42, Queue: []domain.Track{
 		{ID: "missing"}, {ID: "a"}, {ID: "b"}, {ID: "a"}, {ID: "c"},
 	}}
-	got := resolveSessionQueue(state, lookup)
+	got := ResolveSessionQueue(state, lookup)
 	if got.CurrentIndex != 2 || got.CurrentID != "a" || got.Position != 42 || len(got.Queue) != 4 {
 		t.Fatalf("selected occurrence lost: %+v", got)
 	}
 	state.CurrentID, state.CurrentIndex = "missing", 0
-	got = resolveSessionQueue(state, lookup)
+	got = ResolveSessionQueue(state, lookup)
 	if got.CurrentIndex != 0 || got.CurrentID != "a" || got.Position != 0 {
 		t.Fatalf("missing selection did not advance: %+v", got)
 	}
 	state = player.State{CurrentID: "missing", CurrentIndex: 2, Position: 42, Queue: []domain.Track{{ID: "a"}, {ID: "b"}, {ID: "missing"}}}
-	got = resolveSessionQueue(state, lookup)
+	got = ResolveSessionQueue(state, lookup)
 	if got.CurrentID != "a" || got.Position != 0 {
 		t.Fatalf("missing last item did not wrap: %+v", got)
 	}
 	state = player.State{CurrentID: "missing", Position: 42, Queue: []domain.Track{{ID: "missing"}, {ID: "stream", StreamURL: "https://example.test/a"}}}
-	got = resolveSessionQueue(state, lookup)
+	got = ResolveSessionQueue(state, lookup)
 	if got.CurrentID != "stream" || len(got.Queue) != 1 || got.Position != 0 {
 		t.Fatalf("online fallback lost: %+v", got)
 	}

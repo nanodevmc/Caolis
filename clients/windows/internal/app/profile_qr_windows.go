@@ -15,6 +15,7 @@ import (
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
 
+	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 	"github.com/nanodevmc/caolis/windows/internal/app/profileqr"
 )
 
@@ -49,7 +50,7 @@ func chooseQRSavePath(owner win.HWND, title string) (string, error) {
 
 func (d *desktop) saveProfileQR() {
 	lang := d.m.settings.SnapshotPreferences().Language
-	path, err := chooseQRSavePath(d.main.window.Handle(), tr("saveQRImage", lang))
+	path, err := chooseQRSavePath(d.main.window.Handle(), localize.Translate("saveQRImage", lang))
 	if err != nil {
 		d.m.fail(err)
 		return
@@ -76,7 +77,7 @@ func (d *desktop) saveProfileQR() {
 			if err != nil {
 				d.m.fail(err)
 			} else {
-				d.m.notice = tr("qrSaved", lang)
+				d.m.notice = localize.Translate("qrSaved", lang)
 			}
 			d.refresh()
 		})
@@ -85,7 +86,7 @@ func (d *desktop) saveProfileQR() {
 
 func (d *desktop) importProfileImage() {
 	lang := d.m.settings.SnapshotPreferences().Language
-	dlg := walk.FileDialog{Title: tr("importQRImage", lang), Filter: "PNG / JPEG|*.png;*.jpg;*.jpeg|", FilterIndex: 1}
+	dlg := walk.FileDialog{Title: localize.Translate("importQRImage", lang), Filter: "PNG / JPEG|*.png;*.jpg;*.jpeg|", FilterIndex: 1}
 	ok, err := dlg.ShowOpen(d.main.window)
 	if err != nil {
 		d.m.fail(err)
@@ -112,11 +113,11 @@ func (d *desktop) importProfileImage() {
 			}
 			if err != nil {
 				log.Printf("read profile QR: %v", err)
-				d.m.notice = tr("qrImageInvalid", lang)
+				d.m.notice = localize.Translate("qrImageInvalid", lang)
 				d.refresh()
 				return
 			}
-			v, ok := d.prompt(lang, tr("importQRImage", lang), tr("save", lang), []string{tr("code", lang)}, []string{""})
+			v, ok := d.prompt(lang, localize.Translate("importQRImage", lang), localize.Translate("save", lang), []string{localize.Translate("code", lang)}, []string{""})
 			if ok {
 				d.applyProfileImport(payload, v[0], lang)
 			}

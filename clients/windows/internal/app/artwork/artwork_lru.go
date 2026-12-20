@@ -1,12 +1,12 @@
-package app
+package artwork
 
-// artworkUsage tracks GDI bitmap use on the UI thread.
-type artworkUsage struct {
+// Usage tracks GDI bitmap use on the UI thread.
+type Usage struct {
 	clock uint64
 	used  map[string]uint64
 }
 
-func (u *artworkUsage) touch(key string) {
+func (u *Usage) Touch(key string) {
 	if u.used == nil {
 		u.used = make(map[string]uint64)
 	}
@@ -14,7 +14,7 @@ func (u *artworkUsage) touch(key string) {
 	u.used[key] = u.clock
 }
 
-func (u *artworkUsage) oldest() string {
+func (u *Usage) Oldest() string {
 	var key string
 	var age uint64
 	for k, n := range u.used {
@@ -25,4 +25,4 @@ func (u *artworkUsage) oldest() string {
 	return key
 }
 
-func (u *artworkUsage) remove(key string) { delete(u.used, key) }
+func (u *Usage) Remove(key string) { delete(u.used, key) }

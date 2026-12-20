@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/windows/internal/app/lyrictext"
 )
 
 func TestTimedLyricRevealAcrossWrappedRows(t *testing.T) {
@@ -21,7 +22,7 @@ func TestTimedLyricRevealAcrossWrappedRows(t *testing.T) {
 	if lyricVisualStep(first, 13.9) != utf8.RuneCountInString(rows[0].text) || lyricVisualStep(second, 10) != 0 {
 		t.Fatal("wrapped rows did not reveal in order")
 	}
-	if got := lyricPrefix("Привет", 3); got != "При" {
+	if got := lyrictext.Prefix("Привет", 3); got != "При" {
 		t.Fatalf("Unicode prefix: %q", got)
 	}
 }

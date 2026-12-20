@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nanodevmc/caolis/internal/lyrics"
+	"github.com/nanodevmc/caolis/windows/internal/app/lyrictext"
 )
 
 func TestLyricLinesFallbackAndBoundExpansion(t *testing.T) {
@@ -13,7 +14,7 @@ func TestLyricLinesFallbackAndBoundExpansion(t *testing.T) {
 	if len(lines) != 2 || lines[0].at != -1 || lines[1].text != "Second" {
 		t.Fatalf("plain fallback: %+v", lines)
 	}
-	text := strings.Repeat("[00:01]", maxLyricLines) + strings.Repeat("я", maxLyricBytes)
+	text := strings.Repeat("[00:01]", lyrictext.MaxLines) + strings.Repeat("я", lyrictext.MaxBytes)
 	lines = lyricLines(&lyrics.Record{SyncedLyrics: text})
 	var expanded int
 	for _, line := range lines {
@@ -22,7 +23,7 @@ func TestLyricLinesFallbackAndBoundExpansion(t *testing.T) {
 			t.Fatal("truncated text contains an incomplete rune")
 		}
 	}
-	if len(lines) == 0 || len(lines) > maxLyricLines || expanded > maxLyricBytes {
+	if len(lines) == 0 || len(lines) > lyrictext.MaxLines || expanded > lyrictext.MaxBytes {
 		t.Fatalf("unbounded lyrics: %d lines, %d bytes", len(lines), expanded)
 	}
 }

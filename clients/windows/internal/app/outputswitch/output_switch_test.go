@@ -1,6 +1,6 @@
 //go:build windows
 
-package app
+package outputswitch
 
 import (
 	"errors"
@@ -28,7 +28,7 @@ func TestSwitchOutputRestoresOrRemainsRetryable(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var calls []string
-			selected, ready, err := switchOutputDevice(test.current, test.active, test.target, test.reopen, func() {
+			selected, ready, err := SwitchOutputDevice(test.current, test.active, test.target, test.reopen, func() {
 				calls = append(calls, "close")
 			}, func(id string) error {
 				calls = append(calls, "open:"+id)
@@ -53,7 +53,7 @@ func TestOutputSwitchCoalescesRequestsWithoutBlockingUI(t *testing.T) {
 	release := make(chan struct{}, 4)
 	posts := make(chan func(), 4)
 	changes := 0
-	s := newOutputSwitch(func(id string, reopen bool) (string, bool, error) {
+	s := New(func(id string, reopen bool) (string, bool, error) {
 		started <- request{id, reopen}
 		<-release
 		return id, true, nil
@@ -78,10 +78,10 @@ func TestOutputSwitchCoalescesRequestsWithoutBlockingUI(t *testing.T) {
 			t.Fatal("switch did not post")
 		}
 	}
-	s.request("headphones")
+	s.Request("headphones")
 	waitStart(request{"headphones", false})
-	s.request("other")
-	s.request("speakers")
+	s.Request("other")
+	s.Request("speakers")
 	release <- struct{}{}
 	waitPost()
 	waitStart(request{"speakers", false})
@@ -90,12 +90,12 @@ func TestOutputSwitchCoalescesRequestsWithoutBlockingUI(t *testing.T) {
 	if s.selected != "speakers" || s.busy || changes != 2 {
 		t.Fatalf("unexpected state: %+v, changes=%d", s, changes)
 	}
-	s.request("")
+	s.Request("")
 	waitStart(request{"", false})
 	release <- struct{}{}
 	waitPost()
-	s.reopenDefault()
+	s.ReopenDefault()
 	waitStart(request{"", true})
-	s.close()
+	s.Close()
 	release <- struct{}{}
 }

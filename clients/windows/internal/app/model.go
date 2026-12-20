@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/nanodevmc/caolis/internal/audiofeatures"
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -26,7 +25,10 @@ import (
 	"github.com/nanodevmc/caolis/internal/recommend"
 	"github.com/nanodevmc/caolis/internal/searchquery"
 	"github.com/nanodevmc/caolis/windows/internal/app/batch"
+	"github.com/nanodevmc/caolis/windows/internal/app/localize"
+	"github.com/nanodevmc/caolis/windows/internal/app/queue"
 	"github.com/nanodevmc/caolis/windows/internal/app/storage"
+	"github.com/nanodevmc/caolis/windows/internal/app/tracksearch"
 )
 
 type lyricLookup interface {
@@ -59,7 +61,7 @@ type model struct {
 	results, tracks, artistTracks                       []domain.Track
 	searchDiagnostics                                   map[string]searchDiagnostic
 	explanation                                         []string
-	searchIndex                                         []searchEntry
+	searchIndex                                         []tracksearch.Entry
 	searchRevision                                      uint64
 	searchIndexPending                                  bool
 	searchResultsRevision                               uint64
@@ -163,7 +165,7 @@ func (m *model) scan() {
 			m.applyLikes()
 			m.scanning = false
 			if len(m.restored.State.Queue) > 0 {
-				m.restored.State = resolveSessionQueue(m.restored.State, m.local.Get)
+				m.restored.State = queue.ResolveSessionQueue(m.restored.State, m.local.Get)
 				m.local.Upsert(m.restored.State.Queue)
 				if m.queue.Restore(m.restored.State) == nil {
 					state := m.queue.Snapshot()
@@ -253,95 +255,6 @@ func (m *model) pushHistory(page string) {
 	m.history = append(m.history, page)
 }
 
-func normalizeText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
-
-func searchText(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsNumber(r) {
-			return unicode.ToLower(r)
-		}
-		return -1
-	}, s)
-}
-
-type searchMatcher struct {
-	query   string
-	fields  []string
-	filters searchquery.Query
-}
-
-func newSearchMatcher(query string) searchMatcher {
-	filters := searchquery.Parse(query)
-	m := searchMatcher{query: searchText(filters.Text), filters: filters}
-	fields := strings.Fields(filters.Text)
-	if len(fields) > 1 {
-		for _, field := range fields {
-			if token := searchText(field); token != "" {
-				m.fields = append(m.fields, token)
-			}
-		}
-	}
-	return m
-}
-
-func (m searchMatcher) score(t domain.Track) int {
-	if !m.filters.MatchesFields(t) {
-		return 0
-	}
-	if m.query == "" && (m.filters.HasAuthor || m.filters.HasSong) {
-		return 100
-	}
-	return m.scoreText(searchText(t.Artist), searchText(t.Title), searchText(t.Album))
-}
-
-func (m searchMatcher) scoreText(artist, title, album string) int {
-	q := m.query
-	if q == "" {
-		return 0
-	}
-	switch {
-	case artist == q || title == q:
-		return 100
-	case strings.HasPrefix(artist, q):
-		return 85
-	case strings.HasPrefix(title, q):
-		return 80
-	case strings.Contains(artist, q):
-		return 70
-	case strings.Contains(title, q):
-		return 60
-	case strings.Contains(album, q):
-		return 40
-	}
-	if len(m.fields) > 0 {
-		all := artist + title + album
-		for _, token := range m.fields {
-			if !strings.Contains(all, token) {
-				return 0
-			}
-		}
-		return 50
-	}
-	return 0
-}
-
-func searchRelevance(t domain.Track, query string) int {
-	return newSearchMatcher(query).score(t)
-}
-
-func matches(t domain.Track, q string) bool {
-	return strings.TrimSpace(q) == "" || searchRelevance(t, q) > 0
-}
-
-// Merge local and online matches before sorting, keeping the playable copy of
-// duplicate recordings. Local matches retain priority when quality is equal.
-func mergeSearchResults(local, online []domain.Track, query string) []domain.Track {
-	if strings.TrimSpace(query) == "" {
-		return local
-	}
-	return mergeIndexedSearchResults(indexSearchTracks(local), online, query)
-}
-
 func (m *model) refreshTracks() {
 	// These pages do not draw a track list. Keep the underlying list for back
 	// navigation without copying or sorting the whole library on every update.
@@ -423,8 +336,6 @@ func contains(values []string, value string) bool {
 	}
 	return false
 }
-func trackKey(t domain.Track) string { return normalizeText(t.Title) + "|" + normalizeText(t.Artist) }
-
 func (m *model) search(q string) {
 	m.query = q
 	m.results = nil
@@ -464,7 +375,7 @@ func (m *model) search(q string) {
 		started := time.Now()
 		parts := make([][]domain.Track, len(sources))
 		remaining, failures := len(sources), 0
-		matcher := newSearchMatcher(q)
+		matcher := tracksearch.NewMatcher(q)
 		// All calls to apply run on the UI thread through post.
 		apply := func(i int, tracks []domain.Track, finished bool, err error) {
 			if id != m.searchID || ctx.Err() != nil {
@@ -486,7 +397,7 @@ func (m *model) search(q string) {
 					if _, seen := scores[track.ID]; seen {
 						continue
 					}
-					if score := matcher.score(track); score > 0 {
+					if score := matcher.Score(track); score > 0 {
 						scores[track.ID] = score
 						m.results = append(m.results, track)
 					}
@@ -498,7 +409,7 @@ func (m *model) search(q string) {
 			// unrelated pages while a background source finishes.
 			if m.page == "search" || m.page == "diagnostics" {
 				if failures == len(sources) {
-					m.notice = tr("searchFailed", m.settings.SnapshotPreferences().Language)
+					m.notice = localize.Translate("searchFailed", m.settings.SnapshotPreferences().Language)
 				}
 				m.refreshTracks()
 				m.changed()
@@ -553,7 +464,7 @@ func (m *model) addFolder(folder string) {
 func (m *model) fail(err error) {
 	if err != nil {
 		log.Printf("operation failed: %v", err)
-		m.notice = tr("operationFailed", m.settings.SnapshotPreferences().Language)
+		m.notice = localize.Translate("operationFailed", m.settings.SnapshotPreferences().Language)
 		m.changed()
 	}
 }
@@ -1193,7 +1104,7 @@ func (m *model) openArtist(name string) {
 	m.artistInfoLoading = true
 	m.artistTracks = nil
 	add := func(tracks []domain.Track) {
-		m.artistTracks = mergeArtistTracks(m.artistTracks, tracks, name)
+		m.artistTracks = tracksearch.MergeArtists(m.artistTracks, tracks, name)
 	}
 	add(m.tracks)
 	add(m.results)
@@ -1287,41 +1198,6 @@ func (m *model) playArtistTracks() {
 	m.play(tracks[0], tracks)
 }
 
-// Prefer a playable result over a page-only result for the same recording.
-func mergeArtistTracks(existing, incoming []domain.Track, name string) []domain.Track {
-	index := make(map[string]int, len(existing)+len(incoming))
-	for i, t := range existing {
-		index[trackKey(t)] = i
-	}
-	quality := func(t domain.Track) int {
-		score := 0
-		if t.Path != "" {
-			score += 4
-		} else if t.StreamURL != "" {
-			score += 2
-		}
-		if t.ArtworkURL != "" || len(t.Artwork) > 0 || t.ArtworkPath != "" {
-			score++
-		}
-		return score
-	}
-	for _, t := range incoming {
-		if !domain.ArtistMatches(t, name) {
-			continue
-		}
-		key := trackKey(t)
-		if i, ok := index[key]; ok {
-			if quality(t) > quality(existing[i]) {
-				existing[i] = t
-			}
-			continue
-		}
-		index[key] = len(existing)
-		existing = append(existing, t)
-	}
-	return existing
-}
-
 func (m *model) exportProfile(done func(profile.EncryptedQR, error)) {
 	cfg := m.settings.SnapshotPreferences()
 	s := m.profileSignals(cfg)
@@ -1391,7 +1267,7 @@ func mergeCounts(a, b map[string]int) map[string]int {
 	out := make(map[string]int, len(a)+len(b))
 	for _, counts := range []map[string]int{a, b} {
 		for key, count := range counts {
-			key = normalizeText(key)
+			key = tracksearch.Normalize(key)
 			if key != "" && count > 0 {
 				out[key] += min(count, 1_000_000)
 			}

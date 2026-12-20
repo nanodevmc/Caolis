@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gopxl/beep/v2"
+
 	"github.com/nanodevmc/caolis/internal/domain"
 )
 
@@ -88,7 +89,7 @@ func TestPrefetchRejectsFailedDownload(t *testing.T) {
 	close(ready)
 	_, cancel := context.WithCancel(context.Background())
 	job := &prefetchJob{ready: ready, cancel: cancel, source: &pcmSource{
-		decoder: decoder, network: &cachedStream{err: failure},
+		decoder: decoder, network: &fakeNetworkStream{err: failure},
 	}}
 	if _, err := job.wait(context.Background()); !errors.Is(err, failure) {
 		t.Fatalf("got %v, want %v", err, failure)

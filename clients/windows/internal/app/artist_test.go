@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/windows/internal/app/tracksearch"
 )
 
 func TestArtistMatchesCollaborations(t *testing.T) {
@@ -29,8 +30,8 @@ func TestMergeArtistTracksPrefersPlayable(t *testing.T) {
 	linked := domain.Track{ID: "link", Title: "Song", Artist: "Artist", PageURL: "https://example.com"}
 	stream := domain.Track{ID: "stream", Title: "Song", Artist: "Artist", StreamURL: "stream"}
 	other := domain.Track{ID: "other", Title: "Other", Artist: "Someone else", StreamURL: "stream"}
-	got := mergeArtistTracks(nil, []domain.Track{linked}, "Artist")
-	got = mergeArtistTracks(got, []domain.Track{stream, other}, "Artist")
+	got := tracksearch.MergeArtists(nil, []domain.Track{linked}, "Artist")
+	got = tracksearch.MergeArtists(got, []domain.Track{stream, other}, "Artist")
 	if len(got) != 1 || got[0].ID != "stream" {
 		t.Fatalf("expected the playable recording, got %+v", got)
 	}

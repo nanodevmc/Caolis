@@ -8,6 +8,10 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
+	"github.com/nanodevmc/caolis/windows/internal/app/localize"
+	"github.com/nanodevmc/caolis/windows/internal/app/windowframe"
 )
 
 // The dialog uses the same palette and typography as the main window. The
@@ -198,10 +202,10 @@ func (p *promptDialog) paint(c *walk.Canvas) {
 		}
 		bg := colors[color]
 		if p.hover == action || p.pressed == action {
-			bg = mixColor(bg, colors["text"], 0.12)
+			bg = colorscheme.Mix(bg, colors["text"], 0.12)
 		}
 		r.fill(c, box, bg, 20)
-		label := tr(action, p.lang)
+		label := localize.Translate(action, p.lang)
 		if save {
 			label = p.submit
 		}
@@ -242,7 +246,7 @@ func newPromptDialog(owner walk.Form, r *renderer, theme, lang, title, submit st
 	if err != nil {
 		return nil, false
 	}
-	p := &promptDialog{dialog: dlg, r: r, p: colors(theme), title: title, lang: lang, submit: submit, labels: labels}
+	p := &promptDialog{dialog: dlg, r: r, p: colorscheme.Colors(theme), title: title, lang: lang, submit: submit, labels: labels}
 	created := false
 	defer func() {
 		if !created {
@@ -256,9 +260,9 @@ func newPromptDialog(owner walk.Form, r *renderer, theme, lang, title, submit st
 		return nil, false
 	}
 	_ = dlg.SetTitle(title)
-	p.customCaption = removeSystemCaption(dlg.Handle())
+	p.customCaption = windowframe.RemoveCaption(dlg.Handle())
 	if !p.customCaption {
-		applyTitleBarTheme(dlg.Handle(), theme)
+		windowframe.ApplyTheme(dlg.Handle(), theme)
 	}
 	if dlg.SetClientSize(walk.Size{Width: promptWidth, Height: promptHeight(len(labels))}) != nil {
 		return nil, false

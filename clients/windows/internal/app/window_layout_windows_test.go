@@ -9,6 +9,8 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/windowframe"
 )
 
 // Test the real Walk layout without displaying a window or opening audio.
@@ -42,7 +44,7 @@ func TestCaptionAndCanvasFillWindow(t *testing.T) {
 		t.Fatal("could not measure client edge")
 	}
 	measured := win.RECT{Left: outer.Left - origin.X, Top: outer.Top - origin.Y, Right: outer.Right - end.X, Bottom: outer.Bottom - end.Y}
-	if frame := windowFrameInsets(mw.Handle()); frame != measured {
+	if frame := windowframe.Insets(mw.Handle()); frame != measured {
 		t.Fatalf("frame: calculated %+v, measured %+v", frame, measured)
 	}
 	canvas, err := walk.NewCustomWidget(mw, 0, func(*walk.Canvas, walk.Rectangle) error { return nil })
@@ -65,7 +67,7 @@ func TestCaptionAndCanvasFillWindow(t *testing.T) {
 			}
 			height := 0
 			if visible {
-				height = walk.IntFrom96DPI(captionHeight, max(96, layout.Context().DPI()))
+				height = walk.IntFrom96DPI(windowframe.Height, max(96, layout.Context().DPI()))
 				if caption != (walk.Rectangle{Width: size.Width, Height: height}) {
 					t.Errorf("%v: caption bounds %+v", size, caption)
 				}
@@ -81,7 +83,7 @@ func TestCaptionAndCanvasFillWindow(t *testing.T) {
 		t.Fatal("monitor information unavailable")
 	}
 	var expected, actual win.MINMAXINFO
-	setMaximizedWorkArea(&expected, info, windowFrameInsets(mw.Handle()))
+	windowframe.SetMaximizedWorkArea(&expected, info, windowframe.Insets(mw.Handle()))
 	var pin runtime.Pinner
 	pin.Pin(&actual)
 	win.SendMessage(mw.Handle(), win.WM_GETMINMAXINFO, 0, uintptr(unsafe.Pointer(&actual)))
@@ -98,7 +100,7 @@ func TestMaximizeUsesMonitorWorkArea(t *testing.T) {
 	}
 	var bounds win.MINMAXINFO
 	frame := win.RECT{Left: -8, Top: -8, Right: 8, Bottom: 8}
-	setMaximizedWorkArea(&bounds, monitor, frame)
+	windowframe.SetMaximizedWorkArea(&bounds, monitor, frame)
 	if bounds.PtMaxPosition != (win.POINT{X: 32, Y: -8}) || bounds.PtMaxSize != (win.POINT{X: 1896, Y: 1056}) {
 		t.Fatalf("unexpected maximize bounds: %+v", bounds)
 	}

@@ -1,4 +1,4 @@
-package app
+package streamcache
 
 import (
 	"context"
@@ -9,12 +9,12 @@ import (
 	"time"
 )
 
-const maxAudioBytes int64 = 300 << 20
+const MaxBytes int64 = 300 << 20
 
-// cachedStream exposes a growing file as a non-seekable reader. The download
+// Stream exposes a growing file as a non-seekable reader. The download
 // runs independently of the audio decoder and the cache is published only
 // after the entire response has been received.
-type cachedStream struct {
+type Stream struct {
 	mu       sync.Mutex
 	ready    *sync.Cond
 	file     *os.File
@@ -32,20 +32,20 @@ type cachedStream struct {
 	err      error
 }
 
-func newCachedStream(body io.ReadCloser, cancel context.CancelFunc, dir, path string) (*cachedStream, error) {
+func New(body io.ReadCloser, cancel context.CancelFunc, dir, path string) (*Stream, error) {
 	f, err := os.CreateTemp(dir, "stream-*.part")
 	if err != nil {
 		cancel()
 		_ = body.Close()
 		return nil, err
 	}
-	s := &cachedStream{file: f, body: body, cancel: cancel, done: make(chan struct{}), tmp: f.Name(), path: path}
+	s := &Stream{file: f, body: body, cancel: cancel, done: make(chan struct{}), tmp: f.Name(), path: path}
 	s.ready = sync.NewCond(&s.mu)
 	go s.download()
 	return s, nil
 }
 
-func (s *cachedStream) download() {
+func (s *Stream) download() {
 	defer close(s.done)
 	defer s.body.Close()
 	buf := make([]byte, 32<<10)
@@ -58,7 +58,7 @@ func (s *cachedStream) download() {
 			s.mu.Lock()
 			offset := s.size
 			s.mu.Unlock()
-			if offset+int64(n) > maxAudioBytes {
+			if offset+int64(n) > MaxBytes {
 				finalErr = errors.New("audio exceeds cache size limit")
 				break
 			}
@@ -90,7 +90,7 @@ func (s *cachedStream) download() {
 	s.mu.Unlock()
 }
 
-func (s *cachedStream) Read(p []byte) (int, error) {
+func (s *Stream) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
@@ -112,7 +112,7 @@ func (s *cachedStream) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *cachedStream) abort() {
+func (s *Stream) Abort() {
 	s.mu.Lock()
 	if !s.finished {
 		s.aborted = true
@@ -122,21 +122,21 @@ func (s *cachedStream) abort() {
 	_ = s.body.Close()
 }
 
-func (s *cachedStream) failure() error {
+func (s *Stream) Failure() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.err
 }
 
-func (s *cachedStream) discard() {
+func (s *Stream) Discard() {
 	s.mu.Lock()
 	s.aborted, s.complete = true, false
 	s.mu.Unlock()
 }
 
-func (s *cachedStream) Close() error {
+func (s *Stream) Close() error {
 	s.once.Do(func() {
-		s.abort()
+		s.Abort()
 		<-s.done
 		_ = s.file.Close()
 		s.mu.Lock()

@@ -1,4 +1,4 @@
-package app
+package audiostream
 
 import (
 	"io"
@@ -19,7 +19,7 @@ type tailFader struct {
 	err     error
 }
 
-func newTailFader(source beep.Streamer, frames int) *tailFader {
+func NewTailFader(source beep.Streamer, frames int) *tailFader {
 	return &tailFader{source: source, ring: make([][2]float64, max(1, frames))}
 }
 

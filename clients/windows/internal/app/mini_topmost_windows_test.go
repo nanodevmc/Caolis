@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/lxn/win"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/miniwindow"
 )
 
 func TestMiniWindowIsTopmost(t *testing.T) {
@@ -51,7 +53,7 @@ func TestMiniWindowIsTopmost(t *testing.T) {
 			win.TranslateMessage(&message)
 			win.DispatchMessage(&message)
 		}
-		topmost = keepMiniOnTop(h)
+		topmost = miniwindow.KeepOnTop(h)
 	}
 	if !topmost {
 		ok := win.SetWindowPos(h, win.HWND_TOPMOST, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)

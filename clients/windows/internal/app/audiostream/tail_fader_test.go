@@ -1,4 +1,4 @@
-package app
+package audiostream
 
 import (
 	"errors"
@@ -33,7 +33,7 @@ func TestTailFaderUsesActualEndAcrossReadSizes(t *testing.T) {
 				for i := range frames {
 					frames[i] = [2]float64{float64(i + 1), -float64(i + 1)}
 				}
-				f := newTailFader(&testFrameStream{frames: frames, last: last}, 3)
+				f := NewTailFader(&testFrameStream{frames: frames, last: last}, 3)
 				buf := make([][2]float64, chunk)
 				index := 0
 				for {
@@ -64,13 +64,13 @@ func TestTailFaderUsesActualEndAcrossReadSizes(t *testing.T) {
 
 func TestTailFaderReportsSourceErrorsAndStalls(t *testing.T) {
 	want := errors.New("decoder failed")
-	f := newTailFader(&testFrameStream{frames: [][2]float64{{1, 1}}, last: true, err: want}, 3)
+	f := NewTailFader(&testFrameStream{frames: [][2]float64{{1, 1}}, last: true, err: want}, 3)
 	buf := make([][2]float64, 4)
 	f.Stream(buf)
 	if !errors.Is(f.Err(), want) {
 		t.Fatalf("source error: %v", f.Err())
 	}
-	f = newTailFader(&testFrameStream{stall: true}, 3)
+	f = NewTailFader(&testFrameStream{stall: true}, 3)
 	if n, ok := f.Stream(buf); n != 0 || ok || !errors.Is(f.Err(), io.ErrNoProgress) {
 		t.Fatalf("stalled source: n=%d ok=%v err=%v", n, ok, f.Err())
 	}

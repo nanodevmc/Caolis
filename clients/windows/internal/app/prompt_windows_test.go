@@ -10,6 +10,8 @@ import (
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )
 
 func TestPromptControlsFitAndDoNotOverlap(t *testing.T) {
@@ -41,6 +43,7 @@ func TestPromptUsesThemedNativeFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer owner.Dispose()
+	owner.SetSuspended(true)
 	if err := setFillLayout(owner); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +57,7 @@ func TestPromptUsesThemedNativeFields(t *testing.T) {
 		t.Fatal("could not create prompt")
 	}
 	defer p.dispose()
-	if p.p["accent"] != colors("dark-ocean")["accent"] || len(p.edits) != 2 {
+	if p.p["accent"] != colorscheme.Colors("dark-ocean")["accent"] || len(p.edits) != 2 {
 		t.Fatal("prompt did not use the selected theme")
 	}
 	for i, edit := range p.edits {

@@ -1,6 +1,6 @@
 //go:build windows
 
-package app
+package instance
 
 import (
 	"errors"
@@ -10,16 +10,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const instanceName = `Local\Caolis.Desktop.v1`
+const Name = `Local\Caolis.Desktop.v1`
 
-// desktopInstance keeps a session-local mutex and an activation event alive.
-type desktopInstance struct {
+// DesktopInstance keeps a session-local mutex and an activation event alive.
+type DesktopInstance struct {
 	mutex, event windows.Handle
 	stop, done   chan struct{}
 	stopOnce     sync.Once
 }
 
-func acquireDesktopInstance(name string) (*desktopInstance, bool, error) {
+func Acquire(name string) (*DesktopInstance, bool, error) {
 	mutexName, err := windows.UTF16PtrFromString(name + ".mutex")
 	if err != nil {
 		return nil, false, err
@@ -43,10 +43,10 @@ func acquireDesktopInstance(name string) (*desktopInstance, bool, error) {
 		_ = windows.CloseHandle(event)
 		return nil, false, fmt.Errorf("create instance mutex: %w", err)
 	}
-	return &desktopInstance{mutex: mutex, event: event}, true, nil
+	return &DesktopInstance{mutex: mutex, event: event}, true, nil
 }
 
-func (i *desktopInstance) listen(activate func()) {
+func (i *DesktopInstance) Listen(activate func()) {
 	i.stop, i.done = make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(i.done)
@@ -67,7 +67,7 @@ func (i *desktopInstance) listen(activate func()) {
 	}()
 }
 
-func (i *desktopInstance) stopListening() {
+func (i *DesktopInstance) StopListening() {
 	if i.stop != nil {
 		i.stopOnce.Do(func() {
 			close(i.stop)
@@ -77,11 +77,11 @@ func (i *desktopInstance) stopListening() {
 	}
 }
 
-func (i *desktopInstance) close() {
+func (i *DesktopInstance) Close() {
 	if i == nil {
 		return
 	}
-	i.stopListening()
+	i.StopListening()
 	_ = windows.CloseHandle(i.event)
 	_ = windows.CloseHandle(i.mutex)
 }

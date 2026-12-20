@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/lxn/walk"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )
 
 // Render the production waveform from synthetic PCM. No audio device is used.
@@ -27,6 +29,7 @@ func TestWaveRespondsToSyntheticPCM(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer window.Dispose()
+	window.SetSuspended(true)
 	r, err := newRenderer(func(f func()) { f() }, func() {}, func(string) (artData, bool) { return artData{}, false })
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +80,7 @@ func TestWaveRespondsToSyntheticPCM(t *testing.T) {
 		for i := range levels {
 			levels[i] = output.levels[(output.levelIndex+1+i)%len(levels)]
 		}
-		r.paint(canvas, s, walk.Rectangle{}, "", colors("dark-lime"), levels, true, 0, "", 0, 0)
+		r.paint(canvas, s, walk.Rectangle{}, "", colorscheme.Colors("dark-lime"), levels, true, 0, "", 0, 0)
 		im, err := canvasImage(canvas)
 		if err != nil {
 			t.Fatal(err)

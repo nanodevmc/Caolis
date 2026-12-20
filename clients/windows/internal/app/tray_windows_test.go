@@ -24,6 +24,7 @@ func TestClosingMainWindowKeepsTray(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer window.Dispose()
+	window.SetSuspended(true)
 	data, err := assets.ReadFile("assets/caolis.ico")
 	if err != nil {
 		t.Fatal(err)

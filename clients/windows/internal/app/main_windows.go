@@ -28,8 +28,15 @@ import (
 	"github.com/nanodevmc/caolis/internal/preferences"
 	"github.com/nanodevmc/caolis/internal/profile"
 	"github.com/nanodevmc/caolis/internal/releaseinfo"
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
+	"github.com/nanodevmc/caolis/windows/internal/app/instance"
 	"github.com/nanodevmc/caolis/windows/internal/app/lifecycle"
+	"github.com/nanodevmc/caolis/windows/internal/app/localize"
+	"github.com/nanodevmc/caolis/windows/internal/app/miniwindow"
+	"github.com/nanodevmc/caolis/windows/internal/app/outputswitch"
 	"github.com/nanodevmc/caolis/windows/internal/app/storage"
+	"github.com/nanodevmc/caolis/windows/internal/app/updater"
+	"github.com/nanodevmc/caolis/windows/internal/app/windowframe"
 )
 
 type surface struct {
@@ -42,7 +49,7 @@ type surface struct {
 	pressed, drag, hover string
 	active               rect
 	focus                int
-	miniResize           *miniResizeState
+	miniResize           *miniwindow.ResizeState
 }
 
 // Keep at most one animation callback in the UI queue. A slow paint or a
@@ -89,7 +96,7 @@ type desktop struct {
 	outputs                     []outputDevice
 	outputDesired               string
 	outputBusy                  bool
-	outputSwitch                *outputSwitch
+	outputSwitch                *outputswitch.Switch
 	outputRetry                 time.Time
 	defaultOutputID             string
 	seenOutputs, defaultChanged bool
@@ -164,14 +171,14 @@ func Run() {
 func run() error {
 	guard := lifecycle.NewExitWatchdog(12*time.Second, os.Exit)
 	defer guard.Finish()
-	instance, primary, err := acquireDesktopInstance(instanceName)
+	instance, primary, err := instance.Acquire(instance.Name)
 	if err != nil {
 		return err
 	}
 	if !primary {
 		return nil
 	}
-	defer instance.close()
+	defer instance.Close()
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return err
@@ -225,7 +232,7 @@ func run() error {
 		defer d.icon.Dispose()
 	}
 	theme := d.m.settings.SnapshotPreferences().Theme
-	if !applyTitleBarTheme(mw.Handle(), theme) {
+	if !windowframe.ApplyTheme(mw.Handle(), theme) {
 		if err := d.installCustomTitleBar(); err != nil {
 			log.Printf("custom title bar: %v", err)
 		}
@@ -266,7 +273,7 @@ func run() error {
 		d.queueEditSearch()
 	})
 	d.setupTray()
-	instance.listen(func() {
+	instance.Listen(func() {
 		mw.Synchronize(func() {
 			if !d.exiting {
 				mw.Show()
@@ -274,7 +281,7 @@ func run() error {
 			}
 		})
 	})
-	defer instance.stopListening()
+	defer instance.StopListening()
 	log.Print("surface and tray created")
 	mw.Closing().Attach(func(cancel *bool, _ walk.CloseReason) { d.handleMainClosing(cancel) })
 	if _, err = os.Stat(filepath.Join(root, "intro-complete")); os.IsNotExist(err) {
@@ -538,7 +545,7 @@ func (d *desktop) initSurface(s *surface) error {
 				if err := s.window.SetFullscreen(fullscreen); err == nil && d.caption != nil {
 					d.caption.SetVisible(!fullscreen)
 					if !fullscreen {
-						removeSystemCaption(s.window.Handle())
+						windowframe.RemoveCaption(s.window.Handle())
 					}
 				}
 			}
@@ -640,13 +647,13 @@ func (d *desktop) view(mini bool) view {
 		v.position = d.pendingSeek * m.duration
 	}
 	if d.outputSwitch != nil {
-		v.selectedOutput = d.outputSwitch.selected
+		v.selectedOutput = d.outputSwitch.Selected()
 	}
 	if page == "outputs" && d.audioEnabled {
-		if d.audioInit || d.outputSwitch != nil && d.outputSwitch.busy {
-			v.outputStatus = tr("loading", cfg.Language)
-		} else if m.audio == nil || d.outputSwitch != nil && !d.outputSwitch.ready {
-			v.outputStatus = tr("audioUnavailable", cfg.Language)
+		if d.audioInit || d.outputSwitch != nil && d.outputSwitch.Busy() {
+			v.outputStatus = localize.Translate("loading", cfg.Language)
+		} else if m.audio == nil || d.outputSwitch != nil && !d.outputSwitch.Ready() {
+			v.outputStatus = localize.Translate("audioUnavailable", cfg.Language)
 		}
 	}
 	v.tray = cfg.HideToTrayOnClose
@@ -665,16 +672,16 @@ func (d *desktop) view(mini bool) view {
 	}
 	switch page {
 	case "changelog":
-		v.infoLines = append([]string{caolis.Version()}, releaseLines(releaseinfo.Notes(caolis.Changelog, caolis.Version(), cfg.Language))...)
+		v.infoLines = append([]string{caolis.Version()}, updater.Lines(releaseinfo.Notes(caolis.Changelog, caolis.Version(), cfg.Language))...)
 	case "updates":
 		v.appVersion, v.updateStatus, v.updateBusy = caolis.Version(), d.updateStatus, d.updateBusy
 		v.updateAvailable = d.updateRelease != nil
 		v.updateInstallable = d.updateRelease != nil && d.updateRelease.WindowsInstaller != nil
 		if d.updateRelease != nil {
 			if !d.updateBusy && d.updateStatus == "" {
-				v.updateStatus = tr("updateAvailable", cfg.Language) + " " + d.updateRelease.Version
+				v.updateStatus = localize.Translate("updateAvailable", cfg.Language) + " " + d.updateRelease.Version
 			}
-			v.infoLines = releaseLines(d.updateRelease.Notes)
+			v.infoLines = updater.Lines(d.updateRelease.Notes)
 		}
 	case "statistics":
 		v.infoLines = statisticsLines(m.stats.MonthlySummaries(), cfg.Language)
@@ -691,9 +698,9 @@ func (d *desktop) view(mini bool) view {
 	v.repeat = state.Repeat
 	if page == "artist" && m.artistInfo == nil {
 		if m.artistInfoLoading {
-			v.artistSummary = tr("loading", cfg.Language)
+			v.artistSummary = localize.Translate("loading", cfg.Language)
 		} else {
-			v.artistSummary = tr("noArtistInfo", cfg.Language)
+			v.artistSummary = localize.Translate("noArtistInfo", cfg.Language)
 		}
 	}
 	if m.artistInfo != nil {
@@ -719,7 +726,7 @@ func (d *desktop) refreshSurface(s *surface) {
 			d.lyricLayout = lyricLayoutCache{}
 		}
 	}
-	s.palette = colors(s.view.theme)
+	s.palette = colorscheme.Colors(s.view.theme)
 	s.scene = buildScene(s.view, b.Width, b.Height)
 	if !s.mini && oldPage != "" && oldPage != s.view.page && oldScene.width == s.scene.width && oldScene.height == s.scene.height {
 		if s.view.page == "lyrics" && d.animationsEnabled() {
@@ -825,7 +832,7 @@ func (d *desktop) refresh() {
 		if d.caption != nil {
 			_ = d.caption.Invalidate()
 		} else {
-			applyTitleBarTheme(d.main.window.Handle(), theme)
+			windowframe.ApplyTheme(d.main.window.Handle(), theme)
 		}
 		d.captionTheme, d.captionSet = theme, true
 	}
@@ -847,14 +854,14 @@ func (d *desktop) refresh() {
 				d.editRect = b
 			}
 			if cfg.Language != d.editLanguage {
-				_ = d.edit.SetCueBanner(tr("searchHint", cfg.Language))
+				_ = d.edit.SetCueBanner(localize.Translate("searchHint", cfg.Language))
 				d.editLanguage = cfg.Language
 			}
 			if cfg.Theme != d.editTheme || d.editBrush == 0 {
 				if d.editBrush != 0 {
 					win.DeleteObject(win.HGDIOBJ(d.editBrush))
 				}
-				p := colors(cfg.Theme)
+				p := colorscheme.Colors(cfg.Theme)
 				lb := win.LOGBRUSH{LbStyle: win.BS_SOLID, LbColor: win.COLORREF(p["surface2"])}
 				d.editBrush = win.CreateBrushIndirect(&lb)
 				d.editTheme = cfg.Theme
@@ -968,11 +975,11 @@ func (d *desktop) initAudio() {
 			if err != nil {
 				log.Printf("audio output: %v", err)
 				if first || d.m.page == "outputs" {
-					d.m.notice = tr("audioUnavailable", d.m.settings.SnapshotPreferences().Language)
+					d.m.notice = localize.Translate("audioUnavailable", d.m.settings.SnapshotPreferences().Language)
 				}
 			} else {
 				d.m.audio = audio
-				d.outputSwitch = newOutputSwitch(audio.selectDevice, d.main.window.Synchronize, func(err error) {
+				d.outputSwitch = outputswitch.New(audio.selectDevice, d.main.window.Synchronize, func(err error) {
 					if err != nil {
 						d.outputRetry = time.Now().Add(30 * time.Second)
 						if d.m.page == "outputs" {
@@ -1034,10 +1041,10 @@ func (d *desktop) refreshOutputs() {
 			d.seenOutputs, d.defaultOutputID = true, defaultID
 			if d.outputSwitch != nil && !time.Now().Before(d.outputRetry) {
 				target := availableOutput(d.outputDesired, devices)
-				d.outputSwitch.request(target)
-				if d.defaultChanged && !d.outputSwitch.busy {
+				d.outputSwitch.Request(target)
+				if d.defaultChanged && !d.outputSwitch.Busy() {
 					if target == "" {
-						d.outputSwitch.reopenDefault()
+						d.outputSwitch.ReopenDefault()
 					}
 					d.defaultChanged = false
 				}
@@ -1135,7 +1142,7 @@ func (d *desktop) startShutdown() <-chan struct{} {
 		d.mini = nil
 	}
 	if d.outputSwitch != nil {
-		d.outputSwitch.close()
+		d.outputSwitch.Close()
 	}
 	if d.m.loadCancel != nil {
 		d.m.loadCancel()
@@ -1265,13 +1272,13 @@ func (d *desktop) updateTrayLanguage() {
 		}
 		label := "Caolis"
 		if key != "" {
-			label = tr(key, lang)
+			label = localize.Translate(key, lang)
 		}
 		_ = d.trayActions[i].SetText(label)
 	}
 	d.trayLanguage = lang
 	if d.mini != nil {
-		_ = d.mini.window.SetTitle("Caolis · " + tr("mini", lang))
+		_ = d.mini.window.SetTitle("Caolis · " + localize.Translate("mini", lang))
 	}
 }
 
@@ -1282,11 +1289,11 @@ func (d *desktop) toggleMini() {
 			d.m.fail(err)
 			return
 		}
-		_ = w.SetTitle("Caolis · " + tr("mini", d.m.settings.SnapshotPreferences().Language))
+		_ = w.SetTitle("Caolis · " + localize.Translate("mini", d.m.settings.SnapshotPreferences().Language))
 		win.SetMenu(w.Handle(), 0)
 		w.StatusBar().SetVisible(false)
 		w.SetToolBar(nil)
-		configureMiniWindow(w)
+		miniwindow.Configure(w)
 		if err = setFillLayout(w); err != nil {
 			w.Dispose()
 			d.m.fail(err)
@@ -1294,7 +1301,7 @@ func (d *desktop) toggleMini() {
 		}
 		_ = w.SetClientSize(walk.Size{Width: 340, Height: 184})
 		_ = w.SetMinMaxSize(walk.Size{Width: 300, Height: 180}, walk.Size{Width: 500, Height: 250})
-		placeMiniWindow(w.Handle(), d.main.window.Handle(), d.main.window.DPI())
+		miniwindow.Place(w.Handle(), d.main.window.Handle(), d.main.window.DPI())
 		if d.icon != nil {
 			_ = w.SetIcon(d.icon)
 		}
@@ -1305,7 +1312,7 @@ func (d *desktop) toggleMini() {
 			d.m.fail(err)
 			return
 		}
-		shape := func() { shapeMiniWindow(w.Handle(), max(96, d.mini.widget.DPI())) }
+		shape := func() { miniwindow.Shape(w.Handle(), max(96, d.mini.widget.DPI())) }
 		w.SizeChanged().Attach(shape)
 		shape()
 		w.Closing().Attach(func(cancel *bool, _ walk.CloseReason) { *cancel = true; w.Hide() })
@@ -1315,7 +1322,7 @@ func (d *desktop) toggleMini() {
 	} else {
 		d.refreshSurface(d.mini)
 		d.mini.window.Show()
-		keepMiniOnTop(d.mini.window.Handle())
+		miniwindow.KeepOnTop(d.mini.window.Handle())
 	}
 }
 func (d *desktop) slide(action string, r rect, x int) {
@@ -1468,7 +1475,7 @@ func (d *desktop) action(a string) {
 		if err := os.WriteFile(filepath.Join(m.root, "output-device.txt"), []byte(id), 0600); err != nil {
 			m.fail(err)
 		}
-		d.outputSwitch.request(id)
+		d.outputSwitch.Request(id)
 		d.refresh()
 		return
 	}
@@ -1546,7 +1553,7 @@ func (d *desktop) action(a string) {
 	case "edit-lyrics":
 		lang := m.settings.SnapshotPreferences().Language
 		track := m.lyricTrack
-		values, ok := d.prompt(lang, tr("editQuery", lang), tr("findLyrics", lang), []string{tr("titleField", lang), tr("artistField", lang)}, []string{domain.TrackSearchTitle(track.Title), track.Artist})
+		values, ok := d.prompt(lang, localize.Translate("editQuery", lang), localize.Translate("findLyrics", lang), []string{localize.Translate("titleField", lang), localize.Translate("artistField", lang)}, []string{domain.TrackSearchTitle(track.Title), track.Artist})
 		if ok && strings.TrimSpace(values[0]) != "" {
 			track.Title, track.Artist = strings.TrimSpace(values[0]), strings.TrimSpace(values[1])
 			m.openLyricsFor(track)
@@ -1605,7 +1612,7 @@ func (d *desktop) action(a string) {
 	case "play-wave":
 		d.playWave()
 	case "folder":
-		dlg := walk.FileDialog{Title: tr("folder", m.settings.SnapshotPreferences().Language)}
+		dlg := walk.FileDialog{Title: localize.Translate("folder", m.settings.SnapshotPreferences().Language)}
 		ok, err := dlg.ShowBrowseFolder(d.main.window)
 		if err != nil {
 			m.fail(err)
@@ -1655,7 +1662,7 @@ func (d *desktop) action(a string) {
 		if err := walk.Clipboard().SetText(d.qrPayload); err != nil {
 			m.fail(err)
 		} else {
-			m.notice = tr("qrCopied", m.settings.SnapshotPreferences().Language)
+			m.notice = localize.Translate("qrCopied", m.settings.SnapshotPreferences().Language)
 			d.refresh()
 		}
 	}
@@ -1691,14 +1698,14 @@ func (d *desktop) playWave() {
 			return
 		}
 	}
-	m.notice = tr("addMusicFirst", m.settings.SnapshotPreferences().Language)
+	m.notice = localize.Translate("addMusicFirst", m.settings.SnapshotPreferences().Language)
 	d.refresh()
 }
 
 func (d *desktop) editProfile() {
 	cfg := d.m.settings.SnapshotPreferences()
 	lang := cfg.Language
-	v, ok := d.prompt(lang, tr("profile", lang), tr("save", lang), []string{tr("name", lang)}, []string{cfg.ProfileName})
+	v, ok := d.prompt(lang, localize.Translate("profile", lang), localize.Translate("save", lang), []string{localize.Translate("name", lang)}, []string{cfg.ProfileName})
 	if !ok {
 		return
 	}
@@ -1707,14 +1714,14 @@ func (d *desktop) editProfile() {
 }
 func (d *desktop) exportProfile() {
 	if d.m.settings.SnapshotPreferences().ProfileName == "" {
-		d.m.notice = tr("noProfile", d.m.settings.SnapshotPreferences().Language)
+		d.m.notice = localize.Translate("noProfile", d.m.settings.SnapshotPreferences().Language)
 		d.refresh()
 		return
 	}
 	d.m.exportProfile(func(q profile.EncryptedQR, err error) {
 		if err != nil {
 			if errors.Is(err, profile.ErrQRTooLarge) {
-				d.m.notice = tr("qrTooLarge", d.m.settings.SnapshotPreferences().Language)
+				d.m.notice = localize.Translate("qrTooLarge", d.m.settings.SnapshotPreferences().Language)
 				d.refresh()
 				return
 			}
@@ -1723,7 +1730,7 @@ func (d *desktop) exportProfile() {
 		}
 		if err := d.r.prepareProfileQR(q.Payload); err != nil {
 			log.Printf("render profile QR: %v", err)
-			d.m.notice = tr("qrRenderFailed", d.m.settings.SnapshotPreferences().Language)
+			d.m.notice = localize.Translate("qrRenderFailed", d.m.settings.SnapshotPreferences().Language)
 			d.refresh()
 			return
 		}
@@ -1735,7 +1742,7 @@ func (d *desktop) exportProfile() {
 func (d *desktop) importProfile() {
 	lang := d.m.settings.SnapshotPreferences().Language
 	payload, _ := walk.Clipboard().Text()
-	v, ok := d.prompt(lang, tr("import", lang), tr("save", lang), []string{tr("payload", lang), tr("code", lang)}, []string{payload, ""})
+	v, ok := d.prompt(lang, localize.Translate("import", lang), localize.Translate("save", lang), []string{localize.Translate("payload", lang), localize.Translate("code", lang)}, []string{payload, ""})
 	if !ok {
 		return
 	}
@@ -1746,7 +1753,7 @@ func (d *desktop) applyProfileImport(payload, code, lang string) {
 	d.m.importProfile(payload, code, func(err error) {
 		if err != nil {
 			log.Printf("profile import: %v", err)
-			d.m.notice = tr("invalidTransfer", lang)
+			d.m.notice = localize.Translate("invalidTransfer", lang)
 			d.refresh()
 		} else {
 			d.m.goPage("profile")

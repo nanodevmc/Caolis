@@ -11,6 +11,7 @@ import (
 	"github.com/lxn/walk"
 
 	"github.com/nanodevmc/caolis/internal/profile"
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 	"github.com/nanodevmc/caolis/windows/internal/app/profileqr"
 )
 
@@ -23,6 +24,7 @@ func TestProfileQRIsVisibleAndReadableOnCanvas(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer owner.Dispose()
+	owner.SetSuspended(true)
 	r, err := newRenderer(nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +55,7 @@ func TestProfileQRIsVisibleAndReadableOnCanvas(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := scene{items: []element{{kind: "qr", box: rect{0, 0, size, size}}}}
-		r.paint(canvas, s, walk.Rectangle{}, "", colors("dark-lime"), [64]float64{}, false, 0, qr.Payload, 0, 0)
+		r.paint(canvas, s, walk.Rectangle{}, "", colorscheme.Colors("dark-lime"), [64]float64{}, false, 0, qr.Payload, 0, 0)
 		img, err := canvasImage(canvas)
 		canvas.Dispose()
 		bmp.Dispose()

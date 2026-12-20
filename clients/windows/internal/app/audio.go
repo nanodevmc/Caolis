@@ -21,11 +21,19 @@ import (
 	"github.com/gopxl/beep/v2/wav"
 
 	"github.com/nanodevmc/caolis/internal/online"
+	"github.com/nanodevmc/caolis/windows/internal/app/audiostream"
 	"github.com/nanodevmc/caolis/windows/internal/app/decoder"
 )
 
 const sampleRate = 44100
 const bytesPerFrame = 4
+
+type networkStream interface {
+	io.ReadCloser
+	Abort()
+	Failure() error
+	Discard()
+}
 
 // pcmSource owns the decoder and converts it to the format used by WASAPI.
 // The output position is measured in frames so seeks never split a sample.
@@ -44,12 +52,12 @@ type pcmSource struct {
 	samplesTaken   bool
 	sampleData     atomic.Pointer[[]float32]
 	telemetry      atomic.Pointer[pcmTelemetry]
-	network        *cachedStream
+	network        networkStream
 }
 
 // Streaming MP3 decoders do not scan the entire file for a length or seek table.
 // The catalogue duration is used until the completed cache can be reopened.
-func openStreamingPCM(stream *cachedStream, seconds int) (*pcmSource, error) {
+func openStreamingPCM(stream networkStream, seconds int) (*pcmSource, error) {
 	d, format, err := mp3.Decode(readCloser{bufio.NewReaderSize(stream, 32<<10), stream})
 	if err != nil {
 		_ = stream.Close()
@@ -63,7 +71,7 @@ func openStreamingPCM(stream *cachedStream, seconds int) (*pcmSource, error) {
 	p.resetStream()
 	// The catalogue duration can be inaccurate. Hold a short tail so the
 	// actual end of a stream fades out even when its length is unknown.
-	p.stream = newTailFader(p.stream, sampleRate/2)
+	p.stream = audiostream.NewTailFader(p.stream, sampleRate/2)
 	p.length = int64(max(0, seconds)) * sampleRate
 	p.publish()
 	return p, nil
@@ -71,7 +79,7 @@ func openStreamingPCM(stream *cachedStream, seconds int) (*pcmSource, error) {
 
 func (p *pcmSource) abort() {
 	if p != nil && p.network != nil {
-		p.network.abort()
+		p.network.Abort()
 	}
 }
 
@@ -217,12 +225,12 @@ func (p *pcmSource) Read(dst []byte) (int, error) {
 			p.ended = true
 			p.decodeErr = p.stream.Err()
 			if p.decodeErr == nil && p.network != nil {
-				p.decodeErr = p.network.failure()
+				p.decodeErr = p.network.Failure()
 				// Catalogue duration can be wrong or the response truncated.
 				// Never publish a short stream as a complete cached track.
 				if p.decodeErr == nil && p.frames < int64(online.MinimumTrackSeconds*sampleRate) {
 					p.decodeErr = errShortRemoteAudio
-					p.network.discard()
+					p.network.Discard()
 				}
 			}
 		}
