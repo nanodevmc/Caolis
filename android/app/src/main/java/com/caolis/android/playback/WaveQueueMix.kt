@@ -4,6 +4,7 @@ import androidx.media3.common.MediaItem
 import com.caolis.android.data.RecommendationEngine
 import com.caolis.android.data.SettingsStore
 import com.caolis.android.data.Track
+import com.caolis.android.data.withCleanArtistSlashes
 
 internal object WaveQueueMix {
     fun track(item: MediaItem, liked: Set<String>): Track {
@@ -19,7 +20,7 @@ internal object WaveQueueMix {
             durationSeconds = extras?.getInt("durationSeconds") ?: 0,
             mediaUri = extras?.getString("mediaUri").orEmpty(),
             preview = extras?.getBoolean("preview") == true, liked = item.mediaId in liked,
-        )
+        ).withCleanArtistSlashes()
     }
 
     fun order(current: MediaItem, upcoming: List<MediaItem>, store: SettingsStore, artistsInWave: List<String>): List<String> {

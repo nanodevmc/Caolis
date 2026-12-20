@@ -148,6 +148,7 @@ import com.caolis.android.data.LocalAudioRepository
 import com.caolis.android.data.OpenAudioRepository
 import com.caolis.android.data.RecommendationEngine
 import com.caolis.android.data.SettingsStore
+import com.caolis.android.data.withCleanArtistSlashes
 import com.caolis.android.data.Track
 import com.caolis.android.data.MonthSummary
 import com.caolis.android.data.TrackSearch
@@ -415,7 +416,7 @@ class MainActivity : ComponentActivity() {
             pageUri = extras?.getString("pageUri")?.let(Uri::parse),
             mediaUri = extras?.getString("mediaUri").orEmpty(), artworkUri = meta.artworkUri,
             liked = item.mediaId in SettingsStore(this).likedIds(),
-        )
+        ).withCleanArtistSlashes()
     }
 
     private fun refreshAnalyzedFeatures() {

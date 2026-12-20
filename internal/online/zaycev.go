@@ -342,7 +342,7 @@ func (c *Catalog) zaycevTracks(body []byte, state zaycevState, artist string, li
 		if artist != "" && !domain.ArtistMatches(track, artist) || duration > 0 && duration < MinimumTrackSeconds {
 			return
 		}
-		tracks = append(tracks, track)
+		tracks = append(tracks, domain.CleanTrackArtists(track))
 	}
 	for _, path := range zaycevTrackPath.FindAllString(string(body), -1) {
 		add(zaycevTrackPath.FindStringSubmatch(path)[1], path)

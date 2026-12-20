@@ -9,6 +9,40 @@ import (
 
 var artistSeparator = regexp.MustCompile(`(?i)\s+(?:feat\.?|ft\.?|featuring|×|x|&|/)\s+|[,;]\s*`)
 
+// CleanArtistSlashes replaces a slash between letters or digits with a space.
+// Slashes without a letter or digit on both sides are removed.
+func CleanArtistSlashes(value string) string {
+	runes := []rune(value)
+	var result strings.Builder
+	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	for i, r := range runes {
+		if r == '/' || r == '\\' {
+			if i > 0 && i+1 < len(runes) && isWord(runes[i-1]) && isWord(runes[i+1]) {
+				result.WriteByte(' ')
+			}
+			continue
+		}
+		result.WriteRune(r)
+	}
+	return result.String()
+}
+
+// CleanTrackArtists retains separate credits when a provider joins them with slashes.
+func CleanTrackArtists(t Track) Track {
+	if !strings.ContainsAny(t.Artist, `/\`) && len(t.Artists) == 0 {
+		return t
+	}
+	names := ArtistNames(t)
+	if len(t.Artists) > 0 || len(names) > 1 {
+		t.Artists = make([]string, len(names))
+		for i, name := range names {
+			t.Artists[i] = CleanArtistSlashes(name)
+		}
+	}
+	t.Artist = CleanArtistSlashes(t.Artist)
+	return t
+}
+
 // ArtistNames returns distinct, clickable credits in their original order.
 func ArtistNames(t Track) []string {
 	names := t.Artists
@@ -34,7 +68,7 @@ func ArtistNames(t Track) []string {
 // Some catalogues join separate credits with an unspaced slash. Keep short
 // names such as AC/DC intact when the separator is ambiguous.
 func splitCompactCredit(credit string) []string {
-	parts := strings.Split(credit, "/")
+	parts := strings.FieldsFunc(credit, func(r rune) bool { return r == '/' || r == '\\' })
 	if len(parts) < 2 {
 		return []string{credit}
 	}
@@ -54,21 +88,21 @@ func splitCompactCredit(credit string) []string {
 }
 
 func ArtistMatches(t Track, name string) bool {
-	name = strings.TrimSpace(name)
+	name = CleanArtistSlashes(strings.TrimSpace(name))
 	if name == "" {
 		return false
 	}
-	if strings.EqualFold(strings.TrimSpace(t.Artist), name) {
+	if strings.EqualFold(CleanArtistSlashes(strings.TrimSpace(t.Artist)), name) {
 		return true
 	}
 	for _, artist := range ArtistNames(t) {
-		if strings.EqualFold(artist, name) {
+		if strings.EqualFold(CleanArtistSlashes(artist), name) {
 			return true
 		}
 	}
 	// Some providers join credits with an unspaced slash. Keep the original
 	// spelling for display, since names such as AC/DC also contain a slash.
-	for _, artist := range strings.Split(t.Artist, "/") {
+	for _, artist := range strings.FieldsFunc(t.Artist, func(r rune) bool { return r == '/' || r == '\\' }) {
 		if strings.EqualFold(strings.TrimSpace(artist), name) {
 			return true
 		}

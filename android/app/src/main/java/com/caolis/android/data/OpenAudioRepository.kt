@@ -159,7 +159,7 @@ class OpenAudioRepository {
                     artworkUri = item.optString("artworkUrl").takeIf(String::isNotBlank)?.let(Uri::parse),
                     pageUri = page.takeIf(String::isNotBlank)?.let(Uri::parse),
                     licenseUri = item.optString("licenseUrl").takeIf(String::isNotBlank)?.let(Uri::parse),
-                ))
+                ).withCleanArtistSlashes())
             }
         }
     }

@@ -83,7 +83,7 @@ class SettingsStore(context: Context) {
                 val item = array.optJSONObject(i) ?: continue
                 val id = item.optString("id").takeIf(String::isNotBlank) ?: continue
                 add(Track(id = id, title = "", artist = item.optString("artist"),
-                    genre = item.optString("genre"), language = item.optString("language"), mediaUri = ""))
+                    genre = item.optString("genre"), language = item.optString("language"), mediaUri = "").withCleanArtistSlashes())
             }
         }
     }.getOrDefault(emptyList())

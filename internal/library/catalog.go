@@ -37,6 +37,7 @@ func (c *Catalog) Upsert(tracks []domain.Track) {
 }
 
 func (c *Catalog) putLocked(track domain.Track) {
+	track = domain.CleanTrackArtists(track)
 	previous, exists := c.tracks[track.ID]
 	c.tracks[track.ID] = track
 	c.revision++

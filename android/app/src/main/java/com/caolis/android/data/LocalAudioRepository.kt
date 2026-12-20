@@ -45,7 +45,7 @@ class LocalAudioRepository(private val context: Context) {
                         liked = id in likedIds,
                         playCount = playCounts[id] ?: 0,
                         audioFeatures = savedFeatures[id].orEmpty(),
-                    )
+                    ).withCleanArtistSlashes()
                     if (tracks.size >= MAX_TRACKS) break
                 }
             }
