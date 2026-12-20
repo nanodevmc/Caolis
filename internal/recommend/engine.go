@@ -9,6 +9,7 @@ import (
 )
 
 type Signals struct {
+	ArtistRatings      map[string]int
 	PreferredArtists   map[string]bool
 	PreferredGenres    map[string]bool
 	ArtistPlayCounts   map[string]int
@@ -70,7 +71,7 @@ func Explain(track domain.Track, s Signals) []Reason {
 	}
 	for _, artist := range domain.ArtistNames(track) {
 		key := strings.ToLower(strings.TrimSpace(artist))
-		if s.PreferredArtists[key] {
+		if s.PreferredArtists[key] || s.ArtistRatings[key] == 1 {
 			reasons = append(reasons, Reason{Kind: "artistPreferred", Value: artist})
 		}
 		if n := s.ArtistPlayCounts[key]; n > 0 {
@@ -153,6 +154,9 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 	languageKeys := make(map[string]string)
 	artistKeys := make(map[string][]string)
 	for i, track := range candidates {
+		if track.Disliked || signals.DislikedTracks[track.ID] {
+			continue
+		}
 		language, ok := languageKeys[track.Language]
 		if !ok {
 			language = domain.LanguageKey(track.Language)
@@ -187,7 +191,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 				preferredArtist = preferredArtist || preferredArtists[name]
 			}
 		}
-		score -= boundedCount(artistDislikes, 4, 16)
+		score -= boundedCount(artistDislikes, 8, 24)
 		score -= boundedCount(signals.DislikedGenres[strings.TrimSpace(genre)], 2, 8)
 		score -= boundedCount(signals.DislikedLanguages[strings.TrimSpace(language)], 1, 4)
 		if track.Liked {
@@ -247,7 +251,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		copy(entries[1:best+1], entries[:best])
 		entries = entries[1:]
 	}
-	return mixCurrentArtists(ranked, signals)
+	return applyArtistFeedback(mixCurrentArtists(ranked, signals), signals)
 }
 
 func sharedCredit(a, b []string) bool {

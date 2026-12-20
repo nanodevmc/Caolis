@@ -160,6 +160,7 @@ import com.caolis.android.data.limitProfileName
 import com.caolis.android.data.ListeningCounts
 import com.caolis.android.data.TrackCredit
 import com.caolis.android.playback.PlaybackService
+import com.caolis.android.playback.PlaybackSessionStore
 import com.caolis.android.playback.AudioRoutePolicy
 import com.caolis.android.playback.AudioCache
 import com.google.zxing.BarcodeFormat
@@ -518,6 +519,7 @@ class MainActivity : ComponentActivity() {
 private enum class Page { HOME, SEARCH, MY_WAVE, FULL_PLAYER, SETTINGS, PROFILE, ARTIST }
 private data class Destination(val page: Page, val artist: String? = null)
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CaolisApp(
@@ -684,18 +686,20 @@ private fun CaolisApp(
     val months by produceState(emptyList<MonthSummary>(), historyRevision) {
         value = withContext(Dispatchers.IO) { store.monthlySummaries() }
     }
-    val waveCredits = remember { mutableListOf<String>() }
+    val waveCredits = remember { PlaybackSessionStore(context).loadWaveArtists().toMutableList() }
     val currentArtists = remember(nowPlaying?.id, waveActive) {
-        val names = if (waveActive && nowPlaying != null) {
-            RecommendationEngine.advanceWaveArtists(waveCredits, nowPlaying)
+        if (nowPlaying == null) return@remember emptyList()
+        val names = if (waveActive) {
+            if (waveCredits.isEmpty()) RecommendationEngine.discoverySeeds(emptyList(), mergeCounts(store.artistPlays(), history.artists), nowPlaying)
+            else RecommendationEngine.advanceWaveArtists(waveCredits, nowPlaying)
         } else nowPlaying?.artistNames.orEmpty()
         waveCredits.clear()
         if (waveActive) waveCredits.addAll(names)
         names
     }
-    val discoverySeeds = remember(library, history, profileImportRevision, nowPlaying?.id, currentArtists) {
+    val discoverySeeds = remember(library, history, profileImportRevision, feedbackRevision, nowPlaying?.id, currentArtists) {
         RecommendationEngine.discoverySeeds(library, mergeCounts(store.artistPlays(), history.artists),
-            nowPlaying?.copy(artists = currentArtists))
+            nowPlaying?.copy(artists = currentArtists), store.artistRatings())
     }
     LaunchedEffect(page, waveActive, discoverySeeds) {
         if ((!waveActive && page != Page.MY_WAVE) || discoverySeeds.isEmpty()) return@LaunchedEffect
@@ -716,7 +720,7 @@ private fun CaolisApp(
             AppLogger.write(context, "WARN", "recommendation discovery failed", error)
         }
     }
-    val visibleLocal by produceState(library, library, discovered, page, nowPlaying?.id, analyzedFeatures, dislikedTracks, likesRevision, profileImportRevision, history) {
+    val visibleLocal by produceState(library, library, discovered, page, nowPlaying?.id, analyzedFeatures, dislikedTracks, likesRevision, profileImportRevision, history, feedbackRevision) {
         value = if (page == Page.HOME || page == Page.MY_WAVE) withContext(Dispatchers.Default) {
             val (likedArtists, likedGenres) = RecommendationEngine.likedPreferences(library, store.likedIds(), store.likedCredits())
             RecommendationEngine.rank(
@@ -728,6 +732,7 @@ private fun CaolisApp(
                 languagePlays = mergeCounts(store.languagePlays(), history.languages),
                 trackPlays = store.playCounts(), recentlyPlayed = emptySet(), currentTrackId = nowPlaying?.id,
                 currentArtists = currentArtists,
+                artistRatings = store.artistRatings(),
                 audioProfile = store.audioProfile(),
                 dislikedTracks = dislikedTracks,
             )
@@ -860,13 +865,17 @@ private fun CaolisApp(
                 onOpenPlayer = { if (nowPlaying != null) navigate(Page.FULL_PLAYER) }, language = language,
                 explain = { track ->
                     val (artists, genres) = RecommendationEngine.likedPreferences(library, store.likedIds(), store.likedCredits())
-                    val reasons = RecommendationEngine.explain(track, store.preferredArtists() + artists, store.preferredGenres() + genres,
+                    val ratedArtists = store.artistRatings().filterValues { it == 1 }.keys
+                    val reasons = RecommendationEngine.explain(track, store.preferredArtists() + artists + ratedArtists, store.preferredGenres() + genres,
                         mergeCounts(store.artistPlays(), history.artists), mergeCounts(store.genrePlays(), history.genres),
                         mergeCounts(store.languagePlays(), history.languages), RecommendationEngine.soundMatches(track.audioFeatures, store.audioProfile()))
                     reasons.map { reasonText(it, language) }
                 })
             Page.FULL_PLAYER -> Unit
-            Page.ARTIST -> ArtistScreen(padding, destination.artist.orEmpty(), artistInfo, artistResults, artistLoading, text, onPlay = { onPlay(it, artistResults, false) }, onLike = ::like)
+            Page.ARTIST -> ArtistScreen(padding, destination.artist.orEmpty(), artistInfo, artistResults, artistLoading, text,
+                rating = remember(destination.artist, feedbackRevision, profileImportRevision) { store.artistRatings()[destination.artist.orEmpty().trim().lowercase()] ?: 0 },
+                onRate = { rating -> store.setArtistRating(destination.artist.orEmpty(), rating); feedbackRevision++ },
+                onPlay = { onPlay(it, artistResults, false) }, onLike = ::like)
             Page.SETTINGS -> SettingsScreen(
                 padding = padding, language = language, theme = theme, autoplay = autoplay, text = text,
                 scanning = scanning, hasFolder = selectedFolder != null, audioOutputs = audioOutputs,
@@ -1332,7 +1341,7 @@ private fun openExternal(context: android.content.Context, uri: Uri) {
 @Composable
 private fun ArtistScreen(
     padding: PaddingValues, name: String, info: ArtistInfo?, tracks: List<Track>, loading: Boolean,
-    text: Copy, onPlay: (Track) -> Unit, onLike: (Track) -> Unit,
+    text: Copy, rating: Int, onRate: (Int) -> Unit, onPlay: (Track) -> Unit, onLike: (Track) -> Unit,
 ) {
     val context = LocalContext.current
     val ru = SettingsStore(context).language == "ru"
@@ -1378,6 +1387,18 @@ private fun ArtistScreen(
                         }
                     } else if (loading) Text("…", color = Muted)
                     else Text(text.artistUnavailable, color = Muted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val likedLabel = if (ru) "Лайк исполнителю" else "Like artist"
+                        val dislikedLabel = if (ru) "Дизлайк исполнителю" else "Dislike artist"
+                        TextButton(onClick = { onRate(1) }) {
+                            Icon(if (rating == 1) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null, tint = if (rating == 1) Lime else Muted)
+                            Spacer(Modifier.width(6.dp)); Text(likedLabel)
+                        }
+                        TextButton(onClick = { onRate(-1) }) {
+                            Icon(CaolisIcons.ThumbDown, null, tint = if (rating == -1) Lime else Muted)
+                            Spacer(Modifier.width(6.dp)); Text(dislikedLabel)
+                        }
+                    }
                 }
             }
         }
@@ -1707,6 +1728,7 @@ private fun profilePayload(name: String, tracks: List<Track>, store: SettingsSto
             genrePlays = mergeCounts(store.genrePlays(), history.genres),
             languagePlays = mergeCounts(store.languagePlays(), history.languages),
             audioFeatures = store.audioProfile(),
+            artistRatings = store.artistRatings(),
         ),
     )
 }

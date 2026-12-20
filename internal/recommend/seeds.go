@@ -24,6 +24,23 @@ func WaveArtistSeeds(current domain.Track, tracks []domain.Track, plays map[stri
 	for _, name := range domain.ArtistNames(current) {
 		add(name)
 	}
+	history := make([]string, 0, len(plays))
+	for name, count := range plays {
+		if count > 0 {
+			history = append(history, name)
+		}
+	}
+	sort.Slice(history, func(i, j int) bool {
+		if plays[history[i]] == plays[history[j]] {
+			return history[i] < history[j]
+		}
+		return plays[history[i]] > plays[history[j]]
+	})
+	for _, credit := range history {
+		for _, name := range domain.ArtistNames(domain.Track{Artist: credit}) {
+			add(name)
+		}
+	}
 	for _, name := range ArtistSeeds(tracks, plays, limit) {
 		add(name)
 	}

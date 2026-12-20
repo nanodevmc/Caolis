@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nanodevmc/caolis/internal/audiofeatures"
+	"github.com/nanodevmc/caolis/internal/recommend"
 )
 
 const Schema = "caolis-profile/v1"
@@ -24,6 +25,7 @@ func LimitName(value string) string {
 }
 
 type Bundle struct {
+	ArtistRatings    map[string]int `json:"artistRatings,omitempty"`
 	Schema           string         `json:"schema"`
 	ProfileName      string         `json:"profileName,omitempty"`
 	PreferredArtists []string       `json:"preferredArtists,omitempty"`
@@ -41,6 +43,7 @@ func (bundle Bundle) Marshal() (string, error) {
 	if utf8.RuneCountInString(bundle.ProfileName) > MaxNameRunes {
 		return "", errors.New("profile name is too long")
 	}
+	bundle.ArtistRatings = recommend.CleanArtistRatings(bundle.ArtistRatings)
 	bundle.PreferredArtists = cleanList(bundle.PreferredArtists)
 	bundle.PreferredGenres = cleanList(bundle.PreferredGenres)
 	bundle.ArtistPlays = cleanCounts(bundle.ArtistPlays)

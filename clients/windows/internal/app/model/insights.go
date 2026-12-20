@@ -29,6 +29,7 @@ func (m *Model) ExplainTrack(track domain.Track) {
 	track.Liked = Contains(cfg.LikedTrackIDs, track.ID)
 	track.AudioFeatures = m.Settings.TrackFeatures(track.ID)
 	reasons := recommend.Explain(track, recommend.Signals{
+		ArtistRatings:    cfg.ArtistRatings,
 		PreferredArtists: artists, PreferredGenres: genres, ArtistPlayCounts: s.ArtistPlays,
 		GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays, AudioProfile: cfg.AudioProfile,
 	})

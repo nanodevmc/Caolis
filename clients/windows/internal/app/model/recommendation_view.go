@@ -35,6 +35,14 @@ func (m *Model) discoverRecommendations() {
 	} else if count := len(domain.ArtistNames(current)); len(seeds) > max(5, count) {
 		seeds = seeds[:max(5, count)]
 	}
+	ratings := m.Settings.SnapshotPreferences().ArtistRatings
+	limit := max(5, len(domain.ArtistNames(current)))
+	for _, rating := range ratings {
+		if rating == 1 {
+			limit++
+		}
+	}
+	seeds = recommend.DiscoveryArtists(seeds, ratings, min(20, limit))
 	if len(seeds) == 0 {
 		return
 	}
@@ -166,7 +174,7 @@ func (m *Model) buildRecommendations(current domain.Track, discovered []domain.T
 		}
 	}
 	ranked := recommend.Rank(playable, recommend.Signals{
-		PreferredArtists: artists, PreferredGenres: genres,
+		ArtistRatings: cfg.ArtistRatings, PreferredArtists: artists, PreferredGenres: genres,
 		ArtistPlayCounts: s.ArtistPlays, GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays,
 		TrackPlayCounts: s.TrackPlays, TrackSkipCounts: s.TrackSkips, RecentlyPlayed: s.RecentTracks,
 		CurrentTrack: current.ID, CurrentArtists: domain.ArtistNames(current), AudioProfile: cfg.AudioProfile,

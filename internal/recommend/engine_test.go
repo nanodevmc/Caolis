@@ -82,7 +82,7 @@ func TestDislikesLowerRelatedPreferenceSignals(t *testing.T) {
 		t.Fatalf("incorrect feedback counts: %+v", signals)
 	}
 	got := Rank([]domain.Track{disliked, {ID: "b", Artist: "Artist", Genre: "Rock", Language: "Russian"}, {ID: "c", Artist: "Other"}}, signals)
-	if got[0].Track.ID != "c" || got[2].Track.ID != "a" {
+	if len(got) != 2 || got[0].Track.ID != "c" || got[1].Track.ID != "b" {
 		t.Fatalf("unexpected ranking: %+v", got)
 	}
 }

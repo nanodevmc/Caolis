@@ -88,7 +88,13 @@ class PlaybackService : MediaSessionService() {
             return
         }
         if (player.shuffleModeEnabled) return
-        val nextArtists = RecommendationEngine.advanceWaveArtists(waveArtists, WaveQueueMix.track(current, emptySet()))
+        val track = WaveQueueMix.track(current, emptySet())
+        val store = SettingsStore(applicationContext)
+        val nextArtists = if (waveArtists.isEmpty()) {
+            val plays = store.artistPlays().toMutableMap()
+            store.listeningCounts(emptyList()).artists.forEach { (name, count) -> plays[name] = (plays[name] ?: 0) + count }
+            RecommendationEngine.discoverySeeds(emptyList(), plays, track)
+        } else RecommendationEngine.advanceWaveArtists(waveArtists, track)
         if (nextArtists != waveArtists) {
             waveArtists = nextArtists
             sessionStore.saveWaveArtists(waveArtists)
@@ -113,13 +119,20 @@ class PlaybackService : MediaSessionService() {
                 val active = mediaSession?.player ?: return@post
                 if (active.currentMediaItem?.mediaId != current.mediaId || active.currentMediaItemIndex + 1 != start ||
                     active.mediaItemCount < end || (start until end).map { active.getMediaItemAt(it).mediaId } != original) return@post
-                val desired = (order + original).distinct()
+                val desired = order.distinct()
                 if (desired == original) return@post
                 waveReordering = true
                 try {
+                    // Ranking may exclude disliked tracks and sampled artist
+                    // dislikes. Remove those future items from the queue.
+                    val allowed = desired.toSet()
+                    for (index in end - 1 downTo start) {
+                        if (active.getMediaItemAt(index).mediaId !in allowed) active.removeMediaItem(index)
+                    }
+                    val remainingEnd = start + desired.size
                     for ((offset, id) in desired.withIndex()) {
                         val target = start + offset
-                        val from = (target until end).firstOrNull { active.getMediaItemAt(it).mediaId == id } ?: continue
+                        val from = (target until remainingEnd).firstOrNull { active.getMediaItemAt(it).mediaId == id } ?: continue
                         if (from != target) active.moveMediaItem(from, target)
                     }
                 } finally {
@@ -157,6 +170,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == SettingsStore.KEY_ARTIST_RATINGS) scheduleWave()
         if (key == SettingsStore.KEY_LIKED) {
             mediaSession?.let(::refreshButtons)
             scheduleWave()

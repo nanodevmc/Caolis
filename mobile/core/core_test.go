@@ -74,7 +74,7 @@ func TestRankTracksJSONAppliesExplicitFeedback(t *testing.T) {
 	if err := json.Unmarshal([]byte(RankTracksJSON(input)), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].ID != "b" {
+	if len(got) != 1 || got[0].ID != "b" {
 		t.Fatalf("unexpected ranking: %+v", got)
 	}
 }

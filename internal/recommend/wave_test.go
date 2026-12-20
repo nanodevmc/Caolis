@@ -67,7 +67,7 @@ func TestWaveKeepsCollaborationAcrossSoloTracks(t *testing.T) {
 		t.Fatalf("lost guest after solo track: %v", credits)
 	}
 	credits = AdvanceWaveArtists(credits, domain.Track{Artist: "Other"})
-	if !reflect.DeepEqual(credits, []string{"Other"}) {
-		t.Fatalf("unrelated track should start a new mix: %v", credits)
+	if !reflect.DeepEqual(credits, []string{"Madk1d", "CUPSIZE"}) {
+		t.Fatalf("unrelated track replaced the wave seeds: %v", credits)
 	}
 }

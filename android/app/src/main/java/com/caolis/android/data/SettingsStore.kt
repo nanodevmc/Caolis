@@ -42,6 +42,29 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_PROFILE_NAME, "").orEmpty()
         set(value) { prefs.edit().putString(KEY_PROFILE_NAME, value.trim().limitProfileName()).apply() }
 
+    fun artistRatings(): Map<String, Int> = runCatching {
+        val json = JSONObject(prefs.getString(KEY_ARTIST_RATINGS, "{}").orEmpty())
+        buildMap {
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val name = keys.next().trim().lowercase()
+                val rating = json.optInt(name)
+                if (name.isNotEmpty() && (rating == 1 || rating == -1)) put(name, rating)
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    fun setArtistRating(name: String, rating: Int) = synchronized(PROFILE_LOCK) {
+        val key = name.trim().lowercase()
+        if (key.isEmpty() || key.codePointCount(0, key.length) > 100 || rating !in setOf(-1, 1)) return@synchronized
+        val ratings = artistRatings().toMutableMap()
+        if (ratings[key] == rating) ratings.remove(key) else {
+            if (key !in ratings && ratings.size >= 256) return@synchronized
+            ratings[key] = rating
+        }
+        prefs.edit().putString("artistRatings", JSONObject(ratings as Map<*, *>).toString()).apply()
+    }
+
     fun preferredArtists(): Set<String> = readSet(KEY_PREFERRED_ARTISTS)
     fun preferredGenres(): Set<String> = readSet(KEY_PREFERRED_GENRES)
     fun artistPlays(): Map<String, Int> = readCounts(KEY_ARTIST_PLAYS)
@@ -51,6 +74,7 @@ class SettingsStore(context: Context) {
     fun importProfile(profile: ProfileTransfer) = synchronized(PROFILE_LOCK) {
         val editor = prefs.edit()
             .putString(KEY_PROFILE_NAME, profile.profileName)
+            .putString(KEY_ARTIST_RATINGS, JSONObject(profile.artistRatings as Map<*, *>).toString())
             .putString(KEY_PREFERRED_ARTISTS, JSONArray(profile.preferredArtists).toString())
             .putString(KEY_PREFERRED_GENRES, JSONArray(profile.preferredGenres).toString())
             .putString(KEY_ARTIST_PLAYS, JSONObject(profile.artistPlays).toString())
@@ -217,6 +241,7 @@ class SettingsStore(context: Context) {
         private const val KEY_ARTIST_PLAYS = "profileArtistPlays"
         private const val KEY_GENRE_PLAYS = "profileGenrePlays"
         private const val KEY_LANGUAGE_PLAYS = "profileLanguagePlays"
+        const val KEY_ARTIST_RATINGS = "artistRatings"
         const val KEY_LIKED = "likedIds"
         const val KEY_DISLIKED = "dislikedTracks"
         private const val KEY_PLAY_PREFIX = "plays:"

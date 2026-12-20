@@ -7,6 +7,7 @@ import (
 )
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"os"
@@ -18,9 +19,10 @@ import (
 
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
+	"github.com/nanodevmc/caolis/windows/internal/app/model"
 )
 
-// TestWindowsVisualSoak exercises the real GDI renderer and PCM conversion
+// TestWindowsVisualSoak exercises the GDI renderer and PCM level measurement
 // without a visible window, network requests or an audio device.
 func TestWindowsVisualSoak(t *testing.T) {
 	raw := os.Getenv("CAOLIS_SOAK_DURATION")
@@ -66,6 +68,8 @@ func TestWindowsVisualSoak(t *testing.T) {
 		lines[i] = lyrictext.Line{At: float64(i * 3), Text: "Строка текста песни для проверки переноса и прокрутки"}
 	}
 	wrapped, starts := wrapLyrics(lines, 508, 16)
+	var output model.AudioOutput
+	pcm := make([]byte, model.SampleRate/30*model.BytesPerFrame)
 	frame := func(index, width, height int) {
 		page := pages[(index/10)%len(pages)]
 		theme := themes[(index/100)%len(themes)]
@@ -74,8 +78,15 @@ func TestWindowsVisualSoak(t *testing.T) {
 			lang = "en"
 		}
 		v := View{Page: page, Lang: lang, Theme: theme, Current: track, HasCurrent: true, Tracks: tracks, Artist: track.Artist, ArtistSummary: "Описание исполнителя", Profile: "Listener", OverlayPage: "home", LyricTitle: track.Title, LyricArtist: track.Artist, LyricLines: lines, WrappedLyrics: wrapped, LyricStarts: starts, LyricsWrapped: true, Playing: true, Duration: 300, Position: float64(index % 300), Scroll: index % 20, Volume: .7, ProfileLanguages: []string{"Русский · 20", "Английский · 10"}}
+		for i := 0; i+3 < len(pcm); i += model.BytesPerFrame {
+			phase := float64(index) + float64(i)/float64(model.BytesPerFrame)
+			sample := uint16(int16(26000 * math.Sin(phase*.12) * math.Sin(phase*.025)))
+			binary.LittleEndian.PutUint16(pcm[i:], sample)
+			binary.LittleEndian.PutUint16(pcm[i+2:], sample)
+		}
+		output.Measure(pcm)
 		for i := range v.Levels {
-			v.Levels[i] = .5 + .45*math.Sin(float64(index+i)*.15)
+			v.Levels[i] = output.Levels[(output.LevelIndex+1+i)%len(output.Levels)]
 		}
 		s := BuildScene(v, width, height)
 		r.Paint(canvas, s, walk.Rectangle{}, "", colorscheme.Colors(theme), v.Levels, true, 0, "", v.Position, v.Duration)

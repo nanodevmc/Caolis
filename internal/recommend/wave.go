@@ -7,18 +7,12 @@ import (
 	"github.com/nanodevmc/caolis/internal/domain"
 )
 
-// AdvanceWaveArtists keeps a collaboration together while its members take
-// turns. A new collaboration or an unrelated solo track starts a new mix.
+// AdvanceWaveArtists keeps the original seeds throughout a wave.
 func AdvanceWaveArtists(previous []string, current domain.Track) []string {
-	names := domain.ArtistNames(current)
-	if len(names) == 1 {
-		for _, name := range previous {
-			if strings.EqualFold(name, names[0]) {
-				return append([]string(nil), previous...)
-			}
-		}
+	if len(previous) > 0 {
+		return append([]string(nil), previous...)
 	}
-	return names
+	return domain.ArtistNames(current)
 }
 
 // mixCurrentArtists interleaves tracks by every credited performer on the
@@ -61,7 +55,7 @@ func mixCurrentArtists(ranked []RankedTrack, signals Signals) []RankedTrack {
 		if preferred[key] {
 			weight += 0.75
 		}
-		weight -= math.Min(0.75, float64(max(0, signals.DislikedArtists[key]))*0.25)
+		weight /= 1 + float64(min(max(0, signals.DislikedArtists[key]), 4))*0.75
 		groups[i].weight = math.Max(0.25, weight)
 	}
 	var outside []int
@@ -83,9 +77,16 @@ func mixCurrentArtists(ranked []RankedTrack, signals Signals) []RankedTrack {
 	used := make([]bool, len(ranked))
 	result := make([]RankedTrack, 0, len(ranked))
 	outsideCursor := 0
+	outsideEvery := 4
+	for _, name := range names {
+		if signals.DislikedArtists[strings.ToLower(name)] > 0 {
+			outsideEvery = 2
+			break
+		}
+	}
 	for len(result) < min(64, len(ranked)) {
 		selected := -1
-		if len(result)%4 == 3 && outsideCursor < len(outside) {
+		if len(result)%outsideEvery == outsideEvery-1 && outsideCursor < len(outside) {
 			selected = outside[outsideCursor]
 			outsideCursor++
 		} else {

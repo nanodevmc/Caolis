@@ -25,6 +25,32 @@ func TestOpenCreatesAccountFreeDefaults(t *testing.T) {
 	}
 }
 
+func TestArtistRatingsPersistAndSnapshotsAreIndependent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Update(func(s *Settings) {
+		s.ArtistRatings = map[string]int{" Artist ": 1, "Other": -1, "invalid": 5}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := store.SnapshotPreferences()
+	snapshot.ArtistRatings["artist"] = -1
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"artist": 1, "other": -1}
+	if got := reopened.SnapshotPreferences().ArtistRatings; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ratings = %v, want %v", got, want)
+	}
+	if got := store.SnapshotPreferences().ArtistRatings; !reflect.DeepEqual(got, want) {
+		t.Fatalf("snapshot modified store: %v", got)
+	}
+}
+
 func TestAnimationModePersistsAndRejectsInvalidValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	store, err := Open(path)

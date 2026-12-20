@@ -19,6 +19,15 @@ class RecommendationRankingTest {
         assertEquals(listOf("madk1d", "Cupsize"), RecommendationEngine.discoverySeeds(tracks, mapOf("madk1d" to 5)))
     }
 
+    @Test fun discoveryKeepsCurrentCreditsAndIncludesLikedArtists() {
+        val current = Track(id = "a", title = "Together", artist = "Madk1d, Cupsize", mediaUri = "")
+        val seeds = RecommendationEngine.discoverySeeds(
+            emptyList(), mapOf("History" to 10), current,
+            mapOf("liked" to 1, "disliked" to -1),
+        )
+        assertEquals(listOf("Madk1d", "Cupsize", "History", "liked"), seeds)
+    }
+
     @Test fun resolvesLikedPreferencesWithoutIncludingUnlikedOrBlankValues() {
         val tracks = listOf(
             Track(id = "a", title = "A", artist = " Artist ", genre = " Rap ", mediaUri = ""),

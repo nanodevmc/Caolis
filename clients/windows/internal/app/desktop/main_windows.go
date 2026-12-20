@@ -655,6 +655,9 @@ func (d *desktop) view(mini bool) ui.View {
 	if d.outputSwitch != nil {
 		v.SelectedOutput = d.outputSwitch.Selected()
 	}
+	if page == "artist" {
+		v.ArtistRating = cfg.ArtistRatings[strings.ToLower(strings.TrimSpace(m.Artist))]
+	}
 	if page == "outputs" && d.audioEnabled {
 		if d.audioInit || d.outputSwitch != nil && d.outputSwitch.Busy() {
 			v.OutputStatus = localize.Translate("loading", cfg.Language)
@@ -1572,6 +1575,10 @@ func (d *desktop) action(a string) {
 		if t, ok := m.Current(); ok {
 			m.Dislike(t)
 		}
+	case "artist-like":
+		m.RateArtist(m.Artist, 1)
+	case "artist-dislike":
+		m.RateArtist(m.Artist, -1)
 	case "artist-link":
 		if m.ArtistInfo != nil {
 			openURL(m.ArtistInfo.PageURL)

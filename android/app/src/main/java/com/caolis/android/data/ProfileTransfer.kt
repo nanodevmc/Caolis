@@ -15,6 +15,7 @@ data class ProfileTransfer(
     val genrePlays: Map<String, Int>,
     val languagePlays: Map<String, Int>,
     val audioFeatures: List<Float>,
+    val artistRatings: Map<String, Int> = emptyMap(),
 )
 
 object ProfileTransferCodec {
@@ -35,6 +36,7 @@ object ProfileTransferCodec {
     fun encode(profile: ProfileTransfer): String {
         val json = JSONObject()
             .put("profileName", profile.profileName)
+            .put("artistRatings", JSONObject(profile.artistRatings as Map<*, *>))
             .put("preferredArtists", JSONArray(profile.preferredArtists))
             .put("preferredGenres", JSONArray(profile.preferredGenres))
             .put("artistPlays", JSONObject(profile.artistPlays))
@@ -60,6 +62,7 @@ object ProfileTransferCodec {
         val json = JSONObject(normalized)
         ProfileTransfer(
             profileName = json.optString("profileName").limitProfileName(),
+            artistRatings = readRatings(json.optJSONObject("artistRatings")),
             preferredArtists = readSet(json.optJSONArray("preferredArtists")),
             preferredGenres = readSet(json.optJSONArray("preferredGenres")),
             artistPlays = readCounts(json.optJSONObject("artistPlays")),
@@ -75,6 +78,17 @@ object ProfileTransferCodec {
         if (array == null) return@buildSet
         for (index in 0 until array.length()) {
             array.optString(index).takeIf(String::isNotBlank)?.let(::add)
+        }
+    }
+
+    private fun readRatings(json: JSONObject?): Map<String, Int> = buildMap {
+        if (json != null) {
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = json.optInt(key)
+                if (key.isNotBlank() && (value == 1 || value == -1)) put(key.trim().lowercase(), value)
+            }
         }
     }
 

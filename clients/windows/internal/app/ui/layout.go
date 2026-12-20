@@ -134,6 +134,7 @@ func (s Scene) Focusable(index int) bool {
 type View struct {
 	Page, Lang, Theme, Query, Notice, Artist, Profile       string
 	ArtistSummary, ArtistURL                                string
+	ArtistRating                                            int
 	OutputStatus                                            string
 	Tracks                                                  []domain.Track
 	Current                                                 domain.Track
@@ -752,6 +753,17 @@ func BuildScene(v View, w, h int) Scene {
 			}
 			cy += cardH + 14
 		}
+		likeKey, dislikeKey := "likeArtist", "dislikeArtist"
+		if v.ArtistRating == 1 {
+			likeKey = "unlikeArtist"
+		}
+		if v.ArtistRating == -1 {
+			dislikeKey = "undoDislikeArtist"
+		}
+		ratingWidth := min(220, (content.W-8)/2)
+		s.button(Rect{content.X, cy, ratingWidth, 34}, t(likeKey), "thumb_up", "artist-like", v.ArtistRating == 1)
+		s.button(Rect{content.X + ratingWidth + 8, cy, ratingWidth, 34}, t(dislikeKey), "thumb_down", "artist-dislike", v.ArtistRating == -1)
+		cy += 44
 		if len(v.Tracks) > 0 {
 			bh := 38
 			if compact {

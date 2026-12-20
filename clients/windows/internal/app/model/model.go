@@ -645,7 +645,13 @@ func (m *Model) Start(t domain.Track, pos float64, play bool) {
 	}
 	m.ActiveTrack, m.HasActive = t, true
 	if trackChanged && m.Wave {
-		m.WaveArtists = recommend.AdvanceWaveArtists(m.WaveArtists, t)
+		if len(m.WaveArtists) == 0 {
+			var plays map[string]int
+			if m.Stats != nil {
+				plays = m.ProfileSignals(m.Settings.SnapshotPreferences()).ArtistPlays
+			}
+			m.WaveArtists = recommend.WaveArtistSeeds(t, m.rankedTracks, plays, 5)
+		}
 		m.refreshRecommendations()
 		m.discoverRecommendations()
 	} else if !m.Wave {
@@ -1207,7 +1213,7 @@ func (m *Model) ExportProfile(done func(profile.EncryptedQR, error)) {
 	s := m.ProfileSignals(cfg)
 	artists, genres := m.profilePreferences(cfg)
 	go func() {
-		b := profile.Bundle{ProfileName: profile.LimitName(cfg.ProfileName), PreferredArtists: preferenceKeys(artists), PreferredGenres: preferenceKeys(genres), ArtistPlays: s.ArtistPlays, GenrePlays: s.GenrePlays, LanguagePlays: s.LanguagePlays, AudioFeatures: cfg.AudioProfile}
+		b := profile.Bundle{ProfileName: profile.LimitName(cfg.ProfileName), ArtistRatings: cfg.ArtistRatings, PreferredArtists: preferenceKeys(artists), PreferredGenres: preferenceKeys(genres), ArtistPlays: s.ArtistPlays, GenrePlays: s.GenrePlays, LanguagePlays: s.LanguagePlays, AudioFeatures: cfg.AudioProfile}
 		raw, err := b.Marshal()
 		var qr profile.EncryptedQR
 		if err == nil {
@@ -1343,6 +1349,7 @@ func (m *Model) ImportProfile(payload, code string, done func(error)) {
 		if err == nil {
 			err = m.Settings.Update(func(s *preferences.Settings) {
 				s.ProfileName = b.ProfileName
+				s.ArtistRatings = b.ArtistRatings
 				s.AudioProfile = append([]float32(nil), b.AudioFeatures...)
 				s.AudioProfileSamples = 0
 				if len(s.AudioProfile) == audiofeatures.FeatureCount {

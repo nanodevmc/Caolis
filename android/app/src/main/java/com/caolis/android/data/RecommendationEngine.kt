@@ -11,13 +11,14 @@ object RecommendationEngine {
 
     fun advanceWaveArtists(previous: List<String>, current: Track): List<String> {
         val names = current.artistNames.distinctBy { it.trim().lowercase() }
-        return if (names.size == 1 && previous.any { it.equals(names[0], ignoreCase = true) }) previous.toList() else names
+        return if (previous.isNotEmpty()) previous.toList() else names
     }
 
-    fun discoverySeeds(tracks: List<Track>, plays: Map<String, Int>, current: Track? = null): List<String> {
+    fun discoverySeeds(tracks: List<Track>, plays: Map<String, Int>, current: Track? = null, ratings: Map<String, Int> = emptyMap()): List<String> {
         val names = linkedMapOf<String, String>()
         val currentNames = current?.artistNames.orEmpty()
-        val limit = maxOf(5, currentNames.size).coerceAtMost(20)
+        val liked = ratings.filterValues { it == 1 }.keys.sorted()
+        val limit = (maxOf(5, currentNames.size) + liked.size).coerceAtMost(20)
         fun add(name: String) {
             val key = name.trim().lowercase()
             if (key.isNotEmpty() && names.size < limit) names.putIfAbsent(key, name.trim())
@@ -25,6 +26,7 @@ object RecommendationEngine {
         currentNames.forEach(::add)
         val heard = plays.entries.filter { it.value > 0 }.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
         heard.firstOrNull()?.let { splitArtists(it.key).forEach(::add) }
+        liked.forEach(::add)
         tracks.take(128).forEach { it.artistNames.drop(1).forEach(::add) }
         heard.forEach { splitArtists(it.key).forEach(::add) }
         tracks.take(128).forEach { it.artistNames.forEach(::add) }
@@ -119,6 +121,7 @@ object RecommendationEngine {
         audioProfile: List<Float> = emptyList(),
         dislikedTracks: List<Track> = emptyList(),
         currentArtists: List<String> = emptyList(),
+        artistRatings: Map<String, Int> = emptyMap(),
     ): List<Track> {
         val dislikedIds = dislikedTracks.mapTo(mutableSetOf(), Track::id)
         val candidates = tracks.filterNot { it.id in dislikedIds }
@@ -144,12 +147,13 @@ object RecommendationEngine {
             .put("dislikedTracks", JSONArray().apply {
                 dislikedTracks.forEach { track ->
                     put(JSONObject().put("id", track.id).put("artist", track.artist)
-                        .put("genre", track.genre).put("language", track.language))
+                        .put("artists", JSONArray(track.artistNames)).put("genre", track.genre).put("language", track.language))
                 }
             })
             .put(
                 "signals",
                 JSONObject()
+                    .put("artistRatings", JSONObject(artistRatings as Map<*, *>))
                     .put("preferredArtists", JSONArray(likedArtists.map(String::lowercase)))
                     .put("preferredGenres", JSONArray(likedGenres.map(String::lowercase)))
                     .put("artistPlayCounts", JSONObject(artistPlays.mapKeys { it.key.lowercase() }))

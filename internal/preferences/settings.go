@@ -11,12 +11,14 @@ import (
 	"sync"
 
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/internal/recommend"
 )
 
 var allowedQuickActions = []string{"like", "queue", "open-app", "settings", "previous", "next", "shuffle"}
 var allowedThemes = []string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"}
 
 type Settings struct {
+	ArtistRatings       map[string]int       `json:"artistRatings,omitempty"`
 	MusicFolders        []string             `json:"musicFolders"`
 	LikedTrackIDs       []string             `json:"likedTrackIds"`
 	QuickActions        []string             `json:"quickActions"`
@@ -200,6 +202,7 @@ func normalize(s *Settings) error {
 	}
 	s.MusicFolders = uniqueStrings(s.MusicFolders)
 	s.LikedTrackIDs = uniqueStrings(s.LikedTrackIDs)
+	s.ArtistRatings = recommend.CleanArtistRatings(s.ArtistRatings)
 	if len(s.QuickActions) > 6 {
 		return errors.New("at most six quick actions are allowed")
 	}
@@ -231,6 +234,7 @@ func uniqueStrings(values []string) []string {
 }
 
 func clone(s Settings) Settings {
+	s.ArtistRatings = maps.Clone(s.ArtistRatings)
 	s.MusicFolders = slices.Clone(s.MusicFolders)
 	s.LikedTrackIDs = slices.Clone(s.LikedTrackIDs)
 	s.QuickActions = slices.Clone(s.QuickActions)
