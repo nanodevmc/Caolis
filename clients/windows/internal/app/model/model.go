@@ -47,6 +47,7 @@ type Model struct {
 	Root                                                string
 	Settings                                            *preferences.Store
 	Stats                                               *listening.Store
+	listen                                              listening.Session
 	StatsWriter, SettingsWriter                         *storage.SerialWriter
 	Closing                                             bool
 	Local                                               *library.Catalog
@@ -589,6 +590,7 @@ func (m *Model) Play(t domain.Track, list []domain.Track) {
 }
 
 func (m *Model) PlayAt(t domain.Track, list []domain.Track, position float64) {
+	previous, hadPrevious := m.Current()
 	if m.Stats != nil && m.Stats.IsDisliked(t.ID) {
 		return
 	}
@@ -618,6 +620,9 @@ func (m *Model) PlayAt(t domain.Track, list []domain.Track, position float64) {
 		m.Fail(err)
 		return
 	}
+	if hadPrevious && previous.ID != t.ID {
+		m.recordEarlySkip(previous)
+	}
 	m.Start(t, position, true)
 }
 
@@ -640,6 +645,10 @@ func (m *Model) Start(t domain.Track, pos float64, play bool) {
 		return
 	}
 	trackChanged := !m.HasActive || m.ActiveTrack.ID != t.ID
+	m.listen.SetPlaying(false, time.Now())
+	if trackChanged {
+		m.listen.Reset()
+	}
 	if m.Stats != nil {
 		t.Disliked = m.Stats.IsDisliked(t.ID)
 	}
@@ -726,6 +735,7 @@ func (m *Model) Start(t domain.Track, pos float64, play bool) {
 				m.Fail(err)
 				return
 			}
+			m.listen.Start(t.ID, play, time.Now())
 			m.RefreshPrefetch()
 			if play {
 				at := time.Now()
@@ -803,6 +813,7 @@ func (m *Model) PauseAfterFailure() {
 
 // Replaying after the queue ends should start at zero, even when autoplay is off.
 func (m *Model) finishPlayback() {
+	m.listen.Reset()
 	if m.Audio != nil {
 		m.Audio.stop()
 	}
@@ -860,13 +871,19 @@ func (m *Model) Toggle() {
 		return
 	}
 	m.Audio.toggle()
-	m.Queue.TogglePlayback()
+	playing := m.Queue.TogglePlayback()
+	m.listen.SetPlaying(playing, time.Now())
 	m.RefreshPrefetch()
 	m.Save()
 	m.Changed()
 }
 
 func (m *Model) Step(previous bool) {
+	m.step(previous, true)
+}
+
+func (m *Model) step(previous, manual bool) {
+	old, hadOld := m.Current()
 	if m.Loading && m.LoadCancel != nil {
 		m.LoadCancel()
 	}
@@ -884,6 +901,10 @@ func (m *Model) Step(previous bool) {
 		m.finishPlayback()
 		return
 	}
+	if manual && hadOld && old.ID != t.ID {
+		m.recordEarlySkip(old)
+	}
+	m.listen.Reset()
 	m.Start(t, 0, true)
 }
 
@@ -916,7 +937,7 @@ func (m *Model) Tick() {
 			m.finishPlayback()
 			return
 		}
-		m.Step(false)
+		m.step(false, false)
 		return
 	}
 }
@@ -984,6 +1005,11 @@ func (m *Model) Seek(fraction float64) {
 	}
 	fraction = max(0, min(1, fraction))
 	pos := fraction * m.Duration
+	if pos >= m.Duration*0.9 && pos-m.Position >= 10 {
+		if t, ok := m.Current(); ok {
+			m.recordEarlySkip(t)
+		}
+	}
 	if m.Audio.Source != nil && m.Audio.Source.network != nil {
 		t, ok := m.Current()
 		if ok {

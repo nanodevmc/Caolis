@@ -6,6 +6,8 @@ import org.json.JSONObject
 import java.time.YearMonth
 
 class SettingsStore(context: Context) {
+    private val earlySkips = EarlySkipStore(context.applicationContext)
+    fun earlySkipSignals(): EarlySkipSignals = earlySkips.signals()
     private val prefs = context.getSharedPreferences("caolis", Context.MODE_PRIVATE)
 
     var language: String

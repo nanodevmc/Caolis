@@ -39,6 +39,8 @@ import com.caolis.android.data.AudioFeatureAnalyzer
 import com.caolis.android.data.FeatureLearningQueue
 import com.caolis.android.data.TrackFeatureStore
 import com.caolis.android.data.RecommendationEngine
+import com.caolis.android.data.EarlySkipSession
+import com.caolis.android.data.EarlySkipStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -65,6 +67,15 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private var countedMediaId: String? = null
+    private val listeningSession = EarlySkipSession()
+    private var listeningItem: MediaItem? = null
+    private var listeningDuration = 0.0
+    private var automaticSkipFrom: String? = null
+    private fun recordEarlySkip() {
+        val item = listeningItem ?: return
+        val weight = listeningSession.takeSkip(item.mediaId, listeningDuration, SystemClock.elapsedRealtime())
+        if (weight > 0) EarlySkipStore(this).record(WaveQueueMix.track(item, emptySet()), weight)
+    }
     private val waveScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var waveJob: Job? = null
     private var waveReordering = false
@@ -239,6 +250,12 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK &&
+                    oldPosition.mediaItem?.mediaId == newPosition.mediaItem?.mediaId &&
+                    listeningDuration > 0 && newPosition.positionMs >= listeningDuration * 900 &&
+                    newPosition.positionMs - oldPosition.positionMs >= 10_000) {
+                    recordEarlySkip()
+                }
                 sessionStore.save(player, false)
             }
 
@@ -262,6 +279,16 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (!waveReordering && listeningItem?.mediaId != automaticSkipFrom &&
+                    listeningItem?.mediaId != mediaItem?.mediaId &&
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)) {
+                    recordEarlySkip()
+                }
+                listeningItem = mediaItem
+                automaticSkipFrom = null
+                listeningDuration = (mediaItem?.mediaMetadata?.extras?.getInt("durationSeconds") ?: 0).toDouble()
+                listeningSession.start(mediaItem?.mediaId.orEmpty(), player.isPlaying, SystemClock.elapsedRealtime())
                 scheduleWave()
                 PlaybackDiagnostics.newItem(SystemClock.elapsedRealtime())
                 sessionStore.save(player, false)
@@ -272,6 +299,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                listeningSession.setPlaying(isPlaying, SystemClock.elapsedRealtime())
                 handler.removeCallbacks(updateFade)
                 if (isPlaying) {
                     countCurrent()
@@ -285,8 +313,14 @@ class PlaybackService : MediaSessionService() {
                 PlaybackDiagnostics.state(playbackState == Player.STATE_READY, playbackState == Player.STATE_BUFFERING,
                     player.playWhenReady, SystemClock.elapsedRealtime())
                 if (playbackState != Player.STATE_READY) return
+                if (player.currentMediaItem?.mediaId == listeningItem?.mediaId && player.duration > 0) {
+                    listeningDuration = player.duration / 1000.0
+                }
                 if (player.duration in 1 until 35_000L) {
-                    if (player.hasNextMediaItem()) player.seekToNextMediaItem() else player.pause()
+                    if (player.hasNextMediaItem()) {
+                        automaticSkipFrom = player.currentMediaItem?.mediaId
+                        player.seekToNextMediaItem()
+                    } else player.pause()
                 }
             }
         })

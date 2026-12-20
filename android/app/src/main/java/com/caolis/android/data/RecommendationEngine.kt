@@ -122,6 +122,7 @@ object RecommendationEngine {
         dislikedTracks: List<Track> = emptyList(),
         currentArtists: List<String> = emptyList(),
         artistRatings: Map<String, Int> = emptyMap(),
+        earlySkips: EarlySkipSignals = EarlySkipSignals(),
     ): List<Track> {
         val dislikedIds = dislikedTracks.mapTo(mutableSetOf(), Track::id)
         val candidates = tracks.filterNot { it.id in dislikedIds }
@@ -154,6 +155,9 @@ object RecommendationEngine {
                 "signals",
                 JSONObject()
                     .put("artistRatings", JSONObject(artistRatings as Map<*, *>))
+                    .put("earlyTrackSkips", JSONObject(earlySkips.tracks as Map<*, *>))
+                    .put("earlyGenreSkips", JSONObject(earlySkips.genres as Map<*, *>))
+                    .put("earlyArtistSkips", JSONObject(earlySkips.artists as Map<*, *>))
                     .put("preferredArtists", JSONArray(likedArtists.map(String::lowercase)))
                     .put("preferredGenres", JSONArray(likedGenres.map(String::lowercase)))
                     .put("artistPlayCounts", JSONObject(artistPlays.mapKeys { it.key.lowercase() }))

@@ -174,7 +174,9 @@ func (m *Model) buildRecommendations(current domain.Track, discovered []domain.T
 		}
 	}
 	ranked := recommend.Rank(playable, recommend.Signals{
-		ArtistRatings: cfg.ArtistRatings, PreferredArtists: artists, PreferredGenres: genres,
+		EarlyTrackSkips: s.EarlyTrackSkips, EarlyGenreSkips: s.EarlyGenreSkips,
+		EarlyArtistSkips: s.EarlyArtistSkips,
+		ArtistRatings:    cfg.ArtistRatings, PreferredArtists: artists, PreferredGenres: genres,
 		ArtistPlayCounts: s.ArtistPlays, GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays,
 		TrackPlayCounts: s.TrackPlays, TrackSkipCounts: s.TrackSkips, RecentlyPlayed: s.RecentTracks,
 		CurrentTrack: current.ID, CurrentArtists: domain.ArtistNames(current), AudioProfile: cfg.AudioProfile,

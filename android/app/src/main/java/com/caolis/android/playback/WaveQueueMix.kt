@@ -35,7 +35,7 @@ internal object WaveQueueMix {
             tracks, store.preferredArtists() + artists, store.preferredGenres() + genres,
             combine(store.artistPlays(), history.artists), combine(store.genrePlays(), history.genres),
             combine(store.languagePlays(), history.languages), store.playCounts(), emptySet(),
-            currentTrack.id, store.audioProfile(), store.dislikedTracks(), artistsInWave, store.artistRatings(),
+            currentTrack.id, store.audioProfile(), store.dislikedTracks(), artistsInWave, store.artistRatings(), store.earlySkipSignals(),
         ).map(Track::id)
     }
 }

@@ -30,6 +30,7 @@ import (
 	caolis "github.com/nanodevmc/caolis"
 
 	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/internal/logging"
 	"github.com/nanodevmc/caolis/internal/netcache"
 	"github.com/nanodevmc/caolis/internal/preferences"
 	"github.com/nanodevmc/caolis/internal/profile"
@@ -157,9 +158,9 @@ func Run() {
 	if base, err := os.UserConfigDir(); err == nil {
 		dir := filepath.Join(base, "Caolis")
 		_ = os.MkdirAll(dir, 0700)
-		if f, err := os.OpenFile(filepath.Join(dir, "caolis.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
+		if f, err := logging.Open(filepath.Join(dir, "caolis.log")); err == nil {
 			defer f.Close()
-			log.SetOutput(f)
+			log.SetOutput(logging.RedactURLs(f))
 		}
 	}
 	defer func() {

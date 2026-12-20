@@ -733,6 +733,7 @@ private fun CaolisApp(
                 trackPlays = store.playCounts(), recentlyPlayed = emptySet(), currentTrackId = nowPlaying?.id,
                 currentArtists = currentArtists,
                 artistRatings = store.artistRatings(),
+                earlySkips = store.earlySkipSignals(),
                 audioProfile = store.audioProfile(),
                 dislikedTracks = dislikedTracks,
             )

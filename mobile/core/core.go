@@ -144,18 +144,21 @@ type rankingInput struct {
 	Tracks         []domain.Track `json:"tracks"`
 	DislikedTracks []domain.Track `json:"dislikedTracks"`
 	Signals        struct {
-		ArtistRatings    map[string]int `json:"artistRatings"`
-		PreferredArtists []string       `json:"preferredArtists"`
-		PreferredGenres  []string       `json:"preferredGenres"`
-		ArtistPlayCounts map[string]int `json:"artistPlayCounts"`
-		GenrePlayCounts  map[string]int `json:"genrePlayCounts"`
-		LanguageCounts   map[string]int `json:"languagePlayCounts"`
-		TrackPlayCounts  map[string]int `json:"trackPlayCounts"`
-		TrackSkipCounts  map[string]int `json:"trackSkipCounts"`
-		RecentlyPlayed   []string       `json:"recentlyPlayed"`
-		CurrentTrack     string         `json:"currentTrack"`
-		CurrentArtists   []string       `json:"currentArtists"`
-		AudioProfile     []float32      `json:"audioProfile"`
+		EarlyTrackSkips  map[string]float64 `json:"earlyTrackSkips"`
+		EarlyGenreSkips  map[string]float64 `json:"earlyGenreSkips"`
+		EarlyArtistSkips map[string]float64 `json:"earlyArtistSkips"`
+		ArtistRatings    map[string]int     `json:"artistRatings"`
+		PreferredArtists []string           `json:"preferredArtists"`
+		PreferredGenres  []string           `json:"preferredGenres"`
+		ArtistPlayCounts map[string]int     `json:"artistPlayCounts"`
+		GenrePlayCounts  map[string]int     `json:"genrePlayCounts"`
+		LanguageCounts   map[string]int     `json:"languagePlayCounts"`
+		TrackPlayCounts  map[string]int     `json:"trackPlayCounts"`
+		TrackSkipCounts  map[string]int     `json:"trackSkipCounts"`
+		RecentlyPlayed   []string           `json:"recentlyPlayed"`
+		CurrentTrack     string             `json:"currentTrack"`
+		CurrentArtists   []string           `json:"currentArtists"`
+		AudioProfile     []float32          `json:"audioProfile"`
 	} `json:"signals"`
 }
 
@@ -186,6 +189,9 @@ func rankTracks(inputJSON string, features []byte) ([]recommend.RankedTrack, err
 		input.Tracks[index].AudioFeatures = values
 	}
 	signals := (recommend.Signals{
+		EarlyTrackSkips:    input.Signals.EarlyTrackSkips,
+		EarlyGenreSkips:    input.Signals.EarlyGenreSkips,
+		EarlyArtistSkips:   input.Signals.EarlyArtistSkips,
 		ArtistRatings:      input.Signals.ArtistRatings,
 		PreferredArtists:   stringSet(input.Signals.PreferredArtists),
 		PreferredGenres:    stringSet(input.Signals.PreferredGenres),

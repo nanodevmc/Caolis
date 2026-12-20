@@ -1,13 +1,40 @@
 package netcache
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestPruneExpiredOnlyRemovesOwnedEntries(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	names := []string{strings.Repeat("a", 64) + ".cache", strings.Repeat("b", 64) + ".cache", "other.cache", strings.Repeat("c", 64) + ".cache"}
+	for i, name := range names {
+		content := "invalid\n"
+		if i < 2 {
+			expires := now.Add(time.Duration(i*2-1) * time.Hour).Unix()
+			content = fmt.Sprintf("{\"expires\":%d,\"header\":{}}\nbody", expires)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	(&diskCache{dir: dir}).pruneExpired(now)
+	for i, name := range names {
+		_, err := os.Stat(filepath.Join(dir, name))
+		if i == 0 && !os.IsNotExist(err) || i != 0 && err != nil {
+			t.Errorf("entry %d: unexpected stat error %v", i, err)
+		}
+	}
+}
 
 func TestPersistentCacheAndPrivateRequests(t *testing.T) {
 	dir := t.TempDir()

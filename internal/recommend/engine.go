@@ -9,6 +9,9 @@ import (
 )
 
 type Signals struct {
+	EarlyTrackSkips    map[string]float64
+	EarlyGenreSkips    map[string]float64
+	EarlyArtistSkips   map[string]float64
 	ArtistRatings      map[string]int
 	PreferredArtists   map[string]bool
 	PreferredGenres    map[string]bool
@@ -171,6 +174,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		// A collaboration can have several credits. Use the strongest matching
 		// signal so extra credits do not multiply its score.
 		plays, artistDislikes := artistPlays[artist], signals.DislikedArtists[artist]
+		artistEarlySkips := signals.EarlyArtistSkips[artist]
 		preferredArtist := preferredArtists[artist]
 		var keys []string
 		if len(track.Artists) > 0 || track.Artist != "" {
@@ -188,10 +192,18 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 			for _, name := range keys {
 				plays = max(plays, artistPlays[name])
 				artistDislikes = max(artistDislikes, signals.DislikedArtists[name])
+				artistEarlySkips = max(artistEarlySkips, signals.EarlyArtistSkips[name])
 				preferredArtist = preferredArtist || preferredArtists[name]
 			}
 		}
 		score -= boundedCount(artistDislikes, 8, 24)
+		// Each point is one percent of the neutral relevance score (100).
+		// Genre and artist penalties are deliberately smaller than the track's.
+		score -= int(math.Round(
+			18*min(2, max(0, signals.EarlyTrackSkips[track.ID])) +
+				3*min(3, max(0, signals.EarlyGenreSkips[genre])) +
+				min(3, max(0, artistEarlySkips)),
+		))
 		score -= boundedCount(signals.DislikedGenres[strings.TrimSpace(genre)], 2, 8)
 		score -= boundedCount(signals.DislikedLanguages[strings.TrimSpace(language)], 1, 4)
 		if track.Liked {

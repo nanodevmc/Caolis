@@ -14,25 +14,29 @@ import (
 )
 
 type TrackStats struct {
-	Artist       string         `json:"artist,omitempty"`
-	Artists      []string       `json:"artists,omitempty"`
-	Genre        string         `json:"genre,omitempty"`
-	Language     string         `json:"language,omitempty"`
-	PlayCount    int            `json:"playCount"`
-	SkipCount    int            `json:"skipCount"`
-	Disliked     bool           `json:"disliked,omitempty"`
-	LastPlayed   time.Time      `json:"lastPlayed,omitempty"`
-	MonthlyPlays map[string]int `json:"monthlyPlays,omitempty"`
+	EarlySkipWeight float64        `json:"earlySkipWeight,omitempty"`
+	Artist          string         `json:"artist,omitempty"`
+	Artists         []string       `json:"artists,omitempty"`
+	Genre           string         `json:"genre,omitempty"`
+	Language        string         `json:"language,omitempty"`
+	PlayCount       int            `json:"playCount"`
+	SkipCount       int            `json:"skipCount"`
+	Disliked        bool           `json:"disliked,omitempty"`
+	LastPlayed      time.Time      `json:"lastPlayed,omitempty"`
+	MonthlyPlays    map[string]int `json:"monthlyPlays,omitempty"`
 }
 
 type Signals struct {
-	ArtistPlays   map[string]int
-	GenrePlays    map[string]int
-	LanguagePlays map[string]int
-	TrackPlays    map[string]int
-	TrackSkips    map[string]int
-	RecentTracks  map[string]bool
-	Disliked      []domain.Track
+	EarlyTrackSkips  map[string]float64
+	EarlyGenreSkips  map[string]float64
+	EarlyArtistSkips map[string]float64
+	ArtistPlays      map[string]int
+	GenrePlays       map[string]int
+	LanguagePlays    map[string]int
+	TrackPlays       map[string]int
+	TrackSkips       map[string]int
+	RecentTracks     map[string]bool
+	Disliked         []domain.Track
 }
 
 type Store struct {
@@ -92,6 +96,15 @@ func (s *Store) RecordPlay(track domain.Track, at time.Time) error {
 
 func (s *Store) RecordSkip(track domain.Track) error {
 	return s.update(track, func(stats *TrackStats) { stats.SkipCount++ })
+}
+
+func (s *Store) RecordEarlySkip(track domain.Track, weight float64) error {
+	if !(weight > 0 && weight <= 1) {
+		return nil
+	}
+	return s.update(track, func(stats *TrackStats) {
+		stats.EarlySkipWeight = min(4, stats.EarlySkipWeight+weight)
+	})
 }
 
 // SetDisliked changes explicit feedback without altering listening history.
@@ -182,14 +195,26 @@ func (s *Store) Signals(now time.Time) Signals {
 	tracks := s.tracks
 	s.mu.RUnlock()
 	result := Signals{
-		ArtistPlays:   make(map[string]int),
-		GenrePlays:    make(map[string]int),
-		LanguagePlays: make(map[string]int),
-		TrackPlays:    make(map[string]int),
-		TrackSkips:    make(map[string]int),
-		RecentTracks:  make(map[string]bool),
+		EarlyTrackSkips:  make(map[string]float64),
+		EarlyGenreSkips:  make(map[string]float64),
+		EarlyArtistSkips: make(map[string]float64),
+		ArtistPlays:      make(map[string]int),
+		GenrePlays:       make(map[string]int),
+		LanguagePlays:    make(map[string]int),
+		TrackPlays:       make(map[string]int),
+		TrackSkips:       make(map[string]int),
+		RecentTracks:     make(map[string]bool),
 	}
 	for id, stats := range tracks {
+		if weight := stats.EarlySkipWeight; weight > 0 && weight <= 4 {
+			result.EarlyTrackSkips[id] = weight
+			if genre := key(stats.Genre); genre != "" {
+				result.EarlyGenreSkips[genre] += weight
+			}
+			for _, artist := range domain.ArtistNames(domain.Track{Artist: stats.Artist, Artists: stats.Artists}) {
+				result.EarlyArtistSkips[key(artist)] += weight
+			}
+		}
 		if stats.Disliked {
 			result.Disliked = append(result.Disliked, domain.Track{ID: id, Artist: stats.Artist, Artists: stats.Artists, Genre: stats.Genre, Language: stats.Language})
 		}
