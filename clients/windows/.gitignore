@@ -6,4 +6,4 @@ build/
 .idea/
 .vscode/
 *.tmp
-/resource_windows_amd64.syso
+/internal/app/resource_windows_amd64.syso

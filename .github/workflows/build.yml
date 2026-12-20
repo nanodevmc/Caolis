@@ -3,6 +3,12 @@ name: Builds
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Build only the Windows client
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -64,6 +70,7 @@ jobs:
           if-no-files-found: error
 
   android:
+    if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

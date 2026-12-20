@@ -16,7 +16,7 @@
 !endif
 
 !define BRAND_DIR "${__FILEDIR__}\assets"
-!define ICON_FILE "${__FILEDIR__}\..\assets\caolis.ico"
+!define ICON_FILE "${__FILEDIR__}\..\internal\app\assets\caolis.ico"
 !ifdef QA_ROOT
   !ifndef QA_KEY
     !error "QA_KEY is required for installer testing"
