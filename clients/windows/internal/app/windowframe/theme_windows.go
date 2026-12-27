@@ -25,6 +25,8 @@ type Palette struct {
 
 func Colors(theme string) Palette {
 	switch theme {
+	case "dark-ink":
+		return Palette{0x191f2b, 0xf1f0eb, 0x354052}
 	case "dark-ocean":
 		return Palette{0x172128, 0xe1edf5, 0x2b414e}
 	case "dark-violet":

@@ -1,0 +1,355 @@
+//go:build windows
+
+package ui
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"fmt"
+	"image"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"github.com/lxn/walk"
+	"github.com/lxn/win"
+	qrcode "github.com/skip2/go-qrcode"
+
+	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
+	"github.com/nanodevmc/caolis/windows/internal/app/lyrictext"
+	"github.com/nanodevmc/caolis/windows/internal/app/wave"
+)
+
+//go:embed assets/MaterialIcons-Regular.ttf assets/MaterialIcons-Regular.codepoints assets/caolis.ico assets/caolis.png
+var Assets embed.FS
+var gdi = syscall.NewLazyDLL("gdi32.dll")
+
+type Palette = colorscheme.Palette
+type Renderer struct {
+	Icons     map[string]rune
+	Logo      *walk.Bitmap
+	FontPath  string
+	Lookup    func(context.Context, string, string, string) string
+	find      func(string) (ArtData, bool)
+	post      func(func())
+	changed   func()
+	ctx       context.Context
+	cancel    context.CancelFunc
+	fonts     map[string]*walk.Font
+	brushes   map[walk.Color]*walk.SolidColorBrush
+	images    map[string]*walk.Bitmap
+	workers   chan struct{}
+	pending   map[string]bool
+	failed    map[string]time.Time
+	used      map[string]uint64
+	tick      uint64
+	closed    bool
+	qr        *walk.Bitmap
+	qrPayload string
+	qrModules int
+	waveClock func() time.Time
+	levels    [64]float64
+	lastWave  time.Time
+}
+type ArtData struct {
+	Data                                      []byte
+	Path, Embedded, Url, Title, Artist, Album string
+}
+
+func NewRenderer(post func(func()), changed func(), find func(string) (ArtData, bool)) (*Renderer, error) {
+	r := &Renderer{Icons: map[string]rune{}, fonts: map[string]*walk.Font{}, brushes: map[walk.Color]*walk.SolidColorBrush{},
+		images: map[string]*walk.Bitmap{}, pending: map[string]bool{}, failed: map[string]time.Time{}, used: map[string]uint64{},
+		workers: make(chan struct{}, 2), post: post, changed: changed, find: find}
+	r.ctx, r.cancel = context.WithCancel(context.Background())
+	codes, _ := Assets.ReadFile("assets/MaterialIcons-Regular.codepoints")
+	for _, line := range strings.Split(string(codes), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 {
+			if n, err := strconv.ParseInt(fields[1], 16, 32); err == nil {
+				r.Icons[fields[0]] = rune(n)
+			}
+		}
+	}
+	dir, err := os.MkdirTemp("", "caolis-font-")
+	if err != nil {
+		r.cancel()
+		return nil, err
+	}
+	r.FontPath = filepath.Join(dir, "MaterialIcons-Regular.ttf")
+	font, _ := Assets.ReadFile("assets/MaterialIcons-Regular.ttf")
+	if err = os.WriteFile(r.FontPath, font, 0600); err != nil {
+		_ = os.Remove(dir)
+		r.cancel()
+		return nil, err
+	}
+	p, _ := syscall.UTF16PtrFromString(r.FontPath)
+	n, _, loadErr := gdi.NewProc("AddFontResourceExW").Call(uintptr(unsafe.Pointer(p)), 0x10, 0)
+	if n == 0 {
+		_ = os.Remove(r.FontPath)
+		_ = os.Remove(dir)
+		r.cancel()
+		return nil, fmt.Errorf("load icon font: %v", loadErr)
+	}
+	logo, _ := Assets.ReadFile("assets/caolis.png")
+	if img, _, err := image.Decode(bytes.NewReader(logo)); err == nil {
+		r.Logo, _ = walk.NewBitmapFromImage(img)
+	}
+	return r, nil
+}
+func (r *Renderer) Close() {
+	if r == nil || r.closed {
+		return
+	}
+	r.closed = true
+	r.cancel()
+	for _, f := range r.fonts {
+		f.Dispose()
+	}
+	for _, b := range r.brushes {
+		b.Dispose()
+	}
+	for _, b := range r.images {
+		b.Dispose()
+	}
+	if r.Logo != nil {
+		r.Logo.Dispose()
+	}
+	if r.qr != nil {
+		r.qr.Dispose()
+	}
+	if r.FontPath != "" {
+		p, _ := syscall.UTF16PtrFromString(r.FontPath)
+		gdi.NewProc("RemoveFontResourceExW").Call(uintptr(unsafe.Pointer(p)), 0x10, 0)
+		_ = os.Remove(r.FontPath)
+		_ = os.Remove(filepath.Dir(r.FontPath))
+	}
+}
+func (r *Renderer) Font(size int, bold, icon bool) *walk.Font {
+	key := fmt.Sprintf("%d:%t:%t", size, bold, icon)
+	if f := r.fonts[key]; f != nil {
+		return f
+	}
+	family := "Segoe UI"
+	style := walk.FontStyle(0)
+	if icon {
+		family = "Material Icons"
+	} else if bold {
+		style = walk.FontBold
+	}
+	f, _ := walk.NewFont(family, max(7, (size*3+2)/4), style)
+	r.fonts[key] = f
+	return f
+}
+func Wr(b Rect) walk.Rectangle { return walk.Rectangle{X: b.X, Y: b.Y, Width: b.W, Height: b.H} }
+func (r *Renderer) Fill(c *walk.Canvas, b Rect, col walk.Color, radius int) {
+	if b.W <= 0 || b.H <= 0 {
+		return
+	}
+	brush := r.brushes[col]
+	if brush == nil {
+		brush, _ = walk.NewSolidColorBrush(col)
+		if brush == nil {
+			return
+		}
+		r.brushes[col] = brush
+	}
+	radius = min(radius, min(b.W, b.H)/2)
+	if radius > 0 {
+		_ = c.FillRoundedRectangle(brush, Wr(b), walk.Size{Width: 2 * radius, Height: 2 * radius})
+	} else {
+		_ = c.FillRectangle(brush, Wr(b))
+	}
+}
+func (r *Renderer) PrepareProfileQR(payload string) error {
+	if payload == "" {
+		return fmt.Errorf("empty profile QR")
+	}
+	if r.qr != nil && r.qrPayload == payload {
+		return nil
+	}
+	code, err := qrcode.New(payload, qrcode.Medium)
+	if err != nil {
+		return err
+	}
+	b, err := walk.NewBitmapFromImage(code.Image(-8))
+	if err != nil {
+		return err
+	}
+	if r.qr != nil {
+		r.qr.Dispose()
+	}
+	r.qr, r.qrPayload, r.qrModules = b, payload, len(code.Bitmap())
+	return nil
+}
+
+func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover string, p Palette, input [64]float64, playing bool, phase float64, qr string, position, duration float64) {
+	levels := spectrum(r, input, playing)
+	var saved int32
+	var clip Rect
+	defer func() {
+		if saved != 0 {
+			win.RestoreDC(c.HDC(), saved)
+		}
+	}()
+	for _, e := range s.Items {
+		if e.clip != clip {
+			if saved != 0 {
+				win.RestoreDC(c.HDC(), saved)
+				saved = 0
+			}
+			clip = e.clip
+			if clip != (Rect{}) {
+				saved = win.SaveDC(c.HDC())
+				b := walk.RectangleFrom96DPI(Wr(clip), c.DPI())
+				win.IntersectClipRect(c.HDC(), int32(b.X), int32(b.Y), int32(b.X+b.Width), int32(b.Y+b.Height))
+			}
+		}
+		if update.Width > 0 && update.Height > 0 && e.Box.Intersect(Rect{update.X, update.Y, update.Width, update.Height}).W == 0 {
+			continue
+		}
+		fg := p[e.color]
+		if e.fade > 0 && e.fadeBg != "" {
+			fg = colorscheme.Mix(p[e.fadeBg], fg, 1-e.fade)
+		}
+		if e.Action != "" && e.Action == hover && e.Kind == "text" {
+			fg = p["accent"]
+		}
+		switch e.Kind {
+		case "panel":
+			r.Fill(c, e.Box, p[e.background], e.radius)
+		case "text":
+			flags := walk.TextVCenter | walk.TextSingleLine | walk.TextEndEllipsis | walk.TextNoPrefix
+			if e.wrap {
+				flags = walk.TextWordbreak | walk.TextWordEllipsis | walk.TextNoPrefix
+			}
+			if e.center {
+				flags |= walk.TextCenter
+			}
+			_ = c.DrawText(e.Text, r.Font(e.size, e.bold, false), fg, Wr(e.Box), flags)
+		case "time":
+			value := position
+			if e.Text == "duration" {
+				value = duration
+			}
+			flags := walk.TextVCenter | walk.TextSingleLine | walk.TextNoPrefix
+			if e.center {
+				flags |= walk.TextCenter
+			}
+			_ = c.DrawText(clockText(value), r.Font(12, false, false), fg, Wr(e.Box), flags)
+		case "icon":
+			if ch, ok := r.Icons[e.Text]; ok {
+				_ = c.DrawText(string(ch), r.Font(e.size, false, true), fg, Wr(e.Box), walk.TextVCenter|walk.TextCenter|walk.TextSingleLine|walk.TextNoPrefix)
+			}
+		case "logo":
+			if r.Logo != nil {
+				_ = c.DrawImageStretched(r.Logo, Wr(e.Box))
+			}
+		case "art":
+			r.Fill(c, e.Box, p[e.background], e.radius)
+			size := min(1024, max(1, (e.Box.W*max(96, c.DPI())+95)/96))
+			radius := min(size/2, e.radius*size/max(1, e.Box.W))
+			if b := r.art(e.Text, size, radius); b != nil {
+				_ = c.DrawImageStretched(b, Wr(e.Box))
+			} else if e.Box.W >= 140 {
+				record(c, r, e.Box, p, 0)
+			} else if ch, ok := r.Icons["graphic_eq"]; ok {
+				_ = c.DrawText(string(ch), r.Font(min(28, e.Box.W/2), false, true), p["muted"], Wr(e.Box), walk.TextVCenter|walk.TextCenter|walk.TextSingleLine)
+			}
+		case "record":
+			record(c, r, e.Box, p, phase)
+		case "wave":
+			n := min(64, max(12, e.Box.W/8))
+			for i := 0; i < n; i++ {
+				amp := .15
+				if playing {
+					amp = wave.FastAmplitude(levels[i*64/n])
+				}
+				x := e.Box.X + i*e.Box.W/n
+				h := max(3, int(float64(e.Box.H)*amp))
+				r.Fill(c, Rect{x, e.Box.Y + (e.Box.H-h)/2, max(2, e.Box.W/n/2), h}, fg, 2)
+			}
+		case "seekbar", "slider":
+			f := 0.0
+			if e.Kind == "slider" {
+				f = s.Volume
+			} else if duration > 0 {
+				f = max(0, min(1, position/duration))
+			}
+			b := e.Box
+			x := b.X + int(float64(b.W)*f)
+			y := b.Y + b.H/2
+			r.Fill(c, Rect{b.X, y - 2, b.W, 4}, p["surface3"], 2)
+			r.Fill(c, Rect{b.X, y - 2, x - b.X, 4}, p["accent"], 2)
+			r.Fill(c, Rect{x - 5, y - 5, 10, 10}, p["accent"], 5)
+		case "lyric-line":
+			flags := walk.TextVCenter | walk.TextSingleLine | walk.TextEndEllipsis | walk.TextNoPrefix
+			font := r.Font(e.size, false, false)
+			_ = c.DrawText(e.Text, font, fg, Wr(e.Box), flags)
+			if n := LyricVisualStep(e, position); n > 0 {
+				_ = c.DrawText(lyrictext.Prefix(e.Text, n), font, p["accent"], Wr(e.Box), flags)
+			}
+		case "qr":
+			r.Fill(c, e.Box, colorscheme.Hex(0xffffff), 0)
+			if r.qr != nil && qr == r.qrPayload {
+				n := max(1, r.qrModules)
+				unit := max(1, min(e.Box.W, e.Box.H)/n)
+				side := n * unit
+				_ = c.DrawImageStretched(r.qr, Wr(Rect{e.Box.X + (e.Box.W-side)/2, e.Box.Y + (e.Box.H-side)/2, side, side}))
+			} else {
+				_ = c.DrawText(e.Text, r.Font(14, false, false), colorscheme.Hex(0x252525), Wr(e.Box.Inset(12)), walk.TextCenter|walk.TextVCenter|walk.TextWordbreak)
+			}
+		}
+	}
+}
+
+func spectrum(r *Renderer, input [64]float64, playing bool) [64]float64 {
+	if !playing {
+		r.lastWave = time.Time{}
+		r.levels = [64]float64{}
+		return r.levels
+	}
+	now := time.Now()
+	if r.waveClock != nil {
+		now = r.waveClock()
+	}
+	if r.lastWave.IsZero() || now.Sub(r.lastWave) >= 16*time.Millisecond {
+		elapsed := now.Sub(r.lastWave)
+		if r.lastWave.IsZero() {
+			elapsed = 16 * time.Millisecond
+		}
+		r.levels = wave.Smooth(r.levels, wave.DisplayLevels(input), elapsed)
+		r.lastWave = now
+	}
+	return r.levels
+}
+
+func record(c *walk.Canvas, r *Renderer, b Rect, p Palette, angle float64) {
+	d := min(b.W, b.H)
+	if d < 12 {
+		return
+	}
+	x, y := b.X+(b.W-d)/2, b.Y+(b.H-d)/2
+	r.Fill(c, Rect{x, y, d, d}, p["surface2"], d/2)
+	step := max(4, d/24)
+	for inset := step; inset < d/2-step; inset += step {
+		col := colorscheme.Mix(p["surface2"], p["accent"], .12+float64(inset)/float64(d)*.15)
+		r.Fill(c, Rect{x + inset, y + inset, d - 2*inset, d - 2*inset}, col, (d-2*inset)/2)
+		r.Fill(c, Rect{x + inset + 1, y + inset + 1, d - 2*inset - 2, d - 2*inset - 2}, p["surface2"], (d-2*inset-2)/2)
+	}
+	center := max(8, d/4)
+	r.Fill(c, Rect{x + (d-center)/2, y + (d-center)/2, center, center}, p["accent"], center/2)
+	hole := max(3, d/22)
+	r.Fill(c, Rect{x + (d-hole)/2, y + (d-hole)/2, hole, hole}, p["bg"], hole/2)
+	if d >= 80 {
+		mark := max(3, d/32)
+		cx := x + d/2 + int(math.Cos(angle)*float64(d)*.39)
+		cy := y + d/2 + int(math.Sin(angle)*float64(d)*.39)
+		r.Fill(c, Rect{cx - mark/2, cy - mark/2, mark, mark}, p["accent"], mark/2)
+	}
+}

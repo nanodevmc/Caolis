@@ -101,7 +101,7 @@ func TestRenderScenesOffscreen(t *testing.T) {
 	for _, size := range [][2]int{{704, 400}, {1200, 720}} {
 		for _, lang := range []string{"ru", "en"} {
 			for _, page := range []string{"home", "search", "wave", "artist", "settings", "profile", "statistics", "diagnostics", "why", "full", "lyrics"} {
-				v := View{Page: page, Lang: lang, Theme: "dark-lime", Current: track, HasCurrent: true, Tracks: []domain.Track{track}, Artist: track.Artist, ArtistSummary: "Описание исполнителя и найденные треки.", ArtistURL: "https://example.com", Profile: "Listener", OverlayPage: "search", LyricTitle: track.Title, LyricArtist: track.Artist, LyricSource: "LRCLIB", LyricLines: lines, LyricFollows: true, Position: 12, Duration: 269}
+				v := View{Page: page, Lang: lang, Theme: "dark-ink", Current: track, HasCurrent: true, Tracks: []domain.Track{track}, Artist: track.Artist, ArtistSummary: "Описание исполнителя и найденные треки.", ArtistURL: "https://example.com", Profile: "Listener", OverlayPage: "search", LyricTitle: track.Title, LyricArtist: track.Artist, LyricSource: "LRCLIB", LyricLines: lines, LyricFollows: true, Position: 12, Duration: 269}
 				if page == "lyrics" {
 					v.OverlayPage = "full"
 				}
@@ -209,9 +209,9 @@ func TestRenderScenesOffscreen(t *testing.T) {
 			palette := colorscheme.Colors(v.Theme)
 			expected := palette["bg"]
 			if page == "home" {
-				expected = palette["surface2"]
+				expected = palette["surface"]
 			} else if page == "lyrics" {
-				expected = palette["surface2"]
+				expected = palette["surface"]
 			}
 			if !varied || corner.R != expected.R() || corner.G != expected.G() || corner.B != expected.B() {
 				t.Errorf("%s at %d DPI: scene was not rendered", page, dpi)

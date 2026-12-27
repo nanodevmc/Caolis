@@ -8,6 +8,14 @@ type Palette map[string]walk.Color
 
 func Hex(n uint32) walk.Color { return walk.RGB(byte(n>>16), byte(n>>8), byte(n)) }
 func Colors(theme string) Palette {
+	if theme == "dark-ink" {
+		return Palette{
+			"bg": Hex(0x10141d), "surface": Hex(0x191f2b), "surface2": Hex(0x242c3b),
+			"surface3": Hex(0x354052), "hero": Hex(0x202a3a), "selected": Hex(0x30364a),
+			"text": Hex(0xf1f0eb), "muted": Hex(0xb0b9ca), "accent": Hex(0xffa58d),
+			"onAccent": Hex(0x2d1714),
+		}
+	}
 	accent, on := uint32(0xc9f276), uint32(0x17220b)
 	switch theme {
 	case "dark-ocean":

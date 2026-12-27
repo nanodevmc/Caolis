@@ -918,7 +918,7 @@ func (d *desktop) invalidateMotion() {
 	for _, e := range d.main.scene.Items {
 		// The home wave also moves while idle. During playback its PCM
 		// updates are handled by invalidatePlayback instead.
-		if e.Kind != "ambient" && !(e.Kind == "wave" && e.Text != "player" && !d.playbackActive.Load()) {
+		if e.Kind != "record" {
 			continue
 		}
 		b := e.Box
@@ -1473,7 +1473,7 @@ func (d *desktop) action(a string) {
 		key := strings.TrimPrefix(a, "choice:")
 		switch m.Page {
 		case "themes":
-			if model.Contains([]string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"}, key) {
+			if model.Contains([]string{"dark-ink", "dark-lime", "dark-ocean", "dark-violet", "dark-amber"}, key) {
 				d.changeSetting(func(s *preferences.Settings) { s.Theme = key }, func() {
 					if m.Page == "themes" {
 						m.GoPage("back")
@@ -1493,7 +1493,7 @@ func (d *desktop) action(a string) {
 	}
 	if strings.HasPrefix(a, "quick:") {
 		key := strings.TrimPrefix(a, "quick:")
-		if !model.Contains([]string{"like", "queue", "open-app", "settings", "shuffle"}, key) {
+		if !model.Contains([]string{"like", "queue", "open-app", "settings", "shuffle", "previous", "next"}, key) {
 			return
 		}
 		d.changeSetting(func(s *preferences.Settings) {

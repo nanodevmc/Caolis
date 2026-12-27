@@ -23,7 +23,7 @@ func init() {
 		"noArtistInfo": {"Artist information was not found", "Информация об исполнителе не найдена"},
 		"on":           {"On", "Вкл."}, "off": {"Off", "Выкл."}, "en": {"English", "English"}, "ru": {"Русский", "Русский"},
 		"animations": {"Animations", "Анимации"}, "systemMotion": {"System", "Система"},
-		"dark-lime": {"Lime", "Лайм"}, "dark-ocean": {"Ocean", "Океан"}, "dark-violet": {"Violet", "Фиолетовый"}, "dark-amber": {"Amber", "Янтарь"},
+		"dark-ink": {"Ink", "Чернила"}, "dark-lime": {"Lime", "Лайм"}, "dark-ocean": {"Ocean", "Океан"}, "dark-violet": {"Violet", "Фиолетовый"}, "dark-amber": {"Amber", "Янтарь"},
 		"outputs": {"Audio output", "Устройство вывода"}, "systemOutput": {"System default", "По умолчанию в системе"}, "change": {"Change", "Изменить"}, "refresh": {"Refresh", "Обновить"},
 		"editQuery": {"Edit search", "Изменить запрос"}, "editShort": {"Edit", "Изменить"}, "findLyrics": {"Find lyrics", "Найти текст"}, "titleField": {"Track title", "Название трека"}, "artistField": {"Artist", "Исполнитель"}, "copyQR": {"Copy QR data", "Скопировать данные QR"},
 		"cancel":       {"Cancel", "Отмена"},

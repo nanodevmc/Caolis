@@ -160,60 +160,58 @@ func (p *promptDialog) buttonAt(x, y int) string {
 }
 
 func (p *promptDialog) paint(c *walk.Canvas) {
-	r, colors := p.r, p.p
-	height := promptHeight(len(p.labels))
-	r.Fill(c, ui.Rect{X: 0, Y: 0, W: promptWidth, H: height}, colors["surface3"], 0)
-	r.Fill(c, ui.Rect{X: 1, Y: 1, W: promptWidth - 2, H: height - 2}, colors["surface"], 0)
-	draw := func(text string, box ui.Rect, color string, size int, bold, center bool) {
+	r, palette := p.r, p.p
+	h := promptHeight(len(p.labels))
+	r.Fill(c, ui.Rect{X: 0, Y: 0, W: promptWidth, H: h}, palette["surface"], 0)
+	r.Fill(c, ui.Rect{X: 24, Y: 10, W: 24, H: 3}, palette["accent"], 1)
+	draw := func(value string, box ui.Rect, ink string, size int, bold, centered bool) {
 		flags := walk.TextVCenter | walk.TextSingleLine | walk.TextNoPrefix | walk.TextEndEllipsis
-		if center {
+		if centered {
 			flags |= walk.TextCenter
 		}
-		_ = c.DrawText(text, r.Font(size, bold, false), colors[color], ui.Wr(box), flags)
+		_ = c.DrawText(value, r.Font(size, bold, false), palette[ink], ui.Wr(box), flags)
 	}
-	draw(p.title, ui.Rect{X: 24, Y: 12, W: promptWidth - 88, H: 36}, "text", 22, true, false)
+	draw(p.title, ui.Rect{X: 24, Y: 18, W: promptWidth - 88, H: 36}, "text", 21, true, false)
 	if p.customCaption {
-		box := ui.Rect{X: promptWidth - 52, Y: 16, W: 32, H: 32}
+		b := ui.Rect{X: promptWidth - 52, Y: 16, W: 32, H: 32}
 		if p.hover == "close" || p.pressed == "close" {
-			r.Fill(c, box, colors["surface3"], 16)
+			r.Fill(c, b, palette["surface3"], 8)
 		}
-		if icon, ok := r.Icons["close"]; ok {
-			_ = c.DrawText(string(icon), r.Font(18, false, true), colors["muted"], ui.Wr(box), walk.TextVCenter|walk.TextCenter|walk.TextSingleLine)
-		} else {
-			draw("×", box, "muted", 20, false, true)
+		if glyph, ok := r.Icons["close"]; ok {
+			_ = c.DrawText(string(glyph), r.Font(18, false, true), palette["muted"], ui.Wr(b), walk.TextVCenter|walk.TextCenter|walk.TextSingleLine)
 		}
 	}
 	for i, label := range p.labels {
-		draw(label, ui.Rect{X: 24, Y: 52 + i*72, W: promptWidth - 48, H: 24}, "muted", 14, false, false)
-		field := promptField(i)
-		border := colors["surface3"]
+		draw(label, ui.Rect{X: 24, Y: 52 + 72*i, W: promptWidth - 48, H: 24}, "muted", 14, true, false)
+		b := promptField(i)
+		edge := palette["surface3"]
 		if p.focus == i {
-			border = colors["accent"]
+			edge = palette["accent"]
 		}
-		r.Fill(c, field, border, 10)
-		r.Fill(c, field.Inset(1), colors["surface2"], 9)
+		r.Fill(c, b, edge, 8)
+		r.Fill(c, b.Inset(1), palette["surface2"], 7)
 	}
-	r.Fill(c, ui.Rect{X: 24, Y: promptHeight(len(p.labels)) - 72, W: promptWidth - 48, H: 1}, colors["surface3"], 0)
+	r.Fill(c, ui.Rect{X: 24, Y: h - 72, W: promptWidth - 48, H: 1}, palette["surface3"], 0)
 	for _, save := range []bool{false, true} {
-		action, color, fg, index := "cancel", "surface2", "text", len(p.edits)
+		action, bg, fg, index := "cancel", "surface2", "text", len(p.edits)
 		if save {
-			action, color, fg, index = "save", "accent", "onAccent", len(p.edits)+1
+			action, bg, fg, index = "save", "accent", "onAccent", len(p.edits)+1
 		}
-		box := promptButton(len(p.edits), save)
-		if p.focus == index {
-			r.Fill(c, box, colors["accent"], 20)
-			box = box.Inset(2)
-		}
-		bg := colors[color]
+		b := promptButton(len(p.edits), save)
+		color := palette[bg]
 		if p.hover == action || p.pressed == action {
-			bg = colorscheme.Mix(bg, colors["text"], 0.12)
+			color = colorscheme.Mix(color, palette["text"], .12)
 		}
-		r.Fill(c, box, bg, 20)
+		if p.focus == index {
+			r.Fill(c, b, palette["accent"], 9)
+			b = b.Inset(2)
+		}
+		r.Fill(c, b, color, 8)
 		label := localize.Translate(action, p.lang)
 		if save {
 			label = p.submit
 		}
-		draw(label, box, fg, 15, false, true)
+		draw(label, b, fg, 15, true, true)
 	}
 }
 

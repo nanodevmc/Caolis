@@ -15,27 +15,28 @@ import (
 )
 
 var allowedQuickActions = []string{"like", "queue", "open-app", "settings", "previous", "next", "shuffle"}
-var allowedThemes = []string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"}
+var allowedThemes = []string{"dark-ink", "dark-lime", "dark-ocean", "dark-violet", "dark-amber"}
 
 type Settings struct {
-	UISounds            bool                 `json:"uiSounds"`
-	ArtistRatings       map[string]int       `json:"artistRatings,omitempty"`
-	MusicFolders        []string             `json:"musicFolders"`
-	LikedTrackIDs       []string             `json:"likedTrackIds"`
-	QuickActions        []string             `json:"quickActions"`
-	Theme               string               `json:"theme"`
-	Language            string               `json:"language"`
-	Animations          string               `json:"animations"`
-	ProfileName         string               `json:"profileName"`
-	HideToTrayOnClose   bool                 `json:"hideToTrayOnClose"`
-	KeepRecommendations bool                 `json:"keepRecommendationsInTray"`
-	Autoplay            bool                 `json:"autoplay"`
-	Volume              float64              `json:"volume"`
-	SavedOnlineTracks   []domain.Track       `json:"savedOnlineTracks,omitempty"`
-	ImportedProfile     string               `json:"importedProfile,omitempty"`
-	TrackFeatures       map[string][]float32 `json:"trackFeatures,omitempty"`
-	AudioProfile        []float32            `json:"audioProfile,omitempty"`
-	AudioProfileSamples int                  `json:"audioProfileSamples,omitempty"`
+	WindowsThemeRevision int                  `json:"windowsThemeRevision,omitempty"`
+	UISounds             bool                 `json:"uiSounds"`
+	ArtistRatings        map[string]int       `json:"artistRatings,omitempty"`
+	MusicFolders         []string             `json:"musicFolders"`
+	LikedTrackIDs        []string             `json:"likedTrackIds"`
+	QuickActions         []string             `json:"quickActions"`
+	Theme                string               `json:"theme"`
+	Language             string               `json:"language"`
+	Animations           string               `json:"animations"`
+	ProfileName          string               `json:"profileName"`
+	HideToTrayOnClose    bool                 `json:"hideToTrayOnClose"`
+	KeepRecommendations  bool                 `json:"keepRecommendationsInTray"`
+	Autoplay             bool                 `json:"autoplay"`
+	Volume               float64              `json:"volume"`
+	SavedOnlineTracks    []domain.Track       `json:"savedOnlineTracks,omitempty"`
+	ImportedProfile      string               `json:"importedProfile,omitempty"`
+	TrackFeatures        map[string][]float32 `json:"trackFeatures,omitempty"`
+	AudioProfile         []float32            `json:"audioProfile,omitempty"`
+	AudioProfileSamples  int                  `json:"audioProfileSamples,omitempty"`
 }
 
 func Default() Settings {
