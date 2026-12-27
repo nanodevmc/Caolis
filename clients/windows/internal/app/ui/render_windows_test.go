@@ -206,7 +206,14 @@ func TestRenderScenesOffscreen(t *testing.T) {
 			if page == "lyrics" {
 				corner = im.RGBAAt(5, pixels.Height-5)
 			}
-			if !varied || corner != base {
+			palette := colorscheme.Colors(v.Theme)
+			expected := palette["bg"]
+			if page == "home" {
+				expected = palette["surface2"]
+			} else if page == "lyrics" {
+				expected = palette["surface"]
+			}
+			if !varied || corner.R != expected.R() || corner.G != expected.G() || corner.B != expected.B() {
 				t.Errorf("%s at %d DPI: scene was not rendered", page, dpi)
 			}
 		}

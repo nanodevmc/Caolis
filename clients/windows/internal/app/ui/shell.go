@@ -108,7 +108,7 @@ func shellRail(s *Scene, v View, width, height int) {
 func shellToolbar(s *Scene, v View, rail, w int) {
 	s.panel(Rect{rail, 0, w - rail, 64}, "bg", 0)
 	s.panel(Rect{rail, 63, w - rail, 1}, "surface3", 0)
-	search := Rect{rail + 20, 12, min(440, max(100, w-rail-166)), 40}
+	search := Rect{rail + 20, 12, min(440, max(100, w-rail-250)), 40}
 	s.panel(search, "surface2", 12)
 	s.add(Element{Kind: "icon", Box: Rect{search.X + 12, 21, 22, 22}, Text: "search", color: "muted", size: 20})
 	s.Search = Rect{search.X + 42, 19, max(1, search.W-52), 26}

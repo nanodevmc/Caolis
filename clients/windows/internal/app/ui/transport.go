@@ -37,7 +37,7 @@ func persistentTransport(s *Scene, v View, w, h, height int) {
 		step = 30
 	}
 	for i, a := range controls {
-		box := Rect{cx - 2*step - 16 + i*step, r.Y + 6, 32, 34}
+		box := Rect{cx - 2*step - 16 + i*step, r.Y + 6, min(32, step-2), 34}
 		if i == 2 {
 			s.button(box, "", a.icon, a.action, true)
 		} else {
@@ -88,6 +88,7 @@ func miniTransport(s *Scene, v View, w, h int) {
 }
 
 func fullWorkspace(s *Scene, v View, w, h int) {
+	s.add(Element{Kind: "ambient", Box: Rect{w/2 + 88, 24, 64, 16}, color: "accent"})
 	s.flatButton(Rect{16, 12, 40, 40}, "arrow_back", "back", false)
 	s.label(Rect{64, 12, w - 128, 40}, tr(v, "now"), "muted", 15, true, true)
 	s.flatButton(Rect{w - 84, 12, 36, 40}, DislikeIcon(v.Current.Disliked), "dislike-current", v.Current.Disliked)

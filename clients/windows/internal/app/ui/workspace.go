@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/nanodevmc/caolis/internal/domain"
 	"github.com/nanodevmc/caolis/windows/internal/app/lyrictext"
@@ -177,7 +176,7 @@ func trackRows(s *Scene, v View, r Rect) int {
 }
 
 func artistWorkspace(s *Scene, v View, r Rect, compact bool) int {
-	summary := strings.TrimSpace(v.ArtistSummary)
+	summary := v.ArtistSummary
 	lines, _ := wrapLyrics([]lyrictext.Line{{Text: summary}}, max(1, r.W-124), 15)
 	h := max(100, len(lines)*21+48)
 	if compact {
@@ -197,8 +196,15 @@ func artistWorkspace(s *Scene, v View, r Rect, compact bool) int {
 	}
 	y := r.Y + h + 12
 	bw := min(140, max(50, (r.W-16)/3))
-	s.button(Rect{r.X, y, bw, 34}, tr(v, "likeArtist"), "thumb_up", "artist-like", v.ArtistRating == 1)
-	s.button(Rect{r.X + bw + 8, y, bw, 34}, tr(v, "dislikeArtist"), "thumb_down", "artist-dislike", v.ArtistRating == -1)
+	like, dislike := "likeArtist", "dislikeArtist"
+	if v.ArtistRating == 1 {
+		like = "unlikeArtist"
+	}
+	if v.ArtistRating == -1 {
+		dislike = "undoDislikeArtist"
+	}
+	s.button(Rect{r.X, y, bw, 34}, tr(v, like), "thumb_up", "artist-like", v.ArtistRating == 1)
+	s.button(Rect{r.X + bw + 8, y, bw, 34}, tr(v, dislike), "thumb_down", "artist-dislike", v.ArtistRating == -1)
 	if compact && len(v.Tracks) > 0 {
 		s.button(Rect{r.X + 2*bw + 16, y, bw, 34}, tr(v, "playAll"), "play_arrow", "play-artist", true)
 		return y + 44

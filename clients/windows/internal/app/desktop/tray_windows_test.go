@@ -3,6 +3,8 @@
 package desktop
 
 import (
+	"github.com/nanodevmc/caolis/internal/preferences"
+	model "github.com/nanodevmc/caolis/windows/internal/app/model"
 	ui "github.com/nanodevmc/caolis/windows/internal/app/ui"
 )
 
@@ -42,7 +44,11 @@ func TestClosingMainWindowKeepsTray(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer icon.Dispose()
-	d := &desktop{main: &surface{window: window}, icon: icon}
+	settings, err := preferences.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &desktop{main: &surface{window: window}, icon: icon, m: &model.Model{Settings: settings}}
 	d.setupTray()
 	if d.tray == nil || !d.tray.Visible() {
 		t.Fatal("notification icon was not shown")

@@ -216,6 +216,9 @@ func finishScrollingPage(s *Scene, start int, viewport Rect, offset int) {
 			continue
 		}
 		e.clip = viewport
+		if e.Kind == "panel" {
+			e.Box = e.Box.Intersect(viewport)
+		}
 		items = append(items, e)
 	}
 	s.Items = items
