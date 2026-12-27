@@ -125,7 +125,7 @@ func roomControls(s *Scene, v View, r Rect) {
 		s.control(Rect{r.X, y, 150, 30}, tr(v, "lyrics"), "lyrics", "lyrics", false)
 		y += 36
 	}
-	cx := r.X + r.W/2
+	cx := r.X + 64
 	s.icon(Rect{cx - 70, y, 34, 36}, "skip_previous", "previous", false)
 	s.control(Rect{cx - 20, y - 2, 40, 40}, "", playIcon(v), "toggle", true)
 	s.icon(Rect{cx + 36, y, 34, 36}, "skip_next", "next", false)

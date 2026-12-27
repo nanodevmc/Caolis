@@ -98,7 +98,11 @@ func (s *Scene) control(r Rect, label, icon, action string, primary bool) {
 		bg, fg = "accent", "onAccent"
 	}
 	if icon != "" {
-		s.plate(r, bg, min(10, r.H/2))
+		radius := min(8, r.H/2)
+		if label == "" {
+			radius = min(r.W, r.H) / 2
+		}
+		s.plate(r, bg, radius)
 		x := r.X + 10
 		if label == "" {
 			x = r.X + (r.W-24)/2

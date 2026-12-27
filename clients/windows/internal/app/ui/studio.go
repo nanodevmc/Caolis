@@ -115,9 +115,13 @@ func pageContent(s *Scene, v View, a Rect) int {
 	}
 	s.text(Rect{x, a.Y, a.X + a.W - x, 40}, title, "text", 30, true, false)
 	y := a.Y + 52
+	if v.Page == "home" && a.H > 330 {
+		s.text(Rect{x, y - 2, a.W, 22}, tr(v, "homeSub"), "muted", 15, false, false)
+		y += 28
+	}
 	switch v.Page {
 	case "home":
-		y = recordFeature(s, v, Rect{a.X, y, a.W, min(196, max(92, a.H/2))}) + 16
+		y = recordFeature(s, v, Rect{a.X, y, a.W, min(232, max(100, a.H/2))}) + 20
 		s.text(Rect{a.X, y, a.W - 250, 30}, tr(v, "forYou"), "text", 21, true, false)
 		s.control(Rect{a.X + a.W - 240, y, 240, 32}, tr(v, "playUnknown"), "explore", "play-unknown", false)
 		y += 40
@@ -164,39 +168,37 @@ func pageContent(s *Scene, v View, a Rect) int {
 }
 
 func recordFeature(s *Scene, v View, r Rect) int {
-	s.plate(r, "hero", 16)
+	s.plate(r, "hero", 12)
 	compact := r.H < 140
-	top := r.Y + 30
+	top := r.Y + 24
 	if compact {
 		top = r.Y + 12
-	} else {
-		s.plate(Rect{r.X + 20, r.Y + 20, 28, 3}, "accent", 1)
 	}
-	right := min(r.H-20, 210)
-	if !compact && r.W > 650 {
-		s.add(Element{Kind: "record", Box: Rect{r.X + r.W - right - 20, r.Y + (r.H-right)/2, right, right}, color: "accent"})
-	} else if compact && r.W > 440 {
-		d := r.H - 16
-		s.add(Element{Kind: "record", Box: Rect{r.X + r.W - d - 16, r.Y + 8, d, d}, color: "accent"})
+	artW := 0
+	if r.W > 440 {
+		artW = min(320, max(112, r.H*3/2))
+		s.add(Element{Kind: "sleeve", Box: Rect{r.X + r.W - artW - 16, r.Y + 8, artW, r.H - 16}})
 	}
-	s.text(Rect{r.X + 20, top, r.W - 40, 22}, tr(v, "wave"), "accent", 14, true, false)
+	textW := max(80, r.W-artW-52)
+	s.text(Rect{r.X + 24, top, textW, 22}, tr(v, "wave"), "accent", 14, true, false)
 	if !compact {
-		s.text(Rect{r.X + 20, top + 24, max(120, r.W-right-52), 38}, tr(v, "waveTitle"), "text", 24, true, false)
+		s.text(Rect{r.X + 24, top + 26, textW, 42}, tr(v, "waveTitle"), "text", 27, true, false)
 		if r.H >= 170 {
-			s.text(Rect{r.X + 20, top + 63, max(120, r.W-right-52), 24}, tr(v, "forYouSub"), "muted", 15, false, false)
+			s.text(Rect{r.X + 24, top + 70, textW, 24}, tr(v, "forYouSub"), "muted", 15, false, false)
 		}
 	}
-	s.control(Rect{r.X + 20, r.Y + r.H - 46, min(230, r.W-40), 34}, tr(v, "playWave"), "play_arrow", "play-wave", true)
+	s.control(Rect{r.X + 24, r.Y + r.H - 48, min(230, r.W-artW-48), 36}, tr(v, "playWave"), "play_arrow", "play-wave", true)
 	return r.Y + r.H
 }
 
 func trackLine(s *Scene, v View, t domain.Track, r Rect) {
-	bg := "surface"
+	bg := "bg"
 	if v.HasCurrent && t.ID == v.Current.ID {
 		bg = "selected"
 	}
-	s.plate(r, bg, 10)
-	s.add(Element{Kind: "art", Box: Rect{r.X + 5, r.Y + 5, 48, 48}, Text: t.ID, background: "surface3", radius: 7})
+	s.plate(r, bg, 6)
+	s.plate(Rect{r.X + 60, r.Y + r.H - 1, r.W - 60, 1}, "surface3", 0)
+	s.add(Element{Kind: "art", Box: Rect{r.X + 5, r.Y + 5, 48, 48}, Text: t.ID, background: "surface3", radius: 5})
 	controls := 144
 	if v.Page == "wave" {
 		controls += 36

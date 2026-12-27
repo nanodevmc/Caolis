@@ -91,6 +91,7 @@ type settingRow struct {
 }
 
 func settingsPage(s *Scene, v View, r Rect) int {
+	r.W = min(r.W, 820)
 	var rows []settingRow
 	state := func(b bool) string {
 		if b {
@@ -151,9 +152,30 @@ func settingsPage(s *Scene, v View, r Rect) int {
 		return y
 	}
 	y := r.Y
-	for _, o := range rows {
+	for i, o := range rows {
+		if v.Page == "settings" {
+			section := ""
+			switch i {
+			case 0:
+				section = "interfaceSection"
+			case 4:
+				section = "playbackSection"
+			case 6:
+				section = "recommendationSection"
+			case 9:
+				section = "maintenanceSection"
+			}
+			if section != "" {
+				if i > 0 {
+					y += 16
+				}
+				s.text(Rect{r.X, y, r.W, 26}, tr(v, section), "muted", 14, true, false)
+				y += 30
+			}
+		}
 		b := Rect{r.X, y, r.W, 48}
-		s.plate(b, "surface", 8)
+		s.plate(b, "surface", 4)
+		s.plate(Rect{b.X + 48, b.Y + b.H - 1, b.W - 48, 1}, "surface3", 0)
 		s.add(Element{Kind: "icon", Box: Rect{b.X + 12, b.Y + 10, 28, 28}, Text: o.icon, color: "muted", size: 20})
 		name := tr(v, o.key)
 		if name == o.key {
@@ -167,7 +189,7 @@ func settingsPage(s *Scene, v View, r Rect) int {
 			s.plate(Rect{b.X + b.W - 5, b.Y + 10, 3, 28}, "accent", 1)
 		}
 		s.add(Element{Kind: "target", Box: b, Action: o.action})
-		y += 54
+		y += 48
 	}
 	if v.Page == "outputs" {
 		s.control(Rect{r.X, y, 150, 34}, tr(v, "refresh"), "refresh", "output-refresh", false)

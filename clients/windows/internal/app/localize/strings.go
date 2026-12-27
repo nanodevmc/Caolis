@@ -9,11 +9,15 @@ var words = map[string][2]string{
 
 func init() {
 	for k, v := range map[string][2]string{
-		"qrTooLarge":     {"This profile is too large for a QR code.", "Профиль слишком большой для QR-кода."},
-		"qrRenderFailed": {"Could not display the QR code", "Не удалось показать QR-код"},
-		"localProfile":   {"Local profile", "Локальный профиль"},
-		"profileAbout":   {"Your preferences and listening history stay on this device. Transfer them with an encrypted QR code.", "Предпочтения и история остаются на устройстве. Для переноса используй зашифрованный QR-код."},
-		"createProfile":  {"Create profile", "Создать профиль"}, "editProfile": {"Edit profile", "Изменить профиль"},
+		"interfaceSection":      {"Interface", "Интерфейс"},
+		"playbackSection":       {"Playback", "Воспроизведение"},
+		"recommendationSection": {"Recommendations", "Рекомендации"},
+		"maintenanceSection":    {"Updates and history", "Обновления и история"},
+		"qrTooLarge":            {"This profile is too large for a QR code.", "Профиль слишком большой для QR-кода."},
+		"qrRenderFailed":        {"Could not display the QR code", "Не удалось показать QR-код"},
+		"localProfile":          {"Local profile", "Локальный профиль"},
+		"profileAbout":          {"Your preferences and listening history stay on this device. Transfer them with an encrypted QR code.", "Предпочтения и история остаются на устройстве. Для переноса используй зашифрованный QR-код."},
+		"createProfile":         {"Create profile", "Создать профиль"}, "editProfile": {"Edit profile", "Изменить профиль"},
 		"transferProfile":  {"Profile transfer", "Перенос профиля"},
 		"transferAbout":    {"Import a profile from another device using its QR image or copied data and transfer code.", "Импортируй профиль с другого устройства по QR-изображению или скопированным данным и коду переноса."},
 		"profileListening": {"Listening overview", "Обзор прослушиваний"},

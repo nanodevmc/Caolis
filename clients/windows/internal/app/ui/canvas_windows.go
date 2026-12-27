@@ -44,6 +44,7 @@ type Renderer struct {
 	fonts     map[string]*walk.Font
 	brushes   map[walk.Color]*walk.SolidColorBrush
 	images    map[string]*walk.Bitmap
+	sleeves   map[string]*walk.Bitmap
 	workers   chan struct{}
 	pending   map[string]bool
 	failed    map[string]time.Time
@@ -64,7 +65,7 @@ type ArtData struct {
 
 func NewRenderer(post func(func()), changed func(), find func(string) (ArtData, bool)) (*Renderer, error) {
 	r := &Renderer{Icons: map[string]rune{}, fonts: map[string]*walk.Font{}, brushes: map[walk.Color]*walk.SolidColorBrush{},
-		images: map[string]*walk.Bitmap{}, pending: map[string]bool{}, failed: map[string]time.Time{}, used: map[string]uint64{},
+		images: map[string]*walk.Bitmap{}, sleeves: map[string]*walk.Bitmap{}, pending: map[string]bool{}, failed: map[string]time.Time{}, used: map[string]uint64{},
 		workers: make(chan struct{}, 2), post: post, changed: changed, find: find}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	codes, _ := Assets.ReadFile("assets/MaterialIcons-Regular.codepoints")
@@ -115,6 +116,9 @@ func (r *Renderer) Close() {
 		b.Dispose()
 	}
 	for _, b := range r.images {
+		b.Dispose()
+	}
+	for _, b := range r.sleeves {
 		b.Dispose()
 	}
 	if r.Logo != nil {
@@ -263,6 +267,8 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 			}
 		case "record":
 			record(c, r, e.Box, p, phase)
+		case "sleeve":
+			featureSleeve(c, r, e.Box, p)
 		case "wave":
 			n := min(64, max(12, e.Box.W/8))
 			for i := 0; i < n; i++ {
@@ -352,4 +358,75 @@ func record(c *walk.Canvas, r *Renderer, b Rect, p Palette, angle float64) {
 		cy := y + d/2 + int(math.Sin(angle)*float64(d)*.39)
 		r.Fill(c, Rect{cx - mark/2, cy - mark/2, mark, mark}, p["accent"], mark/2)
 	}
+}
+
+// A record emerging from its printed sleeve. The contour lines are drawn
+// directly in the sleeve's bounds so the artwork remains sharp at every DPI.
+func featureSleeve(c *walk.Canvas, r *Renderer, b Rect, p Palette) {
+	key := fmt.Sprintf("%dx%d:%d:%d:%d", b.W, b.H, p["bg"], p["accent"], p["surface3"])
+	if cached := r.sleeves[key]; cached != nil {
+		_ = c.DrawImageStretched(cached, Wr(b))
+		return
+	}
+	bitmap, err := walk.NewBitmapForDPI(walk.Size{Width: b.W, Height: b.H}, 96)
+	if err != nil {
+		return
+	}
+	canvas, err := walk.NewCanvasFromImage(bitmap)
+	if err != nil {
+		bitmap.Dispose()
+		return
+	}
+	r.Fill(canvas, Rect{0, 0, b.W, b.H}, p["hero"], 0)
+	drawFeatureSleeve(canvas, r, Rect{0, 0, b.W, b.H}, p)
+	canvas.Dispose()
+	if len(r.sleeves) >= 12 {
+		for k, old := range r.sleeves {
+			old.Dispose()
+			delete(r.sleeves, k)
+			break
+		}
+	}
+	r.sleeves[key] = bitmap
+	_ = c.DrawImageStretched(bitmap, Wr(b))
+}
+
+func drawFeatureSleeve(c *walk.Canvas, r *Renderer, b Rect, p Palette) {
+	d := min(b.H-8, b.W*2/3)
+	if d < 24 {
+		return
+	}
+	x, y := b.X+b.W-d-6, b.Y+(b.H-d)/2
+	r.Fill(c, Rect{x, y, d, d}, p["bg"], d/2)
+	groove := colorscheme.Mix(p["bg"], p["muted"], .28)
+	for inset := max(3, d/35); inset < d/2-3; inset += max(3, d/35) {
+		r.Fill(c, Rect{x + inset, y + inset, d - 2*inset, d - 2*inset}, groove, (d-2*inset)/2)
+		r.Fill(c, Rect{x + inset + 1, y + inset + 1, d - 2*inset - 2, d - 2*inset - 2}, p["bg"], (d-2*inset-2)/2)
+	}
+	label := d / 4
+	r.Fill(c, Rect{x + (d-label)/2, y + (d-label)/2, label, label}, p["accent"], label/2)
+	hole := max(3, d/35)
+	r.Fill(c, Rect{x + (d-hole)/2, y + (d-hole)/2, hole, hole}, p["bg"], hole/2)
+	cover := d * 9 / 10
+	sx, sy := b.X+6, b.Y+(b.H-cover)/2
+	r.Fill(c, Rect{sx + 3, sy + 3, cover, cover}, p["bg"], 2)
+	r.Fill(c, Rect{sx, sy, cover, cover}, p["surface3"], 2)
+	ink := colorscheme.Mix(p["surface3"], p["accent"], .78)
+	soft := colorscheme.Mix(p["surface3"], p["accent"], .42)
+	for line := 0; line < 15; line++ {
+		col := soft
+		if line%4 == 0 {
+			col = ink
+		}
+		for px := 5; px < cover-5; px += 2 {
+			t := float64(px) / float64(cover)
+			yy := float64(cover)*(.16+float64(line)*.043) +
+				float64(cover)*.12*math.Sin(t*5.2+float64(line)*.13)
+			py := int(yy)
+			if py >= 4 && py < cover-4 {
+				r.Fill(c, Rect{sx + px, sy + py, 2, max(1, cover/100)}, col, 0)
+			}
+		}
+	}
+	r.Fill(c, Rect{sx + 6, sy + cover - max(5, cover/18), max(8, cover/4), 2}, p["accent"], 0)
 }
