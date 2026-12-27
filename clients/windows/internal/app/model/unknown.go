@@ -4,7 +4,6 @@ import (
 	"context"
 	"math/rand/v2"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/nanodevmc/caolis/internal/domain"
@@ -12,10 +11,63 @@ import (
 )
 
 // These public catalog queries are independent of listening history and ratings.
-var unknownQueries = []string{
-	"ambient", "jazz", "salsa", "bluegrass", "afrobeat", "baroque",
-	"shoegaze", "dub", "flamenco", "synthwave", "folk", "bossa nova",
-	"post rock", "soul", "sitar", "techno", "reggae", "chanson",
+var unknownQueries = [][]string{
+	{"ambient", "synthwave", "techno"},
+	{"jazz", "soul", "bossa nova"},
+	{"bluegrass", "folk", "chanson"},
+	{"salsa", "afrobeat", "reggae"},
+	{"shoegaze", "post rock", "metal"},
+	{"baroque", "sitar", "chamber music"},
+	{"hip hop", "trip hop", "funk"},
+}
+
+func unknownSearches() []string {
+	var queries []string
+	for _, family := range rand.Perm(len(unknownQueries))[:4] {
+		choices := unknownQueries[family]
+		queries = append(queries, choices[rand.IntN(len(choices))])
+	}
+	return queries
+}
+
+// collectUnknown publishes the first useful catalog results promptly while
+// allowing a short window for other providers to contribute.
+func collectUnknown(ctx context.Context, queries []string, settle time.Duration, search func(context.Context, string, string) ([]domain.Track, error)) []domain.Track {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sources := []string{"zaycev", "audius", "archive", "commons"}
+	results := make(chan []domain.Track, len(queries)*len(sources))
+	for _, query := range queries {
+		for _, source := range sources {
+			go func(query, source string) {
+				tracks, _ := search(ctx, query, source)
+				results <- tracks
+			}(query, source)
+		}
+	}
+	var tracks []domain.Track
+	var timer *time.Timer
+	var deadline <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for remaining := len(queries) * len(sources); remaining > 0; remaining-- {
+		select {
+		case part := <-results:
+			tracks = append(tracks, part...)
+			if len(part) > 0 && timer == nil {
+				timer = time.NewTimer(settle)
+				deadline = timer.C
+			}
+		case <-deadline:
+			return tracks
+		case <-ctx.Done():
+			return tracks
+		}
+	}
+	return tracks
 }
 
 // unknownMix gives each performer a turn before repeating one. Explicitly
@@ -91,7 +143,7 @@ func (m *Model) CancelUnknown() {
 }
 
 // PlayUnknown discovers a fresh mix without consulting taste or play counts.
-// If the network is unavailable, the local library is shuffled in the same way.
+// An unavailable catalog does not fall back to the listener's library.
 func (m *Model) PlayUnknown() {
 	if m.Closing {
 		return
@@ -105,21 +157,7 @@ func (m *Model) PlayUnknown() {
 	go func() {
 		timeout, stop := context.WithTimeout(ctx, 22*time.Second)
 		defer stop()
-		queries := rand.Perm(len(unknownQueries))[:4]
-		results := make([][]domain.Track, len(queries))
-		var workers sync.WaitGroup
-		for i, q := range queries {
-			workers.Add(1)
-			go func(i, q int) {
-				defer workers.Done()
-				results[i], _ = m.Remote.Search(timeout, unknownQueries[q])
-			}(i, q)
-		}
-		workers.Wait()
-		var candidates []domain.Track
-		for _, list := range results {
-			candidates = append(candidates, list...)
-		}
+		candidates := collectUnknown(timeout, unknownSearches(), 2*time.Second, m.Remote.SearchSource)
 		m.Post(func() {
 			if m.Closing || ctx.Err() != nil {
 				return
@@ -132,9 +170,6 @@ func (m *Model) PlayUnknown() {
 				return
 			}
 			mix := unknownMix(candidates, m.Stats.IsDisliked)
-			if len(mix) == 0 {
-				mix = unknownMix(m.Local.All(), m.Stats.IsDisliked)
-			}
 			if len(mix) == 0 {
 				m.Notice = localize.Translate("searchFailed", m.Settings.SnapshotPreferences().Language)
 				m.Changed()
