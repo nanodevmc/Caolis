@@ -8,7 +8,6 @@ import (
 	audiodevice "github.com/nanodevmc/caolis/windows/internal/app/audiodevice"
 
 	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 	"github.com/nanodevmc/caolis/windows/internal/app/lyrictext"
 )
 
