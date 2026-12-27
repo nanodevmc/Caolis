@@ -18,6 +18,7 @@ var allowedQuickActions = []string{"like", "queue", "open-app", "settings", "pre
 var allowedThemes = []string{"dark-lime", "dark-ocean", "dark-violet", "dark-amber"}
 
 type Settings struct {
+	UISounds            bool                 `json:"uiSounds"`
 	ArtistRatings       map[string]int       `json:"artistRatings,omitempty"`
 	MusicFolders        []string             `json:"musicFolders"`
 	LikedTrackIDs       []string             `json:"likedTrackIds"`
@@ -39,6 +40,7 @@ type Settings struct {
 
 func Default() Settings {
 	return Settings{
+		UISounds:            true,
 		MusicFolders:        []string{},
 		LikedTrackIDs:       []string{},
 		QuickActions:        []string{"like", "queue", "open-app", "settings"},

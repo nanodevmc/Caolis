@@ -1249,7 +1249,7 @@ func (m *Model) ExportProfile(done func(profile.EncryptedQR, error)) {
 		raw, err := b.Marshal()
 		var qr profile.EncryptedQR
 		if err == nil {
-			qr, err = profile.EncryptQR(raw)
+			qr, err = profile.EncryptPortableQR(raw)
 		}
 		m.Post(func() { done(qr, err) })
 	}()

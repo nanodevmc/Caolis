@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -80,7 +81,16 @@ func TestRenderScenesOffscreen(t *testing.T) {
 	cover := image.NewNRGBA(image.Rect(0, 0, 256, 256))
 	for y := 0; y < 256; y++ {
 		for x := 0; x < 256; x++ {
-			cover.SetNRGBA(x, y, color.NRGBA{R: uint8(x), G: uint8(255 - y), B: uint8((x + y) / 2), A: 255})
+			// Original, synthetic cover for silent visual review.
+			dx, dy := float64(x-112), float64(y-112)
+			r := math.Hypot(dx, dy)
+			light := math.Max(0, 1-r/210)
+			ring := math.Pow((math.Sin(r*.27+dx*.012)+1)/2, 7)
+			cover.SetNRGBA(x, y, color.NRGBA{
+				R: uint8(17 + 45*light + 75*ring*light),
+				G: uint8(23 + 65*light + 110*ring*light),
+				B: uint8(18 + 30*light + 38*ring*light), A: 255,
+			})
 		}
 	}
 	track := domain.Track{ID: "fixture", Title: "Улыбнись (В моих лёгких выросли цветы 2025)", Artist: "Cupsize", Path: "fixture.mp3"}

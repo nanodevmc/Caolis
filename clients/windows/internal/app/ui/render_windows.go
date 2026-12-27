@@ -57,6 +57,7 @@ type Renderer struct {
 	failed     map[string]time.Time
 	qr         *walk.Bitmap
 	qrPayload  string
+	qrModules  int
 	FontPath   string
 	post       func(func())
 	changed    func()
@@ -237,14 +238,15 @@ func (r *Renderer) PrepareProfileQR(payload string) error {
 	if err != nil {
 		return err
 	}
-	bitmap, err := walk.NewBitmapFromImage(code.Image(1024))
+	modules := len(code.Bitmap())
+	bitmap, err := walk.NewBitmapFromImage(code.Image(-8))
 	if err != nil {
 		return err
 	}
 	if r.qr != nil {
 		r.qr.Dispose()
 	}
-	r.qr, r.qrPayload = bitmap, payload
+	r.qr, r.qrPayload, r.qrModules = bitmap, payload, modules
 	return nil
 }
 
@@ -412,9 +414,15 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 				r.Fill(c, Rect{x, e.Box.Y + (e.Box.H-h)/2, max(2, int(step*0.49)), h}, paintColor(e.color), 2)
 			}
 		case "qr":
-			r.Fill(c, e.Box, colorscheme.Hex(0xffffff), 8)
+			r.Fill(c, e.Box, colorscheme.Hex(0xffffff), 0)
 			if r.qr != nil && qr != "" && r.qrPayload == qr {
-				_ = c.DrawImageStretched(r.qr, Wr(e.Box.Inset(12)))
+				// Keep every module the same integer width, including the quiet
+				// zone provided by the encoder. Avoid fractional resampling.
+				n := max(1, r.qrModules)
+				scale := max(1, min(e.Box.W, e.Box.H)/n)
+				size := n * scale
+				b := Rect{e.Box.X + (e.Box.W-size)/2, e.Box.Y + (e.Box.H-size)/2, size, size}
+				_ = c.DrawImageStretched(r.qr, Wr(b))
 			} else if e.Text != "" {
 				_ = c.DrawText(e.Text, r.Font(15, false, false), colorscheme.Hex(0x252525), Wr(e.Box.Inset(16)), walk.TextVCenter|walk.TextCenter|walk.TextWordbreak|walk.TextNoPrefix)
 			}

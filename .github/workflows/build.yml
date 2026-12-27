@@ -13,6 +13,10 @@ on:
         description: Run Windows tests without building an installer
         type: boolean
         default: false
+      windows_visuals:
+        description: Export silent Windows UI review images
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -57,6 +61,17 @@ jobs:
         working-directory: clients/windows
         run: |
           ./scripts/test.ps1
+      - name: Export Windows visual review
+        if: ${{ inputs.windows_visuals }}
+        shell: pwsh
+        working-directory: clients/windows
+        run: ./scripts/export-visuals.ps1 -OutputDirectory (Join-Path $env:GITHUB_WORKSPACE 'visual-qa')
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.windows_visuals }}
+        with:
+          name: Caolis-Windows-Visuals
+          path: visual-qa
+          if-no-files-found: error
       - name: Build Windows
         if: ${{ !inputs.windows_tests_only }}
         shell: pwsh

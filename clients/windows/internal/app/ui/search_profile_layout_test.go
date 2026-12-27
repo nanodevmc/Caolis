@@ -9,7 +9,7 @@ import (
 func TestSearchAndProfileControls(t *testing.T) {
 	for _, width := range []int{720, 900, 1200, 1920} {
 		s := BuildScene(View{Page: "profile", Lang: "ru", Profile: "Nova"}, width, 600)
-		if 2*s.Search.Y+s.Search.H != 2*31+46 {
+		if 2*s.Search.Y+s.Search.H != 2*12+40 {
 			t.Errorf("%d: search edit is not centered in its pill", width)
 		}
 		for _, action := range []string{"profile-edit", "export", "import-qr", "import"} {

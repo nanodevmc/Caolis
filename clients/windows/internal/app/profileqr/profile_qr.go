@@ -57,6 +57,12 @@ func Read(r io.Reader) (string, error) {
 		}
 	}
 	payload := strings.TrimSpace(result.GetText())
+	if IsFrame(payload) {
+		if _, err := parseFrame(payload); err != nil {
+			return "", err
+		}
+		return payload, nil
+	}
 	if len(payload) > 12000 || !(strings.HasPrefix(payload, "caolis-profile:v3:") || strings.HasPrefix(payload, "caolis-profile:v2:")) {
 		return "", errors.New("unsupported profile QR")
 	}

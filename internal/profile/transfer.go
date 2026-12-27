@@ -40,6 +40,16 @@ type EncryptedQR struct {
 // A random content key encrypts the compressed profile and the one-time code
 // derives a separate wrapping key, matching the desktop and Android clients.
 func EncryptQR(value string) (EncryptedQR, error) {
+	return encryptQR(value, maxQRBytes)
+}
+
+// EncryptPortableQR retains the same authenticated v3 envelope while allowing
+// the Windows client to distribute it across several small QR symbols.
+func EncryptPortableQR(value string) (EncryptedQR, error) {
+	return encryptQR(value, maxQRLength)
+}
+
+func encryptQR(value string, limit int) (EncryptedQR, error) {
 	plain, err := decodePlainProfile(value)
 	if err != nil {
 		return EncryptedQR{}, err
@@ -89,7 +99,7 @@ func EncryptQR(value string) (EncryptedQR, error) {
 	packed = append(packed, wrappedKey...)
 	packed = append(packed, encrypted...)
 	encoded := encryptedPrefix + base64.RawURLEncoding.EncodeToString(packed)
-	if len(encoded) > maxQRBytes {
+	if len(encoded) > limit {
 		return EncryptedQR{}, ErrQRTooLarge
 	}
 	return EncryptedQR{Payload: encoded, Code: code}, nil

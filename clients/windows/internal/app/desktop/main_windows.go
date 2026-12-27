@@ -42,6 +42,7 @@ import (
 	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 	"github.com/nanodevmc/caolis/windows/internal/app/miniwindow"
 	"github.com/nanodevmc/caolis/windows/internal/app/outputswitch"
+	"github.com/nanodevmc/caolis/windows/internal/app/profileqr"
 	"github.com/nanodevmc/caolis/windows/internal/app/storage"
 	"github.com/nanodevmc/caolis/windows/internal/app/updater"
 	"github.com/nanodevmc/caolis/windows/internal/app/windowframe"
@@ -76,6 +77,7 @@ func (g *frameGate) post(schedule func(func()), frame func()) bool {
 }
 
 type desktop struct {
+	sounds                      *uiSounds
 	m                           *model.Model
 	main, mini                  *surface
 	edit                        *walk.LineEdit
@@ -86,6 +88,11 @@ type desktop struct {
 	icon                        *walk.Icon
 	intro                       int
 	qrPayload, qrCode           string
+	qrFull                      string
+	qrFrames                    []string
+	qrIndex                     int
+	qrLegacy                    bool
+	qrImport                    profileqr.Collector
 	updateRelease               *releaseinfo.Release
 	updateBusy                  bool
 	updateStatus                string
@@ -224,6 +231,8 @@ func run() error {
 		return err
 	}
 	log.Print("model created")
+	d.sounds = newUISounds()
+	defer d.sounds.close()
 	d.r, err = ui.NewRenderer(post, func() { d.invalidate() }, d.findArt)
 	if err != nil {
 		return err
@@ -309,6 +318,9 @@ func run() error {
 	d.checkUpdates()
 	go d.animate()
 	mw.Show()
+	if d.m.Settings.SnapshotPreferences().UISounds {
+		d.sounds.play("welcome")
+	}
 	_ = d.main.widget.SetFocus()
 	mw.Run()
 	log.Print("message loop ended")
@@ -320,7 +332,7 @@ func run() error {
 func (d *desktop) handleMainClosing(cancel *bool) {
 	// Closing the main window keeps the player available in the tray.
 	// The tray's Exit command is the explicit way to quit.
-	if !d.exiting && d.tray != nil && d.tray.Visible() {
+	if !d.exiting && d.tray != nil && d.tray.Visible() && d.m.Settings.SnapshotPreferences().HideToTrayOnClose {
 		*cancel = true
 		d.main.window.Hide()
 		return
@@ -670,6 +682,9 @@ func (d *desktop) view(mini bool) ui.View {
 	}
 	v.Tray = cfg.HideToTrayOnClose
 	v.Animations = cfg.Animations
+	v.UISounds = cfg.UISounds
+	v.QRPart, v.QRParts, v.QRLegacy = d.qrIndex+1, len(d.qrFrames), d.qrLegacy
+	v.QRCanLegacy = len(d.qrFull) > 0 && len(d.qrFull) <= 2331
 	if page == "profile" {
 		signals := m.ProfileSignals(cfg)
 		v.ProfileLanguages = model.LanguageStats(signals.LanguagePlays, cfg.Language)
@@ -1430,6 +1445,9 @@ func (d *desktop) surfaceAction(s *surface, a string) {
 
 func (d *desktop) action(a string) {
 	m := d.m
+	if d.sounds != nil && m.Settings.SnapshotPreferences().UISounds {
+		d.sounds.action(a)
+	}
 	if strings.HasPrefix(a, "lyric-seek:") && m.Page == "lyrics" {
 		index, err := strconv.Atoi(strings.TrimPrefix(a, "lyric-seek:"))
 		if err != nil || index < 0 || index >= len(m.LyricLines) || m.LyricLines[index].At < 0 {
@@ -1675,6 +1693,14 @@ func (d *desktop) action(a string) {
 		d.changeSetting(func(s *preferences.Settings) { s.Autoplay = !s.Autoplay })
 	case "cycle-animations":
 		d.changeSetting(func(s *preferences.Settings) { s.Animations = ui.NextAnimationMode(s.Animations) })
+	case "toggle-ui-sounds":
+		d.changeSetting(func(s *preferences.Settings) { s.UISounds = !s.UISounds }, func() {
+			if d.m.Settings.SnapshotPreferences().UISounds && d.sounds != nil {
+				d.sounds.play("confirm")
+			}
+		})
+	case "toggle-tray":
+		d.changeSetting(func(s *preferences.Settings) { s.HideToTrayOnClose = !s.HideToTrayOnClose })
 	case "mute":
 		volume := m.Queue.Status().Volume
 		if volume > 0 {
@@ -1705,12 +1731,18 @@ func (d *desktop) action(a string) {
 	case "save-qr":
 		d.saveProfileQR()
 	case "copy-qr":
-		if err := walk.Clipboard().SetText(d.qrPayload); err != nil {
+		if err := walk.Clipboard().SetText(d.qrFull); err != nil {
 			m.Fail(err)
 		} else {
 			m.Notice = localize.Translate("qrCopied", m.Settings.SnapshotPreferences().Language)
 			d.refresh()
 		}
+	case "qr-next":
+		d.showQRFrame(d.qrIndex+1, false)
+	case "qr-prev":
+		d.showQRFrame(d.qrIndex-1, false)
+	case "qr-legacy":
+		d.showQRFrame(0, !d.qrLegacy)
 	}
 }
 func (d *desktop) changeSetting(f func(*preferences.Settings), after ...func()) {
@@ -1774,16 +1806,39 @@ func (d *desktop) exportProfile() {
 			d.m.Fail(err)
 			return
 		}
-		if err := d.r.PrepareProfileQR(q.Payload); err != nil {
+		frames, err := profileqr.Split(q.Payload)
+		if err != nil || len(frames) == 0 {
+			d.m.Notice = localize.Translate("qrTooLarge", d.m.Settings.SnapshotPreferences().Language)
+			d.refresh()
+			return
+		}
+		if err := d.r.PrepareProfileQR(frames[0]); err != nil {
 			log.Printf("render profile QR: %v", err)
 			d.m.Notice = localize.Translate("qrRenderFailed", d.m.Settings.SnapshotPreferences().Language)
 			d.refresh()
 			return
 		}
-		d.qrPayload = q.Payload
+		d.qrFull, d.qrFrames, d.qrIndex, d.qrLegacy = q.Payload, frames, 0, false
+		d.qrPayload = frames[0]
 		d.qrCode = q.Code
 		d.m.GoPage("qr")
 	})
+}
+
+func (d *desktop) showQRFrame(index int, legacy bool) {
+	if index < 0 || index >= len(d.qrFrames) || legacy && len(d.qrFull) > 2331 {
+		return
+	}
+	payload := d.qrFrames[index]
+	if legacy {
+		payload = d.qrFull
+	}
+	if err := d.r.PrepareProfileQR(payload); err != nil {
+		d.m.Fail(err)
+		return
+	}
+	d.qrIndex, d.qrLegacy, d.qrPayload = index, legacy, payload
+	d.refresh()
 }
 func (d *desktop) importProfile() {
 	lang := d.m.Settings.SnapshotPreferences().Language
