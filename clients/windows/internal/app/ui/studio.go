@@ -118,8 +118,8 @@ func pageContent(s *Scene, v View, a Rect) int {
 	switch v.Page {
 	case "home":
 		y = recordFeature(s, v, Rect{a.X, y, a.W, min(196, max(92, a.H/2))}) + 16
-		s.text(Rect{a.X, y, a.W - 190, 30}, tr(v, "forYou"), "text", 21, true, false)
-		s.control(Rect{a.X + a.W - 180, y, 180, 30}, tr(v, "playUnknown"), "explore", "play-unknown", false)
+		s.text(Rect{a.X, y, a.W - 250, 30}, tr(v, "forYou"), "text", 21, true, false)
+		s.control(Rect{a.X + a.W - 240, y, 240, 32}, tr(v, "playUnknown"), "explore", "play-unknown", false)
 		y += 40
 	case "wave":
 		s.control(Rect{a.X, y, 220, 36}, tr(v, "playWave"), "play_arrow", "play-wave", true)
@@ -165,11 +165,12 @@ func pageContent(s *Scene, v View, a Rect) int {
 
 func recordFeature(s *Scene, v View, r Rect) int {
 	s.plate(r, "hero", 16)
-	s.plate(Rect{r.X + 20, r.Y + 20, 28, 3}, "accent", 1)
 	compact := r.H < 140
 	top := r.Y + 30
 	if compact {
 		top = r.Y + 12
+	} else {
+		s.plate(Rect{r.X + 20, r.Y + 20, 28, 3}, "accent", 1)
 	}
 	right := min(r.H-20, 210)
 	if !compact && r.W > 650 {
@@ -181,6 +182,9 @@ func recordFeature(s *Scene, v View, r Rect) int {
 	s.text(Rect{r.X + 20, top, r.W - 40, 22}, tr(v, "wave"), "accent", 14, true, false)
 	if !compact {
 		s.text(Rect{r.X + 20, top + 24, max(120, r.W-right-52), 38}, tr(v, "waveTitle"), "text", 24, true, false)
+		if r.H >= 170 {
+			s.text(Rect{r.X + 20, top + 63, max(120, r.W-right-52), 24}, tr(v, "forYouSub"), "muted", 15, false, false)
+		}
 	}
 	s.control(Rect{r.X + 20, r.Y + r.H - 46, min(230, r.W-40), 34}, tr(v, "playWave"), "play_arrow", "play-wave", true)
 	return r.Y + r.H

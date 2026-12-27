@@ -266,7 +266,7 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 		case "wave":
 			n := min(64, max(12, e.Box.W/8))
 			for i := 0; i < n; i++ {
-				amp := .15
+				amp := .15 + .35*math.Pow(math.Sin(float64(i)*.19), 2)
 				if playing {
 					amp = wave.FastAmplitude(levels[i*64/n])
 				}

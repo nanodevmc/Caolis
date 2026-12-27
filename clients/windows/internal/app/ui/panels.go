@@ -41,7 +41,7 @@ func profilePage(s *Scene, v View, r Rect) int {
 	s.add(Element{Kind: "icon", Box: Rect{r.X + 16, r.Y + 18, 40, 40}, Text: "account_circle", color: "accent", size: 38})
 	s.text(Rect{r.X + 68, r.Y + 12, r.W - 84, 32}, name, "text", 21, true, false)
 	s.text(Rect{r.X + 68, r.Y + 44, r.W - 84, 22}, tr(v, "localProfile"), "muted", 14, false, false)
-	s.control(Rect{r.X + 68, r.Y + 68, 180, 28}, tr(v, map[bool]string{true: "editProfile", false: "createProfile"}[v.Profile != ""]), "edit", "profile-edit", true)
+	s.control(Rect{r.X + 68, r.Y + 68, 260, 28}, tr(v, map[bool]string{true: "editProfile", false: "createProfile"}[v.Profile != ""]), "edit", "profile-edit", true)
 	y := r.Y + 112
 	s.text(Rect{r.X, y, r.W, 30}, tr(v, "transferProfile"), "text", 19, true, false)
 	y += 36
@@ -59,7 +59,7 @@ func profilePage(s *Scene, v View, r Rect) int {
 	s.text(Rect{r.X + 16, y + 8, r.W - 32, 26}, tr(v, "profileListening"), "text", 18, true, false)
 	s.text(Rect{r.X + 16, y + 36, r.W/2 - 24, 24}, fmt.Sprint(v.ProfilePlays)+" · "+tr(v, "profilePlays"), "accent", 15, true, false)
 	s.text(Rect{r.X + r.W/2, y + 36, r.W/2 - 16, 24}, fmt.Sprint(v.ProfileTracks)+" · "+tr(v, "profileTracks"), "accent", 15, true, false)
-	s.control(Rect{r.X + 16, y + 80, 230, 34}, tr(v, "statistics"), "analytics", "page:statistics", false)
+	s.control(Rect{r.X + 16, y + 80, 300, 34}, tr(v, "statistics"), "analytics", "page:statistics", false)
 	y += 144
 	for _, g := range []struct {
 		k      string
