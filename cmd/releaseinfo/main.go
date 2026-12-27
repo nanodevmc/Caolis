@@ -5,7 +5,7 @@ import (
 	"os"
 
 	caolis "github.com/nanodevmc/caolis"
-	"github.com/nanodevmc/caolis/internal/releaseinfo"
+	"github.com/nanodevmc/caolis/core/releaseinfo"
 )
 
 func main() {

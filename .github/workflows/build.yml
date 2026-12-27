@@ -109,26 +109,26 @@ jobs:
         run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0' 'ndk;27.2.12479018'
       - name: Build shared library
         run: |
-          mkdir -p android/app/libs
+          mkdir -p clients/android/app/libs
           mkdir -p "$RUNNER_TEMP/caolis-go-tools"
           go build -o "$RUNNER_TEMP/caolis-go-tools/gobind" golang.org/x/mobile/cmd/gobind
           export PATH="$RUNNER_TEMP/caolis-go-tools:$PATH"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-          go tool gomobile bind -target android -androidapi 26 -javapkg com.caolis -ldflags '-s -w -extldflags=-Wl,-z,max-page-size=16384' -o android/app/libs/caolis-core.aar ./mobile/core
-          CAOLIS_ANDROID_AAR="$PWD/android/app/libs/caolis-core.aar" go test ./mobile/core -run '^TestAndroidAARPageAlignment$' -count=1
+          go tool gomobile bind -target android -androidapi 26 -javapkg com.caolis -ldflags '-s -w -extldflags=-Wl,-z,max-page-size=16384' -o clients/android/app/libs/caolis-core.aar ./bindings/android
+          CAOLIS_ANDROID_AAR="$PWD/clients/android/app/libs/caolis-core.aar" go test ./bindings/android -run '^TestAndroidAARPageAlignment$' -count=1
       - name: Test Android
-        working-directory: android
+        working-directory: clients/android
         run: bash ./gradlew testDebugUnitTest --no-daemon
       - name: Build debug APK
         if: ${{ !inputs.release }}
-        working-directory: android
+        working-directory: clients/android
         run: |
           bash ./gradlew assembleDebug --no-daemon
-          mkdir -p ../dist
-          cp app/build/outputs/apk/debug/*.apk ../dist/Caolis-Android.apk
+          mkdir -p ../../dist
+          cp app/build/outputs/apk/debug/*.apk ../../dist/Caolis-Android.apk
       - name: Build signed release APK
         if: ${{ inputs.release }}
-        working-directory: android
+        working-directory: clients/android
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           CAOLIS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -144,8 +144,8 @@ jobs:
           trap 'rm -f -- "$CAOLIS_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$CAOLIS_KEYSTORE_PATH"
           bash ./gradlew assembleRelease --no-daemon
-          mkdir -p ../dist
-          cp app/build/outputs/apk/release/*.apk ../dist/Caolis-Android.apk
+          mkdir -p ../../dist
+          cp app/build/outputs/apk/release/*.apk ../../dist/Caolis-Android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Caolis-Android

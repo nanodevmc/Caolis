@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 	"github.com/nanodevmc/caolis/windows/internal/app/audiodevice"
 	"github.com/nanodevmc/caolis/windows/internal/app/lyrictext"
 )

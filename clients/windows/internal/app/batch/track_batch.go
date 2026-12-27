@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 )
 
 // Group fast provider pages so they cannot flood the UI message queue.

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/listening"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/listening"
 )
 
 func TestDislikeAdvancesAndRemovesCurrentTrack(t *testing.T) {

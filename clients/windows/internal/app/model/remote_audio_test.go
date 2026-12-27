@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 )
 
 // Generate silent PCM fixtures without opening any audio device.

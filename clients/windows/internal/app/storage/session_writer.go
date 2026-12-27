@@ -4,7 +4,7 @@ import (
 	"log"
 	"sync"
 
-	"github.com/nanodevmc/caolis/internal/player"
+	"github.com/nanodevmc/caolis/core/player"
 )
 
 type sessionPersistence interface {

@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/nanodevmc/caolis/internal/audiofeatures"
+	"github.com/nanodevmc/caolis/core/audiofeatures"
 )
 
 var (

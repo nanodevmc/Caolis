@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/maintenance"
+	"github.com/nanodevmc/caolis/core/maintenance"
 )
 
 const cleanupHour = 12

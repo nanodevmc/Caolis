@@ -1,8 +1,8 @@
 package queue
 
 import (
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/player"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/player"
 )
 
 // resolveSessionQueue preserves the selected occurrence when missing files are

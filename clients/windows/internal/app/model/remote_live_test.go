@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/online"
+	"github.com/nanodevmc/caolis/core/online"
 )
 
 // Opt in to a real provider check with CAOLIS_LIVE_TEST=1.

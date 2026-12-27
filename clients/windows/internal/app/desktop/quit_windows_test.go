@@ -17,7 +17,7 @@ import (
 
 	"github.com/lxn/walk"
 
-	"github.com/nanodevmc/caolis/internal/player"
+	"github.com/nanodevmc/caolis/core/player"
 	"github.com/nanodevmc/caolis/windows/internal/app/lifecycle"
 	"github.com/nanodevmc/caolis/windows/internal/app/storage"
 )

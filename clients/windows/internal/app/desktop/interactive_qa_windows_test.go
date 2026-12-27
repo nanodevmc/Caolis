@@ -23,11 +23,11 @@ import (
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/lyrics"
-	"github.com/nanodevmc/caolis/internal/online"
-	"github.com/nanodevmc/caolis/internal/player"
-	"github.com/nanodevmc/caolis/internal/preferences"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/lyrics"
+	"github.com/nanodevmc/caolis/core/online"
+	"github.com/nanodevmc/caolis/core/player"
+	"github.com/nanodevmc/caolis/core/preferences"
 )
 
 // TestInteractiveVisualQA opens an isolated copy of the real Windows surface.

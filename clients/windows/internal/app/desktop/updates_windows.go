@@ -12,7 +12,7 @@ import (
 
 	caolis "github.com/nanodevmc/caolis"
 
-	"github.com/nanodevmc/caolis/internal/releaseinfo"
+	"github.com/nanodevmc/caolis/core/releaseinfo"
 	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 )
 

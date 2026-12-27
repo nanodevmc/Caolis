@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/nanodevmc/caolis/internal/lyrics"
+	"github.com/nanodevmc/caolis/core/lyrics"
 )
 
 type Line struct {

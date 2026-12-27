@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/nanodevmc/caolis/internal/profile"
+	"github.com/nanodevmc/caolis/core/profile"
 )
 
 func TestProfileQRImageRoundTrip(t *testing.T) {

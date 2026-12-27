@@ -5,8 +5,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/searchquery"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/searchquery"
 )
 
 // Normalize library metadata once per catalog revision, rather than once per

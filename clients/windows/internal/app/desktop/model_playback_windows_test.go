@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/player"
-	"github.com/nanodevmc/caolis/internal/preferences"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/player"
+	"github.com/nanodevmc/caolis/core/preferences"
 )
 
 func PlaybackModel(t *testing.T) *model.Model {

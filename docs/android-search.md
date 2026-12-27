@@ -27,5 +27,5 @@ The lyrics dialog lets you edit the title and artist. Synchronized lines are
 shown when available. External services can be unavailable or lack a match.
 
 Run the optional live catalog checks with
-`$env:CAOLIS_LIVE_TEST='1'; go test ./internal/online -run TestLiveCatalogSources -count=1 -v`.
+`$env:CAOLIS_LIVE_TEST='1'; go test ./core/online -run TestLiveCatalogSources -count=1 -v`.
 Ordinary Go tests use local HTTP servers and require no network.

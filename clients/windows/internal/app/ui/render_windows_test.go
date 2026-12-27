@@ -23,7 +23,7 @@ import (
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 	"github.com/nanodevmc/caolis/windows/internal/app/artwork"
 	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 )

@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 )
 
 func bottomDeck(s *Scene, v View, w, h, height int) {

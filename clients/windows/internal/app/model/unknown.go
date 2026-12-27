@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 )
 

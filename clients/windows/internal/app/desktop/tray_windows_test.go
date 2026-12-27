@@ -3,7 +3,7 @@
 package desktop
 
 import (
-	"github.com/nanodevmc/caolis/internal/preferences"
+	"github.com/nanodevmc/caolis/core/preferences"
 	model "github.com/nanodevmc/caolis/windows/internal/app/model"
 	ui "github.com/nanodevmc/caolis/windows/internal/app/ui"
 )

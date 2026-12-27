@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/preferences"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/preferences"
 )
 
 func TestRescanIgnoresStaleResultsAndRemovesDeletedFiles(t *testing.T) {

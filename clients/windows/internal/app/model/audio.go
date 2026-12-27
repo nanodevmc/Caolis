@@ -20,7 +20,7 @@ import (
 	"github.com/gopxl/beep/v2/vorbis"
 	"github.com/gopxl/beep/v2/wav"
 
-	"github.com/nanodevmc/caolis/internal/online"
+	"github.com/nanodevmc/caolis/core/online"
 	"github.com/nanodevmc/caolis/windows/internal/app/audiostream"
 	"github.com/nanodevmc/caolis/windows/internal/app/decoder"
 )

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/recommend"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/recommend"
 )
 
 type recommendationKey struct {

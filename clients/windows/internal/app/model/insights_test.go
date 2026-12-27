@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 	"github.com/nanodevmc/caolis/windows/internal/app/artwork"
 	"github.com/nanodevmc/caolis/windows/internal/app/wave"
 )

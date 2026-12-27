@@ -10,7 +10,7 @@ import (
 
 	"github.com/lxn/walk"
 
-	"github.com/nanodevmc/caolis/internal/profile"
+	"github.com/nanodevmc/caolis/core/profile"
 	"github.com/nanodevmc/caolis/windows/internal/app/colorscheme"
 	"github.com/nanodevmc/caolis/windows/internal/app/profileqr"
 )

@@ -5,9 +5,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/listening"
-	"github.com/nanodevmc/caolis/internal/recommend"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/listening"
+	"github.com/nanodevmc/caolis/core/recommend"
 	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 )
 

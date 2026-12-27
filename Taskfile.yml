@@ -52,24 +52,24 @@ tasks:
     desc: Build the shared Android library
     platforms: [windows]
     sources:
-      - internal/**/*.go
-      - mobile/core/**/*.go
+      - core/**/*.go
+      - bindings/android/**/*.go
       - version.go
       - version.txt
       - changelog.txt
       - go.mod
       - go.sum
-      - android/build-core.ps1
+      - clients/android/build-core.ps1
     generates:
-      - android/app/libs/caolis-core.aar
+      - clients/android/app/libs/caolis-core.aar
     cmds:
-      - powershell -NoProfile -ExecutionPolicy Bypass -File android/build-core.ps1
+      - powershell -NoProfile -ExecutionPolicy Bypass -File clients/android/build-core.ps1
 
   android:test:
     desc: Test the Android client
     platforms: [windows]
     deps: [android:core]
-    dir: android
+    dir: clients/android
     cmds:
       - cmd /d /c gradlew.bat testDebugUnitTest --no-daemon {{default "" .GRADLE_ARGS}}
 
@@ -77,6 +77,6 @@ tasks:
     desc: Build the Android debug APK
     platforms: [windows]
     deps: [android:core]
-    dir: android
+    dir: clients/android
     cmds:
       - cmd /d /c gradlew.bat assembleDebug --no-daemon {{default "" .GRADLE_ARGS}}

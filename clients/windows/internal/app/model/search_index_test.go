@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/library"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/library"
 )
 
 func TestSearchIndexTracksCatalogChanges(t *testing.T) {

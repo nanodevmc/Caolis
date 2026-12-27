@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/audiofeatures"
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/preferences"
+	"github.com/nanodevmc/caolis/core/audiofeatures"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/preferences"
 )
 
 // Representative large library with a populated audio profile and feature cache.

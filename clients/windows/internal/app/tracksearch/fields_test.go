@@ -5,7 +5,7 @@ package tracksearch
 import (
 	"testing"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 )
 
 func TestFieldSearchFiltersLocalAndOnlineTracks(t *testing.T) {

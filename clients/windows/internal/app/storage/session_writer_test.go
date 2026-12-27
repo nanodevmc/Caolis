@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/player"
+	"github.com/nanodevmc/caolis/core/player"
 )
 
 type blockedSessionStore struct {

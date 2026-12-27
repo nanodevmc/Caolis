@@ -6,7 +6,7 @@ import (
 
 	"github.com/gopxl/beep/v2"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 )
 
 // trackPrefetch is managed on the UI thread. Each job opens a stream in the

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/audiofeatures"
-	"github.com/nanodevmc/caolis/internal/preferences"
-	"github.com/nanodevmc/caolis/internal/profile"
+	"github.com/nanodevmc/caolis/core/audiofeatures"
+	"github.com/nanodevmc/caolis/core/preferences"
+	"github.com/nanodevmc/caolis/core/profile"
 )
 
 func TestImportedAudioProfileSurvivesNextMeasurement(t *testing.T) {

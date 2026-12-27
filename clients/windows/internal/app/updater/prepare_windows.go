@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/nanodevmc/caolis/internal/releaseinfo"
+	"github.com/nanodevmc/caolis/core/releaseinfo"
 )
 
 //go:embed apply-update.ps1

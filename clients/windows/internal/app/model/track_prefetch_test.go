@@ -9,7 +9,7 @@ import (
 
 	"github.com/gopxl/beep/v2"
 
-	"github.com/nanodevmc/caolis/internal/domain"
+	"github.com/nanodevmc/caolis/core/domain"
 )
 
 type prefetchTestDecoder struct {

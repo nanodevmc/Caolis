@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nanodevmc/caolis/internal/profile"
+	"github.com/nanodevmc/caolis/core/profile"
 )
 
 func TestCompactTransferRoundTrip(t *testing.T) {

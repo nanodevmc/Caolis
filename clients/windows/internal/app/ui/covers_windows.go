@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/lxn/walk"
-	"github.com/nanodevmc/caolis/internal/library"
-	"github.com/nanodevmc/caolis/internal/netcache"
+	"github.com/nanodevmc/caolis/core/library"
+	"github.com/nanodevmc/caolis/core/netcache"
 	"github.com/nanodevmc/caolis/windows/internal/app/artwork"
 )
 

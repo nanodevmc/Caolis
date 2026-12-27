@@ -13,6 +13,15 @@
   English · <a href="README.ru.md">Русский</a> · In development
 </p>
 
+
+## Repository layout
+
+- `clients/windows/` ? Windows application and installer.
+- `clients/android/` ? Android application.
+- `core/` ? shared Go packages.
+- `bindings/android/` ? Go bindings for the Android library.
+- `cmd/` ? repository command-line tools.
+
 ## Listen your way
 
 Caolis brings local music and online discovery into one player. Your library,

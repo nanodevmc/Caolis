@@ -1,8 +1,8 @@
 package ui
 
 import (
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/lyrics"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/lyrics"
 	"github.com/nanodevmc/caolis/windows/internal/app/localize"
 	"github.com/nanodevmc/caolis/windows/internal/app/lyrictext"
 	model "github.com/nanodevmc/caolis/windows/internal/app/model"

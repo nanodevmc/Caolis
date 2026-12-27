@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/player"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/player"
 )
 
 func TestUnknownMixDeduplicatesAcrossProviders(t *testing.T) {

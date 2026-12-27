@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nanodevmc/caolis/internal/domain"
-	"github.com/nanodevmc/caolis/internal/lyrics"
-	"github.com/nanodevmc/caolis/internal/player"
+	"github.com/nanodevmc/caolis/core/domain"
+	"github.com/nanodevmc/caolis/core/lyrics"
+	"github.com/nanodevmc/caolis/core/player"
 )
 
 type pendingLyrics struct {
