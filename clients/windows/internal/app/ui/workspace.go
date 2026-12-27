@@ -190,7 +190,7 @@ func artistWorkspace(s *Scene, v View, r Rect, compact bool) int {
 	s.add(Element{Kind: "art", Box: Rect{r.X + 12, r.Y + 10, art, art}, Text: "artist:" + v.Artist, background: "surface3", radius: 10})
 	tx := r.X + art + 28
 	tw := max(1, r.X+r.W-tx-12)
-	s.add(Element{Kind: "text", Box: Rect{tx, r.Y + 8, tw, h - 36}, Text: summary, color: "muted", size: 15, wrap: true})
+	s.add(Element{Kind: "text", Box: Rect{tx, r.Y + 8, tw, h - 40}, Text: summary, color: "muted", size: 15, wrap: true})
 	if v.ArtistURL != "" {
 		s.button(Rect{tx, r.Y + h - 30, min(180, tw), 24}, tr(v, "openWiki"), "open_in_new", "artist-link", false)
 	}

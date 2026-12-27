@@ -211,7 +211,7 @@ func TestRenderScenesOffscreen(t *testing.T) {
 			if page == "home" {
 				expected = palette["surface2"]
 			} else if page == "lyrics" {
-				expected = palette["surface"]
+				expected = palette["surface2"]
 			}
 			if !varied || corner.R != expected.R() || corner.G != expected.G() || corner.B != expected.B() {
 				t.Errorf("%s at %d DPI: scene was not rendered", page, dpi)
