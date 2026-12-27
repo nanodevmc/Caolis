@@ -25,9 +25,6 @@ func Colors(theme string) Palette {
 	for k, v := range m {
 		p[k] = Hex(v)
 	}
-	p["lyric-near"] = Mix(p["surface"], p["text"], 0.72)
-	p["lyric-mid"] = Mix(p["surface"], p["text"], 0.56)
-	p["lyric-far"] = Mix(p["surface"], p["text"], 0.42)
 	return p
 }
 

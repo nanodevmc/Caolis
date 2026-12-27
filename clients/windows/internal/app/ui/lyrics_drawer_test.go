@@ -59,19 +59,20 @@ func TestTimedLyricsCanSeekAndFade(t *testing.T) {
 		LyricLines: []lyrictext.Line{{At: 0, Text: "first"}, {At: 10, Text: "current"}, {At: 20, Text: "next"}, {At: 30, Text: "far"}, {At: 35, Text: "last"}}}
 	for _, width := range []int{720, 1024, 1366} {
 		s := BuildScene(v, width, 720)
-		colors := map[string]string{}
+		fades := map[string]float64{}
 		for _, e := range s.Items[s.drawerStart:] {
 			if e.Kind != "lyric-line" {
 				continue
 			}
-			colors[e.Action] = e.color
+			fades[e.Action] = e.fade
 			a, _ := s.Hit(e.Box.X+e.Box.W/2, e.Box.Y+e.Box.H/2)
 			if a != e.Action {
 				t.Fatalf("width %d: %s covered by %s", width, e.Action, a)
 			}
 		}
-		if colors["lyric-seek:1"] != "text" || colors["lyric-seek:2"] != "lyric-near" || colors["lyric-seek:4"] != "lyric-mid" {
-			t.Fatalf("width %d: unexpected colors %v", width, colors)
+		if fades["lyric-seek:1"] != 0 || fades["lyric-seek:2"] <= 0 ||
+			fades["lyric-seek:3"] <= fades["lyric-seek:2"] || fades["lyric-seek:4"] <= fades["lyric-seek:3"] {
+			t.Fatalf("width %d: unexpected fades %v", width, fades)
 		}
 	}
 }

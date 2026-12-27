@@ -30,21 +30,11 @@ func activeLyricIndex(lines []lyrictext.Line, position float64) int {
 	return sort.Search(len(lines), func(i int) bool { return lines[i].At > position }) - 1
 }
 
-func lyricDistanceColor(index, active int) string {
-	if active < 0 {
-		return "muted"
-	}
-	distance := max(index-active, active-index)
-	switch {
-	case distance == 0:
-		return "text"
-	case distance <= 1:
-		return "lyric-near"
-	case distance <= 3:
-		return "lyric-mid"
-	default:
-		return "lyric-far"
-	}
+// Lyric distance fades smoothly across the entire drawer. The floor keeps
+// distant lines readable, including when the active line is off screen.
+func lyricDistanceFade(distance, visibleRows int) float64 {
+	radius := math.Max(3, float64(visibleRows)*0.28)
+	return 0.72 * (1 - math.Exp(-float64(max(0, distance))/radius))
 }
 
 func timedLyricElement(e Element, index int, rows []lyricDisplayLine, starts []int, lines []lyrictext.Line, duration float64) Element {

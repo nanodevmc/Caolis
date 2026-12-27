@@ -47,3 +47,20 @@ func TestBottomPlayerControlsDoNotOverlapAtCompactWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestArtistSummaryLeavesRoomForLink(t *testing.T) {
+	summary := strings.Repeat("A long artist description with details. ", 12)
+	s := BuildScene(View{Page: "artist", Artist: "Artist", ArtistSummary: summary, ArtistURL: "https://example.com"}, 1000, 1200)
+	var text, link Rect
+	for _, e := range s.Items {
+		if e.Text == summary {
+			text = e.Box
+		}
+		if e.Action == "artist-link" {
+			link = e.Box
+		}
+	}
+	if text.H <= 63 || link.Y < text.Y+text.H {
+		t.Fatalf("summary and link overlap or are clipped: %+v %+v", text, link)
+	}
+}

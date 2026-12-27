@@ -312,7 +312,14 @@ func BuildScene(v View, w, h int) Scene {
 				if v.LyricLines[line.source].At >= 0 {
 					if v.LyricFollows {
 						e = timedLyricElement(e, i, rows, starts, v.LyricLines, v.Duration)
-						e.color = lyricDistanceColor(line.source, active)
+						activeRow := 0
+						if active >= 0 && active < len(starts) {
+							activeRow = starts[active]
+						}
+						if line.source != active {
+							e.fade = lyricDistanceFade(max(i-activeRow, activeRow-i), visible)
+						}
+						e.color, e.fadeBg = "text", "surface"
 					}
 					e.Action = fmt.Sprintf("lyric-seek:%d", line.source)
 				}
@@ -763,13 +770,15 @@ func BuildScene(v View, w, h int) Scene {
 				cy += cardH + linkH + 10
 			}
 		} else {
-			cardH := 96
+			baseH := 96
 			if h >= 680 {
-				cardH = 112
+				baseH = 112
 			}
-			artSize := cardH - 20
+			artSize := baseH - 20
 			textX := content.X + artSize + 24
 			textW := content.X + content.W - textX - 12
+			lines, _ := wrapLyrics([]lyrictext.Line{{Text: v.ArtistSummary}}, textW, 15)
+			cardH := max(baseH, len(lines)*20+49)
 			s.panel(Rect{content.X, cy, content.W, cardH}, "surface2", 16)
 			s.add(Element{Kind: "art", Box: Rect{content.X + 10, cy + 10, artSize, artSize}, Text: "artist:" + v.Artist, background: "surface3", radius: 12})
 			s.add(Element{Kind: "text", Box: Rect{textX, cy + 9, textW, cardH - 49}, Text: v.ArtistSummary, color: "text", size: 15, wrap: true})
