@@ -128,6 +128,16 @@ func NewModel(root string, post func(func()), changed func()) (*Model, error) {
 			return nil, err
 		}
 	}
+	if settings.Snapshot().WindowsTrayRevision < 1 {
+		if err := settings.Update(func(s *preferences.Settings) {
+			// Restore close-to-tray once for installations with the old
+			// setting disabled. Subsequent choices remain untouched.
+			s.HideToTrayOnClose = true
+			s.WindowsTrayRevision = 1
+		}); err != nil {
+			return nil, err
+		}
+	}
 	stats, err := listening.Open(filepath.Join(root, "listening.json"))
 	if err != nil {
 		return nil, err

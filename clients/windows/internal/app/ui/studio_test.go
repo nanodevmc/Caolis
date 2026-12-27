@@ -99,3 +99,18 @@ func TestStudioProfileRequiresIdentityForExport(t *testing.T) {
 		}
 	}
 }
+
+func TestStudioCenteredGeometry(t *testing.T) {
+	for _, w := range []int{800, 1200, 1920, 2560} {
+		s := BuildScene(View{Page: "home", HasCurrent: true, Duration: 180}, w, 720)
+		a := s.ScrollArea
+		if abs := a.X - (w - a.X - a.W); abs < -1 || abs > 1 {
+			t.Errorf("%d: unequal content gutters: %+v", w, a)
+		}
+		for _, e := range s.Items {
+			if e.Action == "seek" && (e.Box.X*2+e.Box.W < w-2 || e.Box.X*2+e.Box.W > w+2) {
+				t.Errorf("%d: seek bar is not centered: %+v", w, e.Box)
+			}
+		}
+	}
+}

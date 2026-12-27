@@ -32,31 +32,33 @@ var gdi = syscall.NewLazyDLL("gdi32.dll")
 
 type Palette = colorscheme.Palette
 type Renderer struct {
-	Icons     map[string]rune
-	Logo      *walk.Bitmap
-	FontPath  string
-	Lookup    func(context.Context, string, string, string) string
-	find      func(string) (ArtData, bool)
-	post      func(func())
-	changed   func()
-	ctx       context.Context
-	cancel    context.CancelFunc
-	fonts     map[string]*walk.Font
-	brushes   map[walk.Color]*walk.SolidColorBrush
-	images    map[string]*walk.Bitmap
-	sleeves   map[string]*walk.Bitmap
-	workers   chan struct{}
-	pending   map[string]bool
-	failed    map[string]time.Time
-	used      map[string]uint64
-	tick      uint64
-	closed    bool
-	qr        *walk.Bitmap
-	qrPayload string
-	qrModules int
-	waveClock func() time.Time
-	levels    [64]float64
-	lastWave  time.Time
+	Icons      map[string]rune
+	Logo       *walk.Bitmap
+	FontPath   string
+	Lookup     func(context.Context, string, string, string) string
+	find       func(string) (ArtData, bool)
+	post       func(func())
+	changed    func()
+	ctx        context.Context
+	cancel     context.CancelFunc
+	fonts      map[string]*walk.Font
+	brushes    map[walk.Color]*walk.SolidColorBrush
+	images     map[string]*walk.Bitmap
+	sleeves    map[string]*walk.Bitmap
+	shapes     map[shapeKey]*walk.Bitmap
+	shapeBytes int
+	workers    chan struct{}
+	pending    map[string]bool
+	failed     map[string]time.Time
+	used       map[string]uint64
+	tick       uint64
+	closed     bool
+	qr         *walk.Bitmap
+	qrPayload  string
+	qrModules  int
+	waveClock  func() time.Time
+	levels     [64]float64
+	lastWave   time.Time
 }
 type ArtData struct {
 	Data                                      []byte
@@ -65,7 +67,7 @@ type ArtData struct {
 
 func NewRenderer(post func(func()), changed func(), find func(string) (ArtData, bool)) (*Renderer, error) {
 	r := &Renderer{Icons: map[string]rune{}, fonts: map[string]*walk.Font{}, brushes: map[walk.Color]*walk.SolidColorBrush{},
-		images: map[string]*walk.Bitmap{}, sleeves: map[string]*walk.Bitmap{}, pending: map[string]bool{}, failed: map[string]time.Time{}, used: map[string]uint64{},
+		images: map[string]*walk.Bitmap{}, sleeves: map[string]*walk.Bitmap{}, shapes: map[shapeKey]*walk.Bitmap{}, pending: map[string]bool{}, failed: map[string]time.Time{}, used: map[string]uint64{},
 		workers: make(chan struct{}, 2), post: post, changed: changed, find: find}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	codes, _ := Assets.ReadFile("assets/MaterialIcons-Regular.codepoints")
@@ -121,6 +123,9 @@ func (r *Renderer) Close() {
 	for _, b := range r.sleeves {
 		b.Dispose()
 	}
+	for _, b := range r.shapes {
+		b.Dispose()
+	}
 	if r.Logo != nil {
 		r.Logo.Dispose()
 	}
@@ -165,10 +170,68 @@ func (r *Renderer) Fill(c *walk.Canvas, b Rect, col walk.Color, radius int) {
 	}
 	radius = min(radius, min(b.W, b.H)/2)
 	if radius > 0 {
+		if r.smoothShape(c, b, col, radius) {
+			return
+		}
 		_ = c.FillRoundedRectangle(brush, Wr(b), walk.Size{Width: 2 * radius, Height: 2 * radius})
 	} else {
 		_ = c.FillRectangle(brush, Wr(b))
 	}
+}
+
+type shapeKey struct {
+	W, H, Radius, DPI int
+	Color             walk.Color
+}
+
+// GDI's rounded rectangles have hard edges. Cache coverage at the target
+// pixel size so borders and transport controls stay smooth at every scale.
+func (r *Renderer) smoothShape(c *walk.Canvas, b Rect, col walk.Color, radius int) bool {
+	pixels := walk.RectangleFrom96DPI(Wr(b), c.DPI())
+	w, h := pixels.Width, pixels.Height
+	if w <= 0 || h <= 0 || w*h > 1000000 {
+		return false
+	}
+	rad := min(min(w, h)/2, max(1, walk.IntFrom96DPI(radius, c.DPI())))
+	key := shapeKey{w, h, rad, c.DPI(), col}
+	if bitmap := r.shapes[key]; bitmap != nil {
+		return c.DrawImageStretched(bitmap, Wr(b)) == nil
+	}
+	im := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			coverage := 16
+			if (x < rad || x >= w-rad) && (y < rad || y >= h-rad) {
+				coverage = 0
+				for sy := 0; sy < 4; sy++ {
+					for sx := 0; sx < 4; sx++ {
+						px, py := float64(x)+(float64(sx)+.5)/4, float64(y)+(float64(sy)+.5)/4
+						dx := max(float64(rad)-px, px-float64(w-rad), 0)
+						dy := max(float64(rad)-py, py-float64(h-rad), 0)
+						if dx*dx+dy*dy <= float64(rad*rad) {
+							coverage++
+						}
+					}
+				}
+			}
+			i := im.PixOffset(x, y)
+			im.Pix[i], im.Pix[i+1], im.Pix[i+2], im.Pix[i+3] = col.R(), col.G(), col.B(), byte(coverage*255/16)
+		}
+	}
+	bitmap, err := walk.NewBitmapFromImageForDPI(im, c.DPI())
+	if err != nil {
+		return false
+	}
+	if r.shapeBytes+w*h*4 > 32*1024*1024 || len(r.shapes) >= 512 {
+		for k, old := range r.shapes {
+			old.Dispose()
+			delete(r.shapes, k)
+		}
+		r.shapeBytes = 0
+	}
+	r.shapes[key] = bitmap
+	r.shapeBytes += w * h * 4
+	return c.DrawImageStretched(bitmap, Wr(b)) == nil
 }
 func (r *Renderer) PrepareProfileQR(payload string) error {
 	if payload == "" {
@@ -360,15 +423,17 @@ func record(c *walk.Canvas, r *Renderer, b Rect, p Palette, angle float64) {
 	}
 }
 
-// A record emerging from its printed sleeve. The contour lines are drawn
-// directly in the sleeve's bounds so the artwork remains sharp at every DPI.
+// Render the sleeve at twice the device resolution, then average the pixels.
+// This also smooths the curved print lines on 100% displays.
 func featureSleeve(c *walk.Canvas, r *Renderer, b Rect, p Palette) {
-	key := fmt.Sprintf("%dx%d:%d:%d:%d", b.W, b.H, p["bg"], p["accent"], p["surface3"])
+	key := fmt.Sprintf("%dx%d:%d:%d:%d:%d", b.W, b.H, c.DPI(), p["bg"], p["accent"], p["surface3"])
 	if cached := r.sleeves[key]; cached != nil {
 		_ = c.DrawImageStretched(cached, Wr(b))
 		return
 	}
-	bitmap, err := walk.NewBitmapForDPI(walk.Size{Width: b.W, Height: b.H}, 96)
+	pixel := walk.RectangleFrom96DPI(Wr(b), c.DPI())
+	w, h := pixel.Width, pixel.Height
+	bitmap, err := walk.NewBitmapForDPI(walk.Size{Width: w * 2, Height: h * 2}, 96)
 	if err != nil {
 		return
 	}
@@ -377,9 +442,32 @@ func featureSleeve(c *walk.Canvas, r *Renderer, b Rect, p Palette) {
 		bitmap.Dispose()
 		return
 	}
-	r.Fill(canvas, Rect{0, 0, b.W, b.H}, p["hero"], 0)
-	drawFeatureSleeve(canvas, r, Rect{0, 0, b.W, b.H}, p)
+	r.Fill(canvas, Rect{0, 0, w * 2, h * 2}, p["hero"], 0)
+	drawFeatureSleeve(canvas, r, Rect{0, 0, w * 2, h * 2}, p)
 	canvas.Dispose()
+	source, err := bitmap.ToImage()
+	bitmap.Dispose()
+	if err != nil {
+		return
+	}
+	down := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			var red, green, blue uint32
+			for dy := 0; dy < 2; dy++ {
+				for dx := 0; dx < 2; dx++ {
+					r, g, b, _ := source.At(2*x+dx, 2*y+dy).RGBA()
+					red, green, blue = red+r, green+g, blue+b
+				}
+			}
+			i := down.PixOffset(x, y)
+			down.Pix[i], down.Pix[i+1], down.Pix[i+2], down.Pix[i+3] = byte(red/4>>8), byte(green/4>>8), byte(blue/4>>8), 255
+		}
+	}
+	bitmap, err = walk.NewBitmapFromImageForDPI(down, c.DPI())
+	if err != nil {
+		return
+	}
 	if len(r.sleeves) >= 12 {
 		for k, old := range r.sleeves {
 			old.Dispose()

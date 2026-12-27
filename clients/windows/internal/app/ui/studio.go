@@ -38,7 +38,8 @@ func BuildScene(v View, w, h int) Scene {
 		dock = 92
 		bottomDeck(&s, v, w, h, dock)
 	}
-	area := Rect{24, 124, max(1, w-48), max(1, h-124-dock-12)}
+	contentW := min(1120, max(1, w-48))
+	area := Rect{(w - contentW) / 2, 124, contentW, max(1, h-124-dock-12)}
 	start := len(s.Items)
 	bottom := pageContent(&s, v, area)
 	s.scrollFrom(start, area, v.Scroll, bottom)
@@ -64,7 +65,10 @@ func header(s *Scene, v View, w int) {
 func navigation(s *Scene, v View, w int) {
 	s.plate(Rect{0, 64, w, 48}, "surface", 0)
 	s.plate(Rect{0, 111, w, 1}, "surface3", 0)
-	x := 20
+	x := max(20, (w-672)/2)
+	if w < 700 {
+		x = 20
+	}
 	for _, n := range []struct {
 		page, icon string
 		width      int
@@ -170,7 +174,7 @@ func pageContent(s *Scene, v View, a Rect) int {
 func recordFeature(s *Scene, v View, r Rect) int {
 	s.plate(r, "hero", 12)
 	compact := r.H < 140
-	top := r.Y + 24
+	top := r.Y + max(16, (r.H-144)/2)
 	if compact {
 		top = r.Y + 12
 	}
@@ -187,7 +191,11 @@ func recordFeature(s *Scene, v View, r Rect) int {
 			s.text(Rect{r.X + 24, top + 70, textW, 24}, tr(v, "forYouSub"), "muted", 15, false, false)
 		}
 	}
-	s.control(Rect{r.X + 24, r.Y + r.H - 48, min(230, r.W-artW-48), 36}, tr(v, "playWave"), "play_arrow", "play-wave", true)
+	buttonY := min(r.Y+r.H-44, top+104)
+	if compact {
+		buttonY = r.Y + r.H - 48
+	}
+	s.control(Rect{r.X + 24, buttonY, min(230, r.W-artW-48), 36}, tr(v, "playWave"), "play_arrow", "play-wave", true)
 	return r.Y + r.H
 }
 

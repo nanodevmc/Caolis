@@ -18,6 +18,7 @@ var allowedQuickActions = []string{"like", "queue", "open-app", "settings", "pre
 var allowedThemes = []string{"dark-ink", "dark-lime", "dark-ocean", "dark-violet", "dark-amber"}
 
 type Settings struct {
+	WindowsTrayRevision  int                  `json:"windowsTrayRevision,omitempty"`
 	WindowsThemeRevision int                  `json:"windowsThemeRevision,omitempty"`
 	UISounds             bool                 `json:"uiSounds"`
 	ArtistRatings        map[string]int       `json:"artistRatings,omitempty"`

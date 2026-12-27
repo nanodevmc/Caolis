@@ -244,7 +244,10 @@ func run() error {
 	iconPath := filepath.Join(filepath.Dir(d.r.FontPath), "caolis.ico")
 	b, _ := ui.Assets.ReadFile("assets/caolis.ico")
 	_ = os.WriteFile(iconPath, b, 0600)
-	d.icon, _ = walk.NewIconFromFile(iconPath)
+	d.icon, err = walk.NewIconFromFile(iconPath)
+	if err != nil {
+		log.Printf("load tray icon: %v", err)
+	}
 	if d.icon != nil {
 		_ = mw.SetIcon(d.icon)
 		defer d.icon.Dispose()
@@ -332,9 +335,18 @@ func run() error {
 func (d *desktop) handleMainClosing(cancel *bool) {
 	// Closing the main window keeps the player available in the tray.
 	// The tray's Exit command is the explicit way to quit.
-	if !d.exiting && d.tray != nil && d.tray.Visible() && d.m.Settings.SnapshotPreferences().HideToTrayOnClose {
+	if !d.exiting && d.m != nil && d.m.Settings.SnapshotPreferences().HideToTrayOnClose {
 		*cancel = true
-		d.main.window.Hide()
+		if d.tray == nil || !d.tray.Visible() {
+			d.setupTray()
+		}
+		if d.tray != nil && d.tray.Visible() {
+			d.main.window.Hide()
+		} else {
+			// Keep the window recoverable if Explorer cannot show the icon.
+			log.Print("tray unavailable; minimizing instead of closing")
+			win.ShowWindow(d.main.window.Handle(), win.SW_MINIMIZE)
+		}
 		return
 	}
 	d.beginExit()

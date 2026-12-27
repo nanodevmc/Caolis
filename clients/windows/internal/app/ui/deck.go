@@ -14,9 +14,9 @@ func bottomDeck(s *Scene, v View, w, h, height int) {
 	s.text(Rect{92, b.Y + 14, left - 86, 30}, domain.TrackSearchTitle(v.Current.Title), "text", 17, true, false)
 	s.text(Rect{92, b.Y + 44, left - 86, 24}, v.Current.Artist, "muted", 13, false, false)
 	s.add(Element{Kind: "target", Box: Rect{12, b.Y + 8, left - 12, 72}, Action: "full"})
-	cx := (left + w - 154) / 2
+	cx := w / 2
 	deckControls(s, v, cx, b.Y+7)
-	span := min(400, max(80, w-left-186))
+	span := min(400, max(80, 2*min(cx-left-8, w-154-cx-8)))
 	s.seek(Rect{cx - span/2, b.Y + 52, span, 20}, v)
 	for i, a := range []struct{ icon, action string }{{"lyrics", "toggle-lyrics"}, {"queue_music", "queue"}, {"picture_in_picture_alt", "mini"}} {
 		s.icon(Rect{w - 116 + i*36, b.Y + 24, 32, 36}, a.icon, a.action, a.action == "toggle-lyrics" && v.Page == "lyrics")
@@ -70,7 +70,7 @@ func compactDeck(s *Scene, v View, w, h int) {
 
 func listeningRoom(s *Scene, v View, w, h int) {
 	s.icon(Rect{16, 12, 40, 40}, "arrow_back", "back", false)
-	s.text(Rect{64, 12, w - 160, 40}, tr(v, "now"), "muted", 15, true, true)
+	s.text(Rect{0, 12, w, 40}, tr(v, "now"), "muted", 15, true, true)
 	s.icon(Rect{w - 84, 12, 36, 40}, DislikeIcon(v.Current.Disliked), "dislike-current", v.Current.Disliked)
 	s.icon(Rect{w - 44, 12, 36, 40}, likeIcon(v.Current.Liked), "like-current", v.Current.Liked)
 	if !v.HasCurrent {
@@ -109,23 +109,30 @@ func roomControls(s *Scene, v View, r Rect) {
 		s.add(Element{Kind: "wave", Box: Rect{r.X, y, r.W, 28}, Text: "player", color: "accent"})
 		y += extra
 	}
-	s.add(Element{Kind: "text", Box: Rect{r.X, y, r.W, th}, Text: title, color: "text", size: size, bold: true, wrap: true})
+	s.add(Element{Kind: "text", Box: Rect{r.X, y, r.W, th}, Text: title, color: "text", size: size, bold: true, wrap: true, center: true})
 	y += th
 	x := r.X
-	for _, name := range domain.ArtistNames(v.Current) {
+	names := domain.ArtistNames(v.Current)
+	width := 0
+	for _, name := range names {
+		width += max(24, len([]rune(name))*8+8) + 8
+	}
+	x += max(0, (r.W-width)/2)
+	for _, name := range names {
 		width := min(max(24, len([]rune(name))*8+8), r.X+r.W-x)
 		if width < 16 {
 			break
 		}
-		s.add(Element{Kind: "text", Box: Rect{x, y, width, 24}, Text: name, color: "muted", size: 15, Action: "artist:" + name})
+		s.add(Element{Kind: "text", Box: Rect{x, y, width, 24}, Text: name, color: "muted", size: 15, center: true, Action: "artist:" + name})
 		x += width + 8
 	}
 	y += 30
 	if !v.lyricsOpen && y+36+70 <= r.Y+r.H {
-		s.control(Rect{r.X, y, 150, 30}, tr(v, "lyrics"), "lyrics", "lyrics", false)
+		lx := r.X + (r.W-150)/2
+		s.control(Rect{lx, y, 150, 30}, tr(v, "lyrics"), "lyrics", "lyrics", false)
 		y += 36
 	}
-	cx := r.X + 64
+	cx := r.X + r.W/2
 	s.icon(Rect{cx - 70, y, 34, 36}, "skip_previous", "previous", false)
 	s.control(Rect{cx - 20, y - 2, 40, 40}, "", playIcon(v), "toggle", true)
 	s.icon(Rect{cx + 36, y, 34, 36}, "skip_next", "next", false)
