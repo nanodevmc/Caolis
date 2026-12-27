@@ -12,10 +12,11 @@ import (
 type recommendationKey struct {
 	catalog, settings, listening, discovery uint64
 	current                                 string
+	waveArtists                             string
 }
 
 func (m *Model) recommendationKey() recommendationKey {
-	return recommendationKey{m.Local.Revision(), m.Settings.Revision(), m.Stats.Revision(), m.discoveryRevision, m.Queue.Status().CurrentID}
+	return recommendationKey{m.Local.Revision(), m.Settings.Revision(), m.Stats.Revision(), m.discoveryRevision, m.Queue.Status().CurrentID, strings.Join(m.WaveArtists, "\x00")}
 }
 
 // Fetch a small set of artist samples only when My Wave is opened.
@@ -174,7 +175,8 @@ func (m *Model) buildRecommendations(current domain.Track, discovered []domain.T
 		}
 	}
 	ranked := recommend.Rank(playable, recommend.Signals{
-		EarlyTrackSkips: s.EarlyTrackSkips, EarlyGenreSkips: s.EarlyGenreSkips,
+		BalanceCurrentCredits: true,
+		EarlyTrackSkips:       s.EarlyTrackSkips, EarlyGenreSkips: s.EarlyGenreSkips,
 		EarlyArtistSkips: s.EarlyArtistSkips,
 		ArtistRatings:    cfg.ArtistRatings, PreferredArtists: artists, PreferredGenres: genres,
 		ArtistPlayCounts: s.ArtistPlays, GenrePlayCounts: s.GenrePlays, LanguagePlayCounts: s.LanguagePlays,

@@ -97,8 +97,10 @@ func addProfilePage(s *Scene, v View, area Rect) int {
 	s.button(Rect{x + pad, y + statsH - 43, min(inner, 320), 32}, t("statistics"), "analytics", "page:statistics", false)
 	y += statsH + 10
 	if v.Notice != "" {
-		s.label(Rect{x + pad, y, inner, 26}, v.Notice, "muted", 13, false, false)
-		y += 28
+		lines := titleLineCount(v.Notice, inner, 13)
+		height := max(26, lines*18+4)
+		label(Rect{x + pad, y, inner, height}, v.Notice, "muted", 13, false)
+		y += height + 2
 	}
 	return y
 }

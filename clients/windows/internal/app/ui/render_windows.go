@@ -384,6 +384,17 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 				b := Rect{e.Box.X + (e.Box.W-sz)/2, e.Box.Y + (e.Box.H-sz)/2, sz, sz}
 				_ = c.DrawText(string(glyph), r.Font(sz, false, true), p["accent"], Wr(b), walk.TextVCenter|walk.TextCenter|walk.TextSingleLine)
 			}
+		case "ambient":
+			// A small, quiet motion signature in the toolbar.
+			const bars = 24
+			step := float64(e.Box.W) / bars
+			for i := 0; i < bars; i++ {
+				t := float64(i) / float64(bars-1)
+				envelope := math.Sin(t * math.Pi)
+				amp := 0.25 + 0.75*envelope*math.Abs(math.Sin(t*8+phase))
+				height := max(2, int(float64(e.Box.H)*amp))
+				r.Fill(c, Rect{e.Box.X + int(float64(i)*step), e.Box.Y + (e.Box.H-height)/2, max(1, int(step*0.45)), height}, paintColor(e.color), 1)
+			}
 		case "wave":
 			count := min(64, max(12, e.Box.W/9))
 			step := float64(e.Box.W) / float64(count)

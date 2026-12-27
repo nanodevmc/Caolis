@@ -43,8 +43,11 @@ func feedbackHash(parts ...string) uint64 {
 
 // spreadLiked gives each liked artist a turn, even when their catalogs differ
 // in size. Collaboration tracks count as a turn for every credited artist.
-func spreadLiked(tracks []RankedTrack, ratings map[string]int, current string) []RankedTrack {
+func spreadLiked(tracks []RankedTrack, ratings map[string]int, current string, preferScore bool) []RankedTrack {
 	sort.SliceStable(tracks, func(i, j int) bool {
+		if preferScore && tracks[i].Score != tracks[j].Score {
+			return tracks[i].Score > tracks[j].Score
+		}
 		return feedbackHash(current, tracks[i].Track.ID) < feedbackHash(current, tracks[j].Track.ID)
 	})
 	type group struct {
@@ -130,7 +133,7 @@ func applyArtistFeedback(ranked []RankedTrack, signals Signals) []RankedTrack {
 			other = append(other, item)
 		}
 	}
-	liked = spreadLiked(liked, ratings, signals.CurrentTrack)
+	liked = spreadLiked(liked, ratings, signals.CurrentTrack, signals.BalanceCurrentCredits)
 	result := make([]RankedTrack, 0, len(liked)+len(other))
 	// Ranking runs again after each track. Rotate the first liked slot so
 	// refreshing the queue cannot postpone it indefinitely.

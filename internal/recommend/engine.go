@@ -9,25 +9,27 @@ import (
 )
 
 type Signals struct {
-	EarlyTrackSkips    map[string]float64
-	EarlyGenreSkips    map[string]float64
-	EarlyArtistSkips   map[string]float64
-	ArtistRatings      map[string]int
-	PreferredArtists   map[string]bool
-	PreferredGenres    map[string]bool
-	ArtistPlayCounts   map[string]int
-	GenrePlayCounts    map[string]int
-	LanguagePlayCounts map[string]int
-	TrackPlayCounts    map[string]int
-	TrackSkipCounts    map[string]int
-	RecentlyPlayed     map[string]bool
-	CurrentTrack       string
-	CurrentArtists     []string
-	AudioProfile       []float32
-	DislikedTracks     map[string]bool
-	DislikedArtists    map[string]int
-	DislikedGenres     map[string]int
-	DislikedLanguages  map[string]int
+	// BalanceCurrentCredits keeps collaborators represented after artist feedback.
+	BalanceCurrentCredits bool
+	EarlyTrackSkips       map[string]float64
+	EarlyGenreSkips       map[string]float64
+	EarlyArtistSkips      map[string]float64
+	ArtistRatings         map[string]int
+	PreferredArtists      map[string]bool
+	PreferredGenres       map[string]bool
+	ArtistPlayCounts      map[string]int
+	GenrePlayCounts       map[string]int
+	LanguagePlayCounts    map[string]int
+	TrackPlayCounts       map[string]int
+	TrackSkipCounts       map[string]int
+	RecentlyPlayed        map[string]bool
+	CurrentTrack          string
+	CurrentArtists        []string
+	AudioProfile          []float32
+	DislikedTracks        map[string]bool
+	DislikedArtists       map[string]int
+	DislikedGenres        map[string]int
+	DislikedLanguages     map[string]int
 }
 
 // WithDislikes adds reversible, explicit feedback to the ranking signals.
@@ -262,6 +264,9 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		recent[0] = e.artists
 		copy(entries[1:best+1], entries[:best])
 		entries = entries[1:]
+	}
+	if signals.BalanceCurrentCredits {
+		return mixCurrentArtists(applyArtistFeedback(ranked, signals), signals)
 	}
 	return applyArtistFeedback(mixCurrentArtists(ranked, signals), signals)
 }

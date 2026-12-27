@@ -9,6 +9,10 @@ on:
         description: Build only the Windows client
         type: boolean
         default: false
+      windows_tests_only:
+        description: Run Windows tests without building an installer
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -36,6 +40,7 @@ jobs:
           install: mingw-w64-ucrt-x86_64-gcc
           add-to-path: true
       - name: Install NSIS
+        if: ${{ !inputs.windows_tests_only }}
         shell: pwsh
         run: |
           $nsis = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'NSIS\makensis.exe'
@@ -47,15 +52,21 @@ jobs:
         run: go run ./cmd/releaseinfo check
       - name: Test shared code
         run: go test -count=1 ./...
-      - name: Test and build Windows
+      - name: Test Windows
         shell: pwsh
         working-directory: clients/windows
         run: |
           ./scripts/test.ps1
+      - name: Build Windows
+        if: ${{ !inputs.windows_tests_only }}
+        shell: pwsh
+        working-directory: clients/windows
+        run: |
           ./scripts/build-client.ps1
           ./scripts/build-installer.ps1
           ./scripts/test-installer.ps1
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.windows_tests_only }}
         with:
           name: Caolis-Windows
           path: |

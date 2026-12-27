@@ -11,6 +11,7 @@ import (
 import (
 	"errors"
 	"log"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -118,6 +119,7 @@ type desktop struct {
 	lyricLayout                 ui.LyricLayoutCache
 	lastVolume                  float64
 	playbackActive              atomic.Bool
+	ambientEnabled              atomic.Bool
 	frames                      frameGate
 	searchQueued                bool
 	transition                  *playerTransition
@@ -854,6 +856,7 @@ func (d *desktop) refresh() {
 	d.refreshSurface(d.mini)
 	d.updateTrayLanguage()
 	d.playbackActive.Store(d.main.view.Playing && !d.main.view.Loading)
+	d.ambientEnabled.Store(d.animationsEnabled())
 	if d.edit != nil {
 		b := d.main.scene.Search
 		visible := b.W > 0 && b.H > 0 && d.transition == nil && d.drawer == nil
@@ -889,6 +892,23 @@ func (d *desktop) invalidate() {
 	}
 	if d.mini != nil && d.mini.widget != nil {
 		_ = d.mini.widget.Invalidate()
+	}
+}
+
+func (d *desktop) invalidateMotion() {
+	if d.main == nil || d.main.widget == nil {
+		return
+	}
+	dpi := max(96, d.main.widget.DPI())
+	for _, e := range d.main.scene.Items {
+		// The home wave also moves while idle. During playback its PCM
+		// updates are handled by invalidatePlayback instead.
+		if e.Kind != "ambient" && !(e.Kind == "wave" && e.Text != "player" && !d.playbackActive.Load()) {
+			continue
+		}
+		b := e.Box
+		r := win.RECT{Left: int32(b.X * dpi / 96), Top: int32(b.Y * dpi / 96), Right: int32((b.X + b.W) * dpi / 96), Bottom: int32((b.Y + b.H) * dpi / 96)}
+		win.InvalidateRect(d.main.widget.Handle(), &r, false)
 	}
 }
 
@@ -1090,6 +1110,9 @@ func (d *desktop) animate() {
 			d.main.window.Synchronize(d.checkUpdates)
 		case <-outputs.C:
 			d.main.window.Synchronize(func() {
+				if !d.exiting {
+					d.ambientEnabled.Store(d.animationsEnabled())
+				}
 				if !d.exiting && d.audioEnabled && d.m.Audio == nil && time.Since(d.lastAudioInit) >= 30*time.Second {
 					d.initAudio()
 				}
@@ -1098,14 +1121,21 @@ func (d *desktop) animate() {
 				}
 			})
 		case <-t.C:
-			if !d.playbackActive.Load() {
+			if !d.playbackActive.Load() && (!d.ambientEnabled.Load() || !win.IsWindowVisible(d.main.window.Handle()) || win.IsIconic(d.main.window.Handle())) {
 				continue
 			}
 			d.frames.post(d.main.window.Synchronize, func() {
-				if d.exiting || !d.playbackActive.Load() {
+				if d.exiting {
 					return
 				}
 				now := time.Now()
+				if d.ambientEnabled.Load() && win.IsWindowVisible(d.main.window.Handle()) && !win.IsIconic(d.main.window.Handle()) {
+					d.phase = float64(now.UnixMilli()%(6000)) / 6000 * 2 * math.Pi
+					d.invalidateMotion()
+				}
+				if !d.playbackActive.Load() {
+					return
+				}
 				before := d.m.Position
 				beforeLevels := d.m.Levels
 				d.m.Tick()
@@ -1114,7 +1144,6 @@ func (d *desktop) animate() {
 					d.refresh()
 				}
 				if playing {
-					d.phase = float64(now.UnixMilli()%100000) / 350
 					d.invalidatePlayback(before, beforeLevels != d.m.Levels)
 				}
 				if now.Sub(d.lastSave) > 5*time.Second && before != d.m.Position {
@@ -1138,6 +1167,7 @@ func (d *desktop) startShutdown() <-chan struct{} {
 	close(d.stop)
 	log.Print("shutdown started")
 	d.m.Closing = true
+	d.m.CancelUnknown()
 	d.m.RefreshPrefetch()
 	d.playbackActive.Store(false)
 	if d.m.Audio != nil {
@@ -1625,6 +1655,8 @@ func (d *desktop) action(a string) {
 		d.refresh()
 	case "play-wave":
 		d.playWave()
+	case "play-unknown":
+		m.PlayUnknown()
 	case "folder":
 		dlg := walk.FileDialog{Title: localize.Translate("folder", m.Settings.SnapshotPreferences().Language)}
 		ok, err := dlg.ShowBrowseFolder(d.main.window)

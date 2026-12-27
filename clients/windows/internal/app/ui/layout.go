@@ -329,6 +329,9 @@ func BuildScene(v View, w, h int) Scene {
 		return s
 	}
 	if v.Page == "full" || v.Page == "qr" {
+		if v.Page == "full" {
+			s.add(Element{Kind: "ambient", Box: Rect{w/2 - 36, 10, 72, 8}, color: "accent"})
+		}
 		s.flatButton(Rect{22, 22, 44, 44}, "arrow_back", "back", false)
 		title := t("now")
 		if v.Page == "full" && v.Loading {
@@ -492,6 +495,11 @@ func BuildScene(v View, w, h int) Scene {
 	ww := w - x - margin
 	s.panel(Rect{x, 14, ww, bodyBottom - 20}, "surface", 24)
 	s.panel(Rect{x + 26, 31, min(440, ww-180), 46}, "surface2", 23)
+	ambientY := 79
+	if compact {
+		ambientY = 18
+	}
+	s.add(Element{Kind: "ambient", Box: Rect{x + ww - 148, ambientY, 128, 10}, color: "accent"})
 	s.add(Element{Kind: "icon", Box: Rect{x + 42, 43, 22, 22}, Text: "search", color: "muted", size: 20})
 	// A single-line Windows EDIT aligns its text to the top of its bounds.
 	// Center the control's text line inside the painted search pill.
@@ -632,6 +640,9 @@ func BuildScene(v View, w, h int) Scene {
 				}
 				cy += heroH + 16
 			}
+			// A separate entry keeps discovery available without starting My Wave.
+			s.button(Rect{content.X, cy, min(250, content.W), 36}, t("playUnknown"), "explore", "play-unknown", false)
+			cy += 48
 		}
 		if !compact || content.H >= 240 {
 			s.label(Rect{content.X, cy, content.W, 28}, t("forYou"), "text", 22, true, false)
@@ -728,15 +739,29 @@ func BuildScene(v View, w, h int) Scene {
 	}
 	if v.Page == "artist" {
 		if h < 480 {
-			s.panel(Rect{content.X, cy, content.W, 50}, "surface2", 12)
-			s.add(Element{Kind: "art", Box: Rect{content.X + 7, cy + 7, 36, 36}, Text: "artist:" + v.Artist, background: "surface3", radius: 7})
-			linkW := 0
-			if v.ArtistURL != "" {
-				linkW = 100
-				s.button(Rect{content.X + content.W - 106, cy + 9, 100, 32}, t("wiki"), "", "artist-link", false)
+			if strings.TrimSpace(v.ArtistSummary) == "" {
+				s.panel(Rect{content.X, cy, content.W, 50}, "surface2", 12)
+				s.add(Element{Kind: "art", Box: Rect{content.X + 7, cy + 7, 36, 36}, Text: "artist:" + v.Artist, background: "surface3", radius: 7})
+				if v.ArtistURL != "" {
+					s.button(Rect{content.X + content.W - 106, cy + 9, 100, 32}, t("wiki"), "", "artist-link", false)
+				}
+				cy += 54
+			} else {
+				summaryW := max(1, content.W-64)
+				lines, _ := wrapLyrics([]lyrictext.Line{{Text: v.ArtistSummary}}, summaryW, 13)
+				cardH := max(50, len(lines)*18+16)
+				linkH := 0
+				if v.ArtistURL != "" {
+					linkH = 36
+				}
+				s.panel(Rect{content.X, cy, content.W, cardH + linkH}, "surface2", 12)
+				s.add(Element{Kind: "art", Box: Rect{content.X + 7, cy + 7, 36, 36}, Text: "artist:" + v.Artist, background: "surface3", radius: 7})
+				if v.ArtistURL != "" {
+					s.button(Rect{content.X + 50, cy + cardH, 100, 30}, t("wiki"), "", "artist-link", false)
+				}
+				s.add(Element{Kind: "text", Box: Rect{content.X + 50, cy + 8, summaryW, cardH - 12}, Text: v.ArtistSummary, color: "muted", size: 13, wrap: true})
+				cy += cardH + linkH + 10
 			}
-			s.label(Rect{content.X + 50, cy + 8, max(1, content.W-58-linkW), 34}, v.ArtistSummary, "muted", 13, false, false)
-			cy += 54
 		} else {
 			cardH := 96
 			if h >= 680 {
@@ -923,7 +948,7 @@ func addBottomPlayer(s *Scene, v View, w, h, bottom int) {
 	r := Rect{14, h - bottom - 12, w - 28, bottom}
 	s.playerBounds, s.playerStart = r, len(s.Items)
 	s.panel(r, "surface2", 22)
-	if v.narrowPane {
+	if v.narrowPane || w < 760 {
 		s.add(Element{Kind: "art", Box: Rect{r.X + 10, r.Y + 10, 42, 42}, Text: v.Current.ID, background: "surface3", radius: 9})
 		labelW := max(30, w-260)
 		s.label(Rect{r.X + 60, r.Y + 8, labelW, 24}, domain.TrackSearchTitle(v.Current.Title), "text", 14, true, false)
@@ -973,8 +998,14 @@ func addCompactFullPlayer(s *Scene, v View, w, h int) {
 	if !v.lyricsOpen {
 		buttonH = 38
 	}
-	art := max(64, min(300, min(w-48, h-264-buttonH)))
-	total := art + 26 + 32 + 24 + buttonH + 50 + 24 + 16
+	title := domain.TrackSearchTitle(v.Current.Title)
+	lines, _ := wrapLyrics([]lyrictext.Line{{Text: title}}, w-48, 22)
+	titleH := 30
+	if len(lines) > 1 && h >= 440 {
+		titleH = 56
+	}
+	art := max(64, min(300, min(w-48, h-264-buttonH-(titleH-30))))
+	total := art + 26 + titleH + 24 + buttonH + 50 + 24 + 16
 	y := max(74, (h+66-total)/2)
 	if v.HasCurrent {
 		s.add(Element{Kind: "art", Box: Rect{(w - art) / 2, y, art, art}, Text: v.Current.ID, background: "surface2", radius: 16})
@@ -984,8 +1015,8 @@ func addCompactFullPlayer(s *Scene, v View, w, h int) {
 	y += art + 8
 	s.add(Element{Kind: "wave", Box: Rect{24, y, w - 48, 18}, Text: "player", color: "accent"})
 	y += 22
-	s.add(Element{Kind: "text", Box: Rect{24, y, w - 48, 30}, Text: domain.TrackSearchTitle(v.Current.Title), color: "text", size: 22, bold: true, center: true})
-	y += 30
+	s.add(Element{Kind: "text", Box: Rect{24, y, w - 48, titleH}, Text: title, color: "text", size: 22, bold: true, center: true, wrap: titleH > 30})
+	y += titleH
 	s.label(Rect{24, y, w - 48, 22}, v.Current.Artist, "muted", 15, false, true)
 	y += 24
 	if !v.lyricsOpen {

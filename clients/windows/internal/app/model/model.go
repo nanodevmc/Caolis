@@ -100,6 +100,7 @@ type Model struct {
 	Levels                                              [64]float64
 	Scroll                                              int
 	SearchCancel, LoadCancel, ArtistCancel, LyricCancel context.CancelFunc
+	unknownCancel                                       context.CancelFunc
 	ScanCancel                                          context.CancelFunc
 	loadID, searchID, artistID, LyricID, scanID         int
 	restored                                            player.Session
@@ -590,6 +591,7 @@ func (m *Model) Play(t domain.Track, list []domain.Track) {
 }
 
 func (m *Model) PlayAt(t domain.Track, list []domain.Track, position float64) {
+	m.CancelUnknown()
 	previous, hadPrevious := m.Current()
 	if m.Stats != nil && m.Stats.IsDisliked(t.ID) {
 		return
@@ -856,6 +858,7 @@ func (m *Model) rememberOnline(t domain.Track) {
 }
 
 func (m *Model) Toggle() {
+	m.CancelUnknown()
 	if m.Loading {
 		return
 	}
@@ -879,6 +882,7 @@ func (m *Model) Toggle() {
 }
 
 func (m *Model) Step(previous bool) {
+	m.CancelUnknown()
 	m.step(previous, true)
 }
 

@@ -77,15 +77,21 @@ func LyricVisualStep(e Element, position float64) int {
 // Reuse wrapped rows across scrolls, playback updates and repaint requests.
 type LyricLayoutCache struct {
 	id, width, count int
+	source           *lyrictext.Line
 	Rows             []lyricDisplayLine
 	Starts           []int
 }
 
 func (c *LyricLayoutCache) Prepare(id, width int, lines []lyrictext.Line) {
-	if c.Rows != nil && c.id == id && c.width == width && c.count == len(lines) {
+	var source *lyrictext.Line
+	if len(lines) > 0 {
+		source = &lines[0]
+	}
+	if c.Rows != nil && c.id == id && c.width == width && c.count == len(lines) && c.source == source {
 		return
 	}
 	c.id, c.width, c.count = id, width, len(lines)
+	c.source = source
 	c.Rows, c.Starts = wrapLyrics(lines, width, 16)
 }
 
