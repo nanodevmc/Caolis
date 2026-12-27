@@ -158,6 +158,9 @@ func (m *Model) PlayUnknown() {
 		timeout, stop := context.WithTimeout(ctx, 22*time.Second)
 		defer stop()
 		candidates := collectUnknown(timeout, unknownSearches(), 2*time.Second, m.Remote.SearchSource)
+		if ctx.Err() != nil {
+			return
+		}
 		m.Post(func() {
 			if m.Closing || ctx.Err() != nil {
 				return

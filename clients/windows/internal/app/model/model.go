@@ -210,6 +210,7 @@ func (m *Model) Current() (domain.Track, bool) {
 }
 
 func (m *Model) GoPage(page string) {
+	m.CancelUnknown()
 	// Navigation from the visible page behind the lyrics drawer should
 	// preserve that page as the history entry.
 	if m.Page == "lyrics" && page != "back" && page != "lyrics" {
@@ -343,6 +344,7 @@ func Contains(values []string, value string) bool {
 	return false
 }
 func (m *Model) Search(q string) {
+	m.CancelUnknown()
 	m.Query = q
 	m.Results = nil
 	m.searchResultsRevision++
