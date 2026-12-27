@@ -114,10 +114,6 @@ func fullWorkspace(s *Scene, v View, w, h int) {
 
 func playerDetails(s *Scene, v View, r Rect) {
 	y := r.Y
-	if r.H >= 230 {
-		s.add(Element{Kind: "wave", Box: Rect{r.X, y, r.W, 32}, Text: "player", color: "accent"})
-		y += 42
-	}
 	size := 28
 	if r.W >= 320 && r.H >= 300 {
 		size = 36
@@ -127,6 +123,17 @@ func playerDetails(s *Scene, v View, r Rect) {
 	if r.H < 200 {
 		th = 32
 		size = 20
+	}
+	if r.H >= 300 {
+		contentHeight := 42 + th + 28 + 48 + 20
+		if !v.lyricsOpen && contentHeight+38 <= r.H {
+			contentHeight += 38
+		}
+		y += max(0, (r.H-contentHeight)/2)
+	}
+	if r.H >= 230 {
+		s.add(Element{Kind: "wave", Box: Rect{r.X, y, r.W, 32}, Text: "player", color: "accent"})
+		y += 42
 	}
 	s.add(Element{Kind: "text", Box: Rect{r.X, y, r.W, th}, Text: title, color: "text", size: size, bold: true, wrap: th > 34})
 	y += th

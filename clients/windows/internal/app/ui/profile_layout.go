@@ -23,7 +23,10 @@ func addProfilePage(s *Scene, v View, area Rect) int {
 		buttons = append([]struct{ key, icon, action string }{{"export", "qr_code", "export"}}, buttons...)
 	}
 	columns := len(buttons)
-	if w < 580 {
+	if w < 740 {
+		columns = min(2, len(buttons))
+	}
+	if w < 440 {
 		columns = 1
 	}
 	transferH := 112 + ((len(buttons)-1)/columns)*36
@@ -31,7 +34,7 @@ func addProfilePage(s *Scene, v View, area Rect) int {
 	s.label(Rect{x + 16, y + 8, w - 32, 26}, tr(v, "transferProfile"), "text", 17, true, false)
 	s.label(Rect{x + 16, y + 34, w - 32, 24}, tr(v, "transferAbout"), "muted", 13, false, false)
 	for i, b := range buttons {
-		bw := min(190, max(1, (w-32-(columns-1)*8)/columns))
+		bw := min(250, max(1, (w-32-(columns-1)*8)/columns))
 		s.button(Rect{x + 16 + (i%columns)*(bw+8), y + 68 + (i/columns)*36, bw, 30}, tr(v, b.key), b.icon, b.action, b.action == "export")
 	}
 	y += transferH + 12

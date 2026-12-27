@@ -78,13 +78,15 @@ func workspacePage(s *Scene, v View, area Rect) int {
 		return y
 	case "home":
 		if compact {
+			waveWidth := min(142, w/3)
+			buttonX := area.X + waveWidth + 32
 			s.panel(Rect{area.X, y, w, 62}, "hero", 10)
-			s.label(Rect{area.X + 12, y + 4, min(150, w/3), 24}, tr(v, "wave"), "accent", 14, true, false)
-			s.add(Element{Kind: "wave", Box: Rect{area.X + 12, y + 30, min(150, w/3), 22}, color: "accent"})
-			s.button(Rect{area.X + min(160, w/3+18), y + 14, min(180, max(1, w-min(160, w/3+18)-12)), 34}, tr(v, "playWave"), "play_arrow", "play-wave", true)
+			s.label(Rect{area.X + 12, y + 4, waveWidth, 24}, tr(v, "wave"), "accent", 14, true, false)
+			s.add(Element{Kind: "wave", Box: Rect{area.X + 12, y + 30, waveWidth, 22}, color: "accent"})
+			s.button(Rect{buttonX, y + 14, min(235, max(1, area.X+w-buttonX-12)), 34}, tr(v, "playWave"), "play_arrow", "play-wave", true)
 			y += 70
 			s.label(Rect{area.X, y, w / 2, 28}, tr(v, "forYou"), "text", 18, true, false)
-			s.button(Rect{area.X + w - min(170, w/2), y, min(170, w/2), 28}, tr(v, "playUnknown"), "explore", "play-unknown", false)
+			s.button(Rect{area.X + w - min(230, w/2), y, min(230, w/2), 28}, tr(v, "playUnknown"), "explore", "play-unknown", false)
 			y += 34
 		} else {
 			y = waveFeature(s, v, content)
