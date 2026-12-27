@@ -32,33 +32,34 @@ var gdi = syscall.NewLazyDLL("gdi32.dll")
 
 type Palette = colorscheme.Palette
 type Renderer struct {
-	Icons      map[string]rune
-	Logo       *walk.Bitmap
-	FontPath   string
-	Lookup     func(context.Context, string, string, string) string
-	find       func(string) (ArtData, bool)
-	post       func(func())
-	changed    func()
-	ctx        context.Context
-	cancel     context.CancelFunc
-	fonts      map[string]*walk.Font
-	brushes    map[walk.Color]*walk.SolidColorBrush
-	images     map[string]*walk.Bitmap
-	sleeves    map[string]*walk.Bitmap
-	shapes     map[shapeKey]*walk.Bitmap
-	shapeBytes int
-	workers    chan struct{}
-	pending    map[string]bool
-	failed     map[string]time.Time
-	used       map[string]uint64
-	tick       uint64
-	closed     bool
-	qr         *walk.Bitmap
-	qrPayload  string
-	qrModules  int
-	waveClock  func() time.Time
-	levels     [64]float64
-	lastWave   time.Time
+	Icons       map[string]rune
+	Logo        *walk.Bitmap
+	FontPath    string
+	Lookup      func(context.Context, string, string, string) string
+	find        func(string) (ArtData, bool)
+	post        func(func())
+	changed     func()
+	ctx         context.Context
+	cancel      context.CancelFunc
+	fonts       map[string]*walk.Font
+	nativeFonts map[nativeFontKey]win.HFONT
+	brushes     map[walk.Color]*walk.SolidColorBrush
+	images      map[string]*walk.Bitmap
+	sleeves     map[string]*walk.Bitmap
+	shapes      map[shapeKey]*walk.Bitmap
+	shapeBytes  int
+	workers     chan struct{}
+	pending     map[string]bool
+	failed      map[string]time.Time
+	used        map[string]uint64
+	tick        uint64
+	closed      bool
+	qr          *walk.Bitmap
+	qrPayload   string
+	qrModules   int
+	waveClock   func() time.Time
+	levels      [64]float64
+	lastWave    time.Time
 }
 type ArtData struct {
 	Data                                      []byte
@@ -66,7 +67,7 @@ type ArtData struct {
 }
 
 func NewRenderer(post func(func()), changed func(), find func(string) (ArtData, bool)) (*Renderer, error) {
-	r := &Renderer{Icons: map[string]rune{}, fonts: map[string]*walk.Font{}, brushes: map[walk.Color]*walk.SolidColorBrush{},
+	r := &Renderer{Icons: map[string]rune{}, fonts: map[string]*walk.Font{}, nativeFonts: map[nativeFontKey]win.HFONT{}, brushes: map[walk.Color]*walk.SolidColorBrush{},
 		images: map[string]*walk.Bitmap{}, sleeves: map[string]*walk.Bitmap{}, shapes: map[shapeKey]*walk.Bitmap{}, pending: map[string]bool{}, failed: map[string]time.Time{}, used: map[string]uint64{},
 		workers: make(chan struct{}, 2), post: post, changed: changed, find: find}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
@@ -113,6 +114,9 @@ func (r *Renderer) Close() {
 	r.cancel()
 	for _, f := range r.fonts {
 		f.Dispose()
+	}
+	for _, f := range r.nativeFonts {
+		win.DeleteObject(win.HGDIOBJ(f))
 	}
 	for _, b := range r.brushes {
 		b.Dispose()
@@ -298,7 +302,7 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 			if e.center {
 				flags |= walk.TextCenter
 			}
-			_ = c.DrawText(e.Text, r.Font(e.size, e.bold, false), fg, Wr(e.Box), flags)
+			r.drawText(c, e.Text, e.size, e.bold, false, fg, e.Box, flags)
 		case "time":
 			value := position
 			if e.Text == "duration" {
@@ -308,10 +312,10 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 			if e.center {
 				flags |= walk.TextCenter
 			}
-			_ = c.DrawText(clockText(value), r.Font(12, false, false), fg, Wr(e.Box), flags)
+			r.drawText(c, clockText(value), 12, false, false, fg, e.Box, flags)
 		case "icon":
 			if ch, ok := r.Icons[e.Text]; ok {
-				_ = c.DrawText(string(ch), r.Font(e.size, false, true), fg, Wr(e.Box), walk.TextVCenter|walk.TextCenter|walk.TextSingleLine|walk.TextNoPrefix)
+				r.drawText(c, string(ch), e.size, false, true, fg, e.Box, walk.TextVCenter|walk.TextCenter|walk.TextSingleLine|walk.TextNoPrefix)
 			}
 		case "logo":
 			if r.Logo != nil {
@@ -326,7 +330,7 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 			} else if e.Box.W >= 140 {
 				record(c, r, e.Box, p, 0)
 			} else if ch, ok := r.Icons["graphic_eq"]; ok {
-				_ = c.DrawText(string(ch), r.Font(min(28, e.Box.W/2), false, true), p["muted"], Wr(e.Box), walk.TextVCenter|walk.TextCenter|walk.TextSingleLine)
+				r.drawText(c, string(ch), min(28, e.Box.W/2), false, true, p["muted"], e.Box, walk.TextVCenter|walk.TextCenter|walk.TextSingleLine)
 			}
 		case "record":
 			record(c, r, e.Box, p, phase)
@@ -358,10 +362,9 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 			r.Fill(c, Rect{x - 5, y - 5, 10, 10}, p["accent"], 5)
 		case "lyric-line":
 			flags := walk.TextVCenter | walk.TextSingleLine | walk.TextEndEllipsis | walk.TextNoPrefix
-			font := r.Font(e.size, false, false)
-			_ = c.DrawText(e.Text, font, fg, Wr(e.Box), flags)
+			r.drawText(c, e.Text, e.size, false, false, fg, e.Box, flags)
 			if n := LyricVisualStep(e, position); n > 0 {
-				_ = c.DrawText(lyrictext.Prefix(e.Text, n), font, p["accent"], Wr(e.Box), flags)
+				r.drawText(c, lyrictext.Prefix(e.Text, n), e.size, false, false, p["accent"], e.Box, flags)
 			}
 		case "qr":
 			r.Fill(c, e.Box, colorscheme.Hex(0xffffff), 0)
@@ -371,7 +374,7 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 				side := n * unit
 				_ = c.DrawImageStretched(r.qr, Wr(Rect{e.Box.X + (e.Box.W-side)/2, e.Box.Y + (e.Box.H-side)/2, side, side}))
 			} else {
-				_ = c.DrawText(e.Text, r.Font(14, false, false), colorscheme.Hex(0x252525), Wr(e.Box.Inset(12)), walk.TextCenter|walk.TextVCenter|walk.TextWordbreak)
+				r.drawText(c, e.Text, 14, false, false, colorscheme.Hex(0x252525), e.Box.Inset(12), walk.TextCenter|walk.TextVCenter|walk.TextWordbreak)
 			}
 		}
 	}
