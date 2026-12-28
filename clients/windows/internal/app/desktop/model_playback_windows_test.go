@@ -246,10 +246,13 @@ func TestDislikeUpdatesRowsAndFullPlayer(t *testing.T) {
 			t.Fatal("feedback did not finish")
 		}
 		current, _ := m.Current()
-		if current.Disliked != want || len(m.Tracks) != 1 || m.Tracks[0].Disliked != want {
+		if current.Disliked != want || (want && len(m.Tracks) != 0) || (!want && (len(m.Tracks) != 1 || m.Tracks[0].Disliked)) {
 			t.Fatalf("feedback %v: current=%+v, rows=%+v", want, current, m.Tracks)
 		}
 		for _, page := range []string{"library", "full"} {
+			if page == "library" && want {
+				continue
+			}
 			s := ui.BuildScene(ui.View{Page: page, Lang: "en", Current: current, HasCurrent: true, Tracks: m.Tracks}, 1200, 720)
 			found := false
 			for _, e := range s.Items {
