@@ -26,7 +26,9 @@ type Element struct {
 	Box, clip                           Rect
 	color, background                   string
 	size, radius                        int
+	artSize, artRadius                  int
 	bold, center, hasIcon, wrap         bool
+	moving                              bool
 	fade                                float64
 	fadeBg                              string
 	lyricStart, lyricEnd                float64
@@ -74,7 +76,7 @@ type View struct {
 	OverlayScroll                                                                   int
 	LyricFollows                                                                    bool
 	Animations                                                                      string
-	QuickActions, ProfileLanguages, ProfileArtists, ProfileGenres                   []string
+	QuickActions, ProfileLanguages, ProfileArtists, ProfileGenres, FavoriteArtists  []string
 	ProfilePlays, ProfileTracks                                                     int
 	InfoLines                                                                       []string
 	AppVersion, UpdateStatus                                                        string
@@ -225,9 +227,10 @@ func (s *Scene) scrollFrom(start int, area Rect, offset, bottom int) {
 func (s *Scene) seek(r Rect, v View) {
 	s.add(Element{Kind: "time", Box: Rect{r.X, r.Y, 38, r.H}, Text: "elapsed", color: "muted", size: 12})
 	s.add(Element{Kind: "time", Box: Rect{r.X + r.W - 38, r.Y, 38, r.H}, Text: "duration", color: "muted", size: 12, center: true})
-	if !v.HasCurrent || v.Duration <= 0 || math.IsNaN(v.Duration) || math.IsInf(v.Duration, 0) {
+	if !v.HasCurrent {
 		return
 	}
+	// Keep the bar in the scene while a stream's duration is being resolved.
 	b := Rect{r.X + 44, r.Y, max(1, r.W-88), r.H}
 	s.add(Element{Kind: "seekbar", Box: b})
 	s.add(Element{Kind: "target", Box: Rect{b.X, b.Y - 4, b.W, b.H + 8}, Action: "seek"})
@@ -239,5 +242,5 @@ func (s *Scene) slider(r Rect, volume float64) {
 }
 
 // Motion timings are shared with the host's invalidation scheduler.
-const PlayerTransitionDuration = 240 * time.Millisecond
+const PlayerTransitionDuration = 340 * time.Millisecond
 const DrawerTransitionDuration = 220 * time.Millisecond

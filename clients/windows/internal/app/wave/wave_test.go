@@ -30,3 +30,15 @@ func TestWaveDisplayLevelsPreserveDynamics(t *testing.T) {
 		}
 	}
 }
+
+func TestQuietWaveRemainsVisible(t *testing.T) {
+	var quiet [64]float64
+	quiet[1], quiet[2] = .006, .012
+	display := DisplayLevels(quiet)
+	if display[0] != 0 || display[2] <= display[1] || display[2] < .6 {
+		t.Fatalf("quiet waveform lost its shape: %v", display[:3])
+	}
+	if Amplitude(1) > .8 {
+		t.Fatal("waveform exceeds its display area")
+	}
+}

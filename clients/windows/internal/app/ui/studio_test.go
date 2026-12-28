@@ -138,3 +138,17 @@ func TestLyricRowsRemainSeekableAndFadeWithDistance(t *testing.T) {
 		t.Fatalf("unexpected fade: near %v, far %v", near, far)
 	}
 }
+
+func TestFullPlayerGivesArtistRoom(t *testing.T) {
+	track := domain.Track{ID: "one", Title: "Track", Artist: "Юпи"}
+	scene := BuildScene(View{Page: "full", HasCurrent: true, Current: track, Duration: 180}, 1200, 720)
+	for _, e := range scene.Items {
+		if e.Action == "artist:"+track.Artist {
+			if e.Box.W < 100 {
+				t.Fatalf("artist label has insufficient width: %d", e.Box.W)
+			}
+			return
+		}
+	}
+	t.Fatal("missing artist label")
+}

@@ -64,6 +64,7 @@ type Model struct {
 	History                                             []string
 	PageScroll                                          map[string]int
 	Results, Tracks, ArtistTracks                       []domain.Track
+	FavoriteArtists                                     []string
 	searchDiagnostics                                   map[string]searchDiagnostic
 	Explanation                                         []string
 	searchIndex                                         []tracksearch.Entry
@@ -283,6 +284,10 @@ func (m *Model) RefreshTracks() {
 		m.refreshRecommendations()
 		return
 	}
+	if m.Page == "favorite-artists" {
+		m.refreshFavoriteArtists()
+		return
+	}
 	var disliked map[string]bool
 	if m.Stats != nil {
 		disliked = m.Stats.DislikedIDs()
@@ -336,6 +341,13 @@ func (m *Model) RefreshTracks() {
 		m.Tracks = nil
 		for _, t := range all {
 			if t.Liked {
+				m.Tracks = append(m.Tracks, t)
+			}
+		}
+	case "library":
+		m.Tracks = all[:0]
+		for _, t := range all {
+			if !t.Disliked {
 				m.Tracks = append(m.Tracks, t)
 			}
 		}

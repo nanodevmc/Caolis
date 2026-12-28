@@ -104,7 +104,7 @@ func pageContent(s *Scene, v View, a Rect) int {
 	titles := map[string]string{"home": "homeTitle", "search": "searchTitle", "wave": "wave", "liked": "liked",
 		"library": "library", "artist": "artist", "settings": "settings", "profile": "profile", "queue": "queue",
 		"themes": "theme", "languages": "language", "outputs": "outputs", "quick-actions": "quickActions",
-		"statistics": "statistics", "why": "why", "changelog": "changelog", "updates": "updates"}
+		"statistics": "statistics", "why": "why", "changelog": "changelog", "updates": "updates", "favorite-artists": "favoriteArtists"}
 	title := tr(v, titles[v.Page])
 	if v.Page == "artist" {
 		title = v.Artist
@@ -113,7 +113,7 @@ func pageContent(s *Scene, v View, a Rect) int {
 		title = tr(v, "homeTitle")
 	}
 	x := a.X
-	if slices.Contains([]string{"artist", "settings", "profile", "queue", "themes", "languages", "outputs", "quick-actions", "statistics", "why", "changelog", "updates"}, v.Page) {
+	if slices.Contains([]string{"artist", "settings", "profile", "queue", "themes", "languages", "outputs", "quick-actions", "statistics", "why", "changelog", "updates", "favorite-artists"}, v.Page) {
 		s.icon(Rect{x, a.Y + 2, 36, 36}, "arrow_back", "back", false)
 		x += 48
 	}
@@ -125,13 +125,26 @@ func pageContent(s *Scene, v View, a Rect) int {
 	}
 	switch v.Page {
 	case "home":
-		y = recordFeature(s, v, Rect{a.X, y, a.W, min(232, max(100, a.H/2))}) + 20
-		s.text(Rect{a.X, y, a.W - 250, 30}, tr(v, "forYou"), "text", 21, true, false)
-		s.control(Rect{a.X + a.W - 240, y, 240, 32}, tr(v, "playUnknown"), "explore", "play-unknown", false)
+		s.text(Rect{a.X, y, max(1, a.W-248), 30}, tr(v, "forYou"), "text", 21, true, false)
+		if a.W >= 500 {
+			s.control(Rect{a.X + a.W - 240, y, 240, 32}, tr(v, "playUnknown"), "explore", "play-unknown", false)
+		}
 		y += 40
+		s.text(Rect{a.X, y, a.W, 24}, tr(v, "forYouSub"), "muted", 15, false, false)
+		y += 32
+		if a.W < 500 {
+			s.control(Rect{a.X, y, min(240, a.W), 32}, tr(v, "playUnknown"), "explore", "play-unknown", false)
+			y += 40
+		}
 	case "wave":
-		s.control(Rect{a.X, y, 220, 36}, tr(v, "playWave"), "play_arrow", "play-wave", true)
+		y = recordFeature(s, v, Rect{a.X, y, a.W, 190}) + 20
+		s.text(Rect{a.X, y, a.W, 30}, tr(v, "waveTracks"), "text", 21, true, false)
+		y += 38
+	case "liked":
+		s.control(Rect{a.X, y, 220, 36}, tr(v, "favoriteArtists"), "person", "page:favorite-artists", false)
 		y += 48
+	case "favorite-artists":
+		return favoriteArtistsPage(s, v, Rect{a.X, y, a.W, 0})
 	case "library":
 		s.control(Rect{a.X, y, 220, 36}, tr(v, "folder"), "create_new_folder", "folder", false)
 		y += 48
@@ -172,30 +185,17 @@ func pageContent(s *Scene, v View, a Rect) int {
 }
 
 func recordFeature(s *Scene, v View, r Rect) int {
-	s.plate(r, "hero", 12)
-	compact := r.H < 140
-	top := r.Y + max(16, (r.H-144)/2)
-	if compact {
-		top = r.Y + 12
-	}
+	s.plate(r, "hero", 16)
 	artW := 0
-	if r.W > 440 {
-		artW = min(320, max(112, r.H*3/2))
-		s.add(Element{Kind: "sleeve", Box: Rect{r.X + r.W - artW - 16, r.Y + 8, artW, r.H - 16}})
+	if r.W >= 640 {
+		artW = min(300, r.W/3)
+		s.add(Element{Kind: "sleeve", Box: Rect{r.X + r.W - artW - 16, r.Y + 12, artW, r.H - 24}})
 	}
-	textW := max(80, r.W-artW-52)
-	s.text(Rect{r.X + 24, top, textW, 22}, tr(v, "wave"), "accent", 14, true, false)
-	if !compact {
-		s.text(Rect{r.X + 24, top + 26, textW, 42}, tr(v, "waveTitle"), "text", 27, true, false)
-		if r.H >= 170 {
-			s.text(Rect{r.X + 24, top + 70, textW, 24}, tr(v, "forYouSub"), "muted", 15, false, false)
-		}
-	}
-	buttonY := min(r.Y+r.H-44, top+104)
-	if compact {
-		buttonY = r.Y + r.H - 48
-	}
-	s.control(Rect{r.X + 24, buttonY, min(230, r.W-artW-48), 36}, tr(v, "playWave"), "play_arrow", "play-wave", true)
+	textW := max(1, r.W-artW-52)
+	s.text(Rect{r.X + 24, r.Y + 16, textW, 24}, tr(v, "wave"), "accent", 14, true, false)
+	s.text(Rect{r.X + 24, r.Y + 44, textW, 36}, tr(v, "waveTitle"), "text", 24, true, false)
+	s.add(Element{Kind: "text", Box: Rect{r.X + 24, r.Y + 82, textW, 54}, Text: tr(v, "waveAbout"), color: "muted", size: 15, wrap: true})
+	s.control(Rect{r.X + 24, r.Y + r.H - 48, min(230, textW), 36}, tr(v, "playWave"), "play_arrow", "play-wave", true)
 	return r.Y + r.H
 }
 
@@ -220,7 +220,7 @@ func trackLine(s *Scene, v View, t domain.Track, r Rect) {
 		if available < 16 {
 			break
 		}
-		width := min(available, max(24, len([]rune(name))*8+8))
+		width := min(available, artistLabelWidth(name))
 		s.add(Element{Kind: "text", Box: Rect{x, r.Y + 30, width, 22}, Text: name, color: "muted", size: 13, Action: "artist:" + name})
 		x += width
 		if i < len(names)-1 {
@@ -240,4 +240,9 @@ func trackLine(s *Scene, v View, t domain.Track, r Rect) {
 	if v.Page == "wave" {
 		s.icon(Rect{x + 144, r.Y + 9, 32, 40}, "info_outline", "why:"+t.ID, false)
 	}
+}
+
+// Account for wide Cyrillic and Latin glyphs and text rendering margins.
+func artistLabelWidth(name string) int {
+	return max(48, len([]rune(name))*11+16)
 }

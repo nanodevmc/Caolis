@@ -691,6 +691,9 @@ func (d *desktop) view(mini bool) ui.View {
 	if page == "lyrics" {
 		contentPage = m.PreviousPage
 	}
+	if contentPage == "favorite-artists" {
+		v.FavoriteArtists = m.FavoriteArtists
+	}
 	if contentPage == "artist" {
 		v.ArtistRating = cfg.ArtistRatings[strings.ToLower(strings.TrimSpace(m.Artist))]
 	}
@@ -948,7 +951,7 @@ func (d *desktop) invalidateMotion() {
 	}
 }
 
-func (d *desktop) invalidatePlayback(before float64, levelsChanged bool) {
+func (d *desktop) invalidatePlayback(before, beforeDuration float64, levelsChanged bool) {
 	for _, s := range []*surface{d.main, d.mini} {
 		if s == nil || s.widget == nil {
 			continue
@@ -958,8 +961,9 @@ func (d *desktop) invalidatePlayback(before float64, levelsChanged bool) {
 			// Windows combines invalid rectangles into one bounding rectangle.
 			// Only repaint regions whose displayed value actually changed.
 			dirty := e.Kind == "wave" && levelsChanged
-			if e.Kind == "seekbar" && d.m.Duration > 0 {
-				dirty = ui.SeekPixel(before, d.m.Duration, e.Box.W) != ui.SeekPixel(d.m.Position, d.m.Duration, e.Box.W)
+			if e.Kind == "seekbar" {
+				dirty = beforeDuration != d.m.Duration ||
+					ui.SeekPixel(before, beforeDuration, e.Box.W) != ui.SeekPixel(d.m.Position, d.m.Duration, e.Box.W)
 			}
 			if e.Kind == "time" && e.Text == "elapsed" {
 				dirty = int(before) != int(d.m.Position)
@@ -971,6 +975,10 @@ func (d *desktop) invalidatePlayback(before float64, levelsChanged bool) {
 				continue
 			}
 			b := e.Box
+			if e.Kind == "seekbar" {
+				// Include the thumb at both endpoints and fractional-DPI edges.
+				b = ui.Rect{X: b.X - 6, Y: b.Y - 4, W: b.W + 12, H: b.H + 8}
+			}
 			r := win.RECT{Left: int32(b.X * dpi / 96), Top: int32(b.Y * dpi / 96), Right: int32((b.X + b.W) * dpi / 96), Bottom: int32((b.Y + b.H) * dpi / 96)}
 			win.InvalidateRect(s.widget.Handle(), &r, false)
 		}
@@ -1132,7 +1140,7 @@ func AvailableOutput(desired string, devices []audiodevice.Device) string {
 }
 
 func (d *desktop) animate() {
-	t := time.NewTicker(33 * time.Millisecond)
+	t := time.NewTicker(20 * time.Millisecond)
 	defer t.Stop()
 	outputs := time.NewTicker(750 * time.Millisecond)
 	defer outputs.Stop()
@@ -1173,6 +1181,7 @@ func (d *desktop) animate() {
 					return
 				}
 				before := d.m.Position
+				beforeDuration := d.m.Duration
 				beforeLevels := d.m.Levels
 				d.m.Tick()
 				playing := d.main.view.Playing
@@ -1180,7 +1189,7 @@ func (d *desktop) animate() {
 					d.refresh()
 				}
 				if playing {
-					d.invalidatePlayback(before, beforeLevels != d.m.Levels)
+					d.invalidatePlayback(before, beforeDuration, beforeLevels != d.m.Levels)
 				}
 				if now.Sub(d.lastSave) > 5*time.Second && before != d.m.Position {
 					if t, ok := d.m.Current(); ok {

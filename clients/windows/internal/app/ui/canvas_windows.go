@@ -281,8 +281,11 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 				win.IntersectClipRect(c.HDC(), int32(b.X), int32(b.Y), int32(b.X+b.Width), int32(b.Y+b.Height))
 			}
 		}
-		if update.Width > 0 && update.Height > 0 && e.Box.Intersect(Rect{update.X, update.Y, update.Width, update.Height}).W == 0 {
-			continue
+		if update.Width > 0 && update.Height > 0 {
+			bounds := e.Box.Intersect(Rect{update.X, update.Y, update.Width, update.Height})
+			if bounds.W == 0 || bounds.H == 0 {
+				continue
+			}
 		}
 		fg := p[e.color]
 		if e.fade > 0 && e.fadeBg != "" {
@@ -322,12 +325,20 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 				_ = c.DrawImageStretched(r.Logo, Wr(e.Box))
 			}
 		case "art":
-			r.Fill(c, e.Box, p[e.background], e.radius)
-			size := min(1024, max(1, (e.Box.W*max(96, c.DPI())+95)/96))
-			radius := min(size/2, e.radius*size/max(1, e.Box.W))
+			if e.artSize > 0 {
+				r.Fill(c, e.Box, p[e.background], 0)
+			} else {
+				r.Fill(c, e.Box, p[e.background], e.radius)
+			}
+			coverWidth, coverRadius := e.Box.W, e.radius
+			if e.artSize > 0 {
+				coverWidth, coverRadius = e.artSize, e.artRadius
+			}
+			size := min(1024, max(1, (coverWidth*max(96, c.DPI())+95)/96))
+			radius := min(size/2, coverRadius*size/max(1, coverWidth))
 			if b := r.art(e.Text, size, radius); b != nil {
 				_ = c.DrawImageStretched(b, Wr(e.Box))
-			} else if e.Box.W >= 140 {
+			} else if e.Box.W >= 140 && !e.moving && e.artSize == 0 {
 				record(c, r, e.Box, p, 0)
 			} else if ch, ok := r.Icons["graphic_eq"]; ok {
 				r.drawText(c, string(ch), min(28, e.Box.W/2), false, true, p["muted"], e.Box, walk.TextVCenter|walk.TextCenter|walk.TextSingleLine)
@@ -345,13 +356,17 @@ func (r *Renderer) Paint(c *walk.Canvas, s Scene, update walk.Rectangle, hover s
 				}
 				x := e.Box.X + i*e.Box.W/n
 				h := max(3, int(float64(e.Box.H)*amp))
-				r.Fill(c, Rect{x, e.Box.Y + (e.Box.H-h)/2, max(2, e.Box.W/n/2), h}, fg, 2)
+				radius := 2
+				if e.moving {
+					radius = 0
+				}
+				r.Fill(c, Rect{x, e.Box.Y + (e.Box.H-h)/2, max(2, e.Box.W/n/2), h}, fg, radius)
 			}
 		case "seekbar", "slider":
 			f := 0.0
 			if e.Kind == "slider" {
 				f = s.Volume
-			} else if duration > 0 {
+			} else if duration > 0 && !math.IsNaN(duration) && !math.IsInf(duration, 0) && !math.IsNaN(position) {
 				f = max(0, min(1, position/duration))
 			}
 			b := e.Box

@@ -111,20 +111,25 @@ func roomControls(s *Scene, v View, r Rect) {
 	}
 	s.add(Element{Kind: "text", Box: Rect{r.X, y, r.W, th}, Text: title, color: "text", size: size, bold: true, wrap: true, center: true})
 	y += th
-	x := r.X
 	names := domain.ArtistNames(v.Current)
-	width := 0
-	for _, name := range names {
-		width += max(24, len([]rune(name))*8+8) + 8
-	}
-	x += max(0, (r.W-width)/2)
-	for _, name := range names {
-		width := min(max(24, len([]rune(name))*8+8), r.X+r.W-x)
-		if width < 16 {
-			break
+	// Give each name room for the actual font metrics. A single artist
+	// uses the entire row, including short names with wide glyphs.
+	if len(names) == 1 {
+		s.add(Element{Kind: "text", Box: Rect{r.X, y, r.W, 24}, Text: names[0], color: "muted", size: 15, center: true, Action: "artist:" + names[0]})
+	} else {
+		width := 0
+		for _, name := range names {
+			width += artistLabelWidth(name) + 8
 		}
-		s.add(Element{Kind: "text", Box: Rect{x, y, width, 24}, Text: name, color: "muted", size: 15, center: true, Action: "artist:" + name})
-		x += width + 8
+		x := r.X + max(0, (r.W-width)/2)
+		for _, name := range names {
+			w := min(artistLabelWidth(name), r.W)
+			if x+w > r.X+r.W && x > r.X {
+				x, y = r.X, y+24
+			}
+			s.add(Element{Kind: "text", Box: Rect{x, y, w, 24}, Text: name, color: "muted", size: 15, center: true, Action: "artist:" + name})
+			x += w + 8
+		}
 	}
 	y += 30
 	if !v.lyricsOpen && y+36+70 <= r.Y+r.H {

@@ -16,10 +16,12 @@ func DrawerOffset(from, to int, elapsed time.Duration) int {
 }
 func PlayerExpansion(elapsed time.Duration, opening bool) float64 {
 	t := progress(elapsed, PlayerTransitionDuration)
+	// Smoothstep leaves enough time to see the cover travel in both directions.
+	t = t * t * (3 - 2*t)
 	if opening {
-		return 1 - (1-t)*(1-t)*(1-t)
+		return t
 	}
-	return 1 - t*t*t
+	return 1 - t
 }
 func SlideOffset(height int, elapsed time.Duration, opening bool) int {
 	return int(float64(height) * (1 - PlayerExpansion(elapsed, opening)))
@@ -88,14 +90,18 @@ func PlayerMorphScenes(base, full Scene, t float64) (Scene, Scene, bool) {
 	under.Items = append(under.Items, base.Items[:base.playerStart]...)
 	under.Items = append(under.Items, base.Items[base.playerEnd:]...)
 	front := Scene{Width: full.Width, Height: full.Height, Volume: full.Volume}
-	front.add(Element{Kind: "panel", Box: interpolateRect(base.playerBounds, Rect{0, 0, full.Width, full.Height}, t), background: "bg", radius: int(12 * (1 - t))})
+	front.add(Element{Kind: "panel", Box: interpolateRect(base.playerBounds, Rect{0, 0, full.Width, full.Height}, t), background: "bg"})
 	for _, e := range full.Items[1:] {
 		if e.Kind == "target" {
 			continue
 		}
 		if e.Kind == "art" {
+			// Use a single decoded cover throughout the transition.
+			e.artSize = max(1, e.Box.W)
+			e.artRadius = min(e.artSize/2, e.radius)
 			e.Box = interpolateRect(Rect{16, base.playerBounds.Y + 14, 64, 64}, e.Box, t)
 		} else {
+			e.moving = true
 			e.fade = 1 - t
 			e.fadeBg = "bg"
 		}
