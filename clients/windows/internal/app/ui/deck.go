@@ -7,8 +7,8 @@ import (
 func bottomDeck(s *Scene, v View, w, h, height int) {
 	b := Rect{0, h - height, w, height}
 	s.playerBounds, s.playerStart = b, len(s.Items)
-	s.plate(b, "surface", 0)
-	s.plate(Rect{0, b.Y, w, 1}, "surface3", 0)
+	s.plate(Rect{8, b.Y + 4, max(1, w-16), height - 12}, "surface3", 18)
+	s.plate(Rect{9, b.Y + 5, max(1, w-18), height - 14}, "surface", 17)
 	s.add(Element{Kind: "art", Box: Rect{16, b.Y + 14, 64, 64}, Text: v.Current.ID, background: "surface3", radius: 9})
 	left := min(300, max(160, w/4))
 	s.text(Rect{92, b.Y + 14, left - 86, 30}, domain.TrackSearchTitle(v.Current.Title), "text", 17, true, false)

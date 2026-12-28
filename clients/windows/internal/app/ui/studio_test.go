@@ -114,3 +114,27 @@ func TestStudioCenteredGeometry(t *testing.T) {
 		}
 	}
 }
+
+func TestLyricRowsRemainSeekableAndFadeWithDistance(t *testing.T) {
+	lines := make([]lyrictext.Line, 24)
+	for i := range lines {
+		lines[i] = lyrictext.Line{At: float64(i * 5), Text: fmt.Sprintf("Line %d", i)}
+	}
+	s := BuildScene(View{Page: "lyrics", OverlayPage: "home", LyricLines: lines, LyricFollows: true, Position: 30}, 1200, 720)
+	count := 0
+	for _, e := range s.Items {
+		if len(e.Action) < len("lyric-seek:") || e.Action[:len("lyric-seek:")] != "lyric-seek:" {
+			continue
+		}
+		if action, _ := s.Hit(e.Box.X+e.Box.W/2, e.Box.Y+e.Box.H/2); action != e.Action {
+			t.Errorf("%s is covered by %s", e.Action, action)
+		}
+		count++
+	}
+	if count < 3 {
+		t.Fatal("missing clickable timed lyrics")
+	}
+	if near, far := lyricDistanceFade(1, 16), lyricDistanceFade(8, 16); near >= far || far < .85 {
+		t.Fatalf("unexpected fade: near %v, far %v", near, far)
+	}
+}

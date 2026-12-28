@@ -39,7 +39,7 @@ func BuildScene(v View, w, h int) Scene {
 		bottomDeck(&s, v, w, h, dock)
 	}
 	contentW := min(1120, max(1, w-48))
-	area := Rect{(w - contentW) / 2, 124, contentW, max(1, h-124-dock-12)}
+	area := Rect{(w - contentW) / 2, 96, contentW, max(1, h-96-dock-12)}
 	start := len(s.Items)
 	bottom := pageContent(&s, v, area)
 	s.scrollFrom(start, area, v.Scroll, bottom)
@@ -47,24 +47,24 @@ func BuildScene(v View, w, h int) Scene {
 }
 
 func header(s *Scene, v View, w int) {
-	s.plate(Rect{0, 0, w, 64}, "surface", 0)
-	s.add(Element{Kind: "logo", Box: Rect{20, 14, 36, 36}})
-	s.text(Rect{64, 8, 115, 30}, "Caolis", "text", 22, true, false)
-	s.text(Rect{65, 36, 115, 18}, tr(v, "personal"), "muted", 12, false, false)
+	s.plate(Rect{0, 0, w, 48}, "surface", 0)
+	s.add(Element{Kind: "logo", Box: Rect{16, 8, 32, 32}})
+	s.text(Rect{56, 4, 115, 24}, "Caolis", "text", 18, true, false)
+	s.text(Rect{57, 26, 115, 16}, tr(v, "personal"), "muted", 11, false, false)
 	searchW := min(470, max(120, w-380))
 	x := max(190, (w-searchW)/2)
-	s.plate(Rect{x, 12, searchW, 40}, "surface2", 12)
-	s.add(Element{Kind: "icon", Box: Rect{x + 12, 21, 22, 22}, Text: "search", color: "muted", size: 20})
-	s.Search = Rect{x + 42, 19, searchW - 52, 26}
-	s.add(Element{Kind: "target", Box: Rect{x, 12, searchW, 40}, Action: "focus-search"})
+	s.plate(Rect{x, 6, searchW, 36}, "surface2", 18)
+	s.add(Element{Kind: "icon", Box: Rect{x + 12, 13, 22, 22}, Text: "search", color: "muted", size: 20})
+	s.Search = Rect{x + 42, 10, searchW - 52, 26}
+	s.add(Element{Kind: "target", Box: Rect{x, 6, searchW, 36}, Action: "focus-search"})
 	for i, a := range []struct{ icon, action string }{{"picture_in_picture_alt", "mini"}, {"settings", "settings"}, {"account_circle", "profile"}} {
-		s.icon(Rect{w - 132 + i*40, 14, 36, 36}, a.icon, a.action, false)
+		s.icon(Rect{w - 132 + i*40, 6, 36, 36}, a.icon, a.action, false)
 	}
 }
 
 func navigation(s *Scene, v View, w int) {
-	s.plate(Rect{0, 64, w, 48}, "surface", 0)
-	s.plate(Rect{0, 111, w, 1}, "surface3", 0)
+	s.plate(Rect{0, 48, w, 38}, "surface", 0)
+	s.plate(Rect{0, 85, w, 1}, "surface3", 0)
 	x := max(20, (w-672)/2)
 	if w < 700 {
 		x = 20
@@ -80,20 +80,20 @@ func navigation(s *Scene, v View, w int) {
 		if w < 700 {
 			width = max(36, (w-40)/5-4)
 		}
-		b := Rect{x, 68, width, 40}
+		b := Rect{x, 49, width, 34}
 		if v.Page == n.page {
 			s.plate(b, "surface2", 8)
-			s.plate(Rect{x + 8, 105, width - 16, 2}, "accent", 1)
+			s.plate(Rect{x + 8, 81, width - 16, 2}, "accent", 1)
 		}
 		fg := "muted"
 		if v.Page == n.page {
 			fg = "text"
 		}
 		if w < 700 {
-			s.add(Element{Kind: "icon", Box: Rect{x + (width-20)/2, 78, 20, 20}, Text: n.icon, color: fg, size: 20})
+			s.add(Element{Kind: "icon", Box: Rect{x + (width-20)/2, 56, 20, 20}, Text: n.icon, color: fg, size: 20})
 		} else {
-			s.add(Element{Kind: "icon", Box: Rect{x + 12, 78, 20, 20}, Text: n.icon, color: fg, size: 20})
-			s.text(Rect{x + 40, 68, width - 44, 40}, tr(v, n.page), fg, 14, v.Page == n.page, false)
+			s.add(Element{Kind: "icon", Box: Rect{x + 12, 56, 20, 20}, Text: n.icon, color: fg, size: 20})
+			s.text(Rect{x + 40, 49, width - 44, 34}, tr(v, n.page), fg, 14, v.Page == n.page, false)
 		}
 		s.add(Element{Kind: "target", Box: b, Action: "page:" + n.page})
 		x += width + 4

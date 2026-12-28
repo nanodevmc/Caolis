@@ -448,6 +448,11 @@ func (d *desktop) initSurface(s *surface) error {
 			d.beginMiniDrag(s, physicalX, physicalY)
 			return
 		}
+		// Freeze auto-scroll between mouse down and up so a timed line
+		// cannot move out from under the pointer during a click.
+		if strings.HasPrefix(action, "lyric-seek:") {
+			d.lyricHold = time.Now().Add(8 * time.Second)
+		}
 		s.pressed = action
 		s.focus = 0
 		if action == "seek" || action == "volume" {
@@ -682,10 +687,14 @@ func (d *desktop) view(mini bool) ui.View {
 	if d.outputSwitch != nil {
 		v.SelectedOutput = d.outputSwitch.Selected()
 	}
-	if page == "artist" {
+	contentPage := page
+	if page == "lyrics" {
+		contentPage = m.PreviousPage
+	}
+	if contentPage == "artist" {
 		v.ArtistRating = cfg.ArtistRatings[strings.ToLower(strings.TrimSpace(m.Artist))]
 	}
-	if page == "outputs" && d.audioEnabled {
+	if contentPage == "outputs" && d.audioEnabled {
 		if d.audioInit || d.outputSwitch != nil && d.outputSwitch.Busy() {
 			v.OutputStatus = localize.Translate("loading", cfg.Language)
 		} else if m.Audio == nil || d.outputSwitch != nil && !d.outputSwitch.Ready() {
@@ -697,7 +706,7 @@ func (d *desktop) view(mini bool) ui.View {
 	v.UISounds = cfg.UISounds
 	v.QRPart, v.QRParts, v.QRLegacy = d.qrIndex+1, len(d.qrFrames), d.qrLegacy
 	v.QRCanLegacy = len(d.qrFull) > 0 && len(d.qrFull) <= 2331
-	if page == "profile" {
+	if contentPage == "profile" {
 		signals := m.ProfileSignals(cfg)
 		v.ProfileLanguages = model.LanguageStats(signals.LanguagePlays, cfg.Language)
 		v.ProfileArtists = model.ProfileStats(signals.ArtistPlays)
@@ -709,7 +718,7 @@ func (d *desktop) view(mini bool) ui.View {
 			}
 		}
 	}
-	switch page {
+	switch contentPage {
 	case "changelog":
 		v.InfoLines = append([]string{caolis.Version()}, updater.Lines(releaseinfo.Notes(caolis.Changelog, caolis.Version(), cfg.Language))...)
 	case "updates":
@@ -727,7 +736,7 @@ func (d *desktop) view(mini bool) ui.View {
 	case "why":
 		v.InfoLines = m.Explanation
 	}
-	if page == "artist" && m.ArtistLoading {
+	if contentPage == "artist" && m.ArtistLoading {
 		v.ArtistLoading = true
 	}
 	v.QuickActions = cfg.QuickActions
@@ -735,7 +744,7 @@ func (d *desktop) view(mini bool) ui.View {
 	v.Autoplay = cfg.Autoplay
 	v.Shuffle = state.Shuffle
 	v.Repeat = state.Repeat
-	if page == "artist" && m.ArtistInfo == nil {
+	if contentPage == "artist" && m.ArtistInfo == nil {
 		if m.ArtistInfoLoading {
 			v.ArtistSummary = localize.Translate("loading", cfg.Language)
 		} else {
@@ -1467,10 +1476,8 @@ func (d *desktop) action(a string) {
 		}
 		position := m.LyricLines[index].At
 		d.lyricHold, d.lastLyricIndex = time.Time{}, -1
-		if current, ok := m.Current(); ok && current.ID == m.LyricTrack.ID {
-			if m.Duration > 0 {
-				m.Seek(position / m.Duration)
-			}
+		if current, ok := m.Current(); ok && current.ID == m.LyricTrack.ID && m.Duration > 0 && m.Audio != nil {
+			m.Seek(position / m.Duration)
 		} else {
 			m.LyricFollow = true
 			m.PlayAt(m.LyricTrack, m.Tracks, position)

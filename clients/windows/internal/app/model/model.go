@@ -116,18 +116,6 @@ func NewModel(root string, post func(func()), changed func()) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Adopt the new Windows studio palette once. Explicit non-default themes
-	// remain unchanged, and choosing Lime later is respected.
-	if settings.Snapshot().WindowsThemeRevision < 1 {
-		if err := settings.Update(func(s *preferences.Settings) {
-			if s.Theme == "dark-lime" {
-				s.Theme = "dark-ink"
-			}
-			s.WindowsThemeRevision = 1
-		}); err != nil {
-			return nil, err
-		}
-	}
 	if settings.Snapshot().WindowsTrayRevision < 1 {
 		if err := settings.Update(func(s *preferences.Settings) {
 			// Restore close-to-tray once for installations with the old

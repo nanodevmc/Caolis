@@ -92,7 +92,9 @@ func activeLyricIndex(lines []lyrictext.Line, pos float64) int {
 	return sort.Search(len(lines), func(i int) bool { return lines[i].At > pos }) - 1
 }
 func lyricDistanceFade(distance, visible int) float64 {
-	return .72 * (1 - math.Exp(-float64(max(0, distance))/max(3.0, float64(visible)*.28)))
+	// Keep adjacent lines readable and let distant lines recede quickly.
+	scale := max(1.0, min(2.0, float64(visible)/8))
+	return .94 * (1 - math.Exp(-float64(max(0, distance))*float64(max(0, distance))/(5*scale*scale)))
 }
 func timedLyricElement(e Element, index int, rows []lyricDisplayLine, starts []int, lines []lyrictext.Line, duration float64) Element {
 	row := rows[index]
