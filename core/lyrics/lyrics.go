@@ -50,6 +50,16 @@ func NewProvider() *Provider {
 	return &Provider{baseURL: defaultBaseURL, fallbackURL: "https://api.lyrics.ovh/v1", client: netcache.NewClient(7 * time.Second), zaycev: online.NewCatalog()}
 }
 
+func GeniusSearchURL(query Query) string {
+	query = cleanQuery(query)
+	title := domain.TrackSearchTitle(query.Title)
+	terms := strings.TrimSpace(strings.Join([]string{query.Artist, title}, " "))
+	if terms == "" {
+		return ""
+	}
+	return "https://genius.com/search?" + url.Values{"q": {terms}}.Encode()
+}
+
 func (p *Provider) Lookup(ctx context.Context, query Query) (*Record, error) {
 	query = cleanQuery(query)
 	query.Title = domain.TrackSearchTitle(query.Title)

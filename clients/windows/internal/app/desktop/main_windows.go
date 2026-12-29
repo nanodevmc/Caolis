@@ -32,6 +32,7 @@ import (
 
 	"github.com/nanodevmc/caolis/core/domain"
 	"github.com/nanodevmc/caolis/core/logging"
+	"github.com/nanodevmc/caolis/core/lyrics"
 	"github.com/nanodevmc/caolis/core/netcache"
 	"github.com/nanodevmc/caolis/core/preferences"
 	"github.com/nanodevmc/caolis/core/profile"
@@ -1608,6 +1609,13 @@ func (d *desktop) action(a string) {
 		return
 	}
 	switch a {
+	case "open-genius-lyrics":
+		track := m.LyricTrack
+		if track.ID == "" {
+			track = m.ActiveTrack
+		}
+		openURL(lyrics.GeniusSearchURL(lyrics.Query{Title: track.Title, Artist: track.Artist}))
+		return
 	case "play-artist":
 		m.PlayArtistTracks()
 	case "focus-search":

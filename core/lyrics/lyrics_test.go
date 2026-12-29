@@ -5,9 +5,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 )
+
+func TestGeniusSearchURLUsesCleanTrackTitle(t *testing.T) {
+	address := GeniusSearchURL(Query{Title: "Blue Moon (Official Audio)", Artist: "Singer"})
+	u, err := url.Parse(address)
+	if err != nil || u.Host != "genius.com" || u.Query().Get("q") != "Singer Blue Moon" {
+		t.Fatalf("unexpected Genius search URL %q: %v", address, err)
+	}
+}
 
 func TestLookupFallsBackToNormalizedSearchMatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

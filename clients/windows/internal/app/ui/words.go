@@ -142,7 +142,7 @@ func lyricsPage(v View, w, h int) Scene {
 	s.text(Rect{d.X + 20, 54, d.W - 40, 26}, v.LyricTitle, "text", 16, true, false)
 	s.text(Rect{d.X + 20, 80, d.W - 40, 22}, v.LyricArtist, "muted", 14, false, false)
 	s.plate(Rect{d.X + 20, 108, d.W - 40, 1}, "surface3", 0)
-	s.ScrollArea = Rect{d.X + 20, 116, d.W - 40, max(1, h-172)}
+	s.ScrollArea = Rect{d.X + 20, 116, d.W - 40, max(1, h-206)}
 	rows, starts := v.WrappedLyrics, v.LyricStarts
 	if !v.LyricsWrapped {
 		rows, starts = wrapLyrics(v.LyricLines, d.W-40, 16)
@@ -175,8 +175,11 @@ func lyricsPage(v View, w, h int) Scene {
 			s.add(e)
 		}
 	}
-	s.plate(Rect{d.X + 20, h - 52, d.W - 40, 1}, "surface3", 0)
-	s.text(Rect{d.X + 20, h - 46, max(1, d.W-180), 34}, v.LyricSource, "muted", 12, false, false)
-	s.control(Rect{d.X + d.W - 146, h - 46, 126, 32}, tr(v, "editShort"), "edit", "edit-lyrics", false)
+	s.plate(Rect{d.X + 20, h - 82, d.W - 40, 1}, "surface3", 0)
+	s.text(Rect{d.X + 20, h - 78, d.W - 40, 24}, v.LyricSource, "muted", 12, false, false)
+	s.text(Rect{d.X + 20, h - 46, 80, 32}, "Genius", "accent", 13, false, false)
+	s.add(Element{Kind: "target", Box: Rect{d.X + 20, h - 46, 80, 32}, Action: "open-genius-lyrics"})
+	editWidth := min(126, max(68, d.W-128))
+	s.control(Rect{d.X + d.W - 20 - editWidth, h - 46, editWidth, 32}, tr(v, "editShort"), "edit", "edit-lyrics", false)
 	return s
 }

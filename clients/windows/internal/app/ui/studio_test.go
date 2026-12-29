@@ -61,6 +61,21 @@ func TestStudioPagesAndScroll(t *testing.T) {
 }
 
 func TestStudioLyricsAndTransfer(t *testing.T) {
+	for _, width := range []int{704, 1200} {
+		scene := BuildScene(View{Page: "lyrics", OverlayPage: "full", LyricTitle: "Song", LyricArtist: "Singer"}, width, 560)
+		var genius, edit Rect
+		for _, element := range scene.Items {
+			switch element.Action {
+			case "open-genius-lyrics":
+				genius = element.Box
+			case "edit-lyrics":
+				edit = element.Box
+			}
+		}
+		if genius.W == 0 || edit.W == 0 || genius.X+genius.W > edit.X {
+			t.Fatalf("lyrics footer controls overlap at %d px: %+v %+v", width, genius, edit)
+		}
+	}
 	lines := []lyrictext.Line{{At: 0, Text: "First line"}, {At: 10, Text: "Second line"}, {At: 20, Text: "Third line"}}
 	v := View{Page: "lyrics", OverlayPage: "full", HasCurrent: true, Current: domain.Track{ID: "one", Title: "Song"}, LyricLines: lines, LyricFollows: true, Position: 11}
 	s := BuildScene(v, 1200, 720)
