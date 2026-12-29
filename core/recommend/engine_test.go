@@ -22,6 +22,21 @@ func TestRankUsesPreferencesAndAvoidsRecentRepeats(t *testing.T) {
 	}
 }
 
+func TestRankPrefersFreshSongsAndSeparatesArtists(t *testing.T) {
+	candidates := []domain.Track{
+		{ID: "old", Title: "A", Artist: "Same", PlayCount: 20},
+		{ID: "fresh-one", Title: "B", Artist: "Same"},
+		{ID: "fresh-two", Title: "C", Artist: "Different"},
+	}
+	got := Rank(candidates, Signals{
+		ArtistPlayCounts: map[string]int{"same": 20},
+		RecentlyPlayed:   map[string]bool{"old": true},
+	})
+	if got[0].Track.ID != "fresh-one" || got[1].Track.ID != "fresh-two" || got[2].Track.ID != "old" {
+		t.Fatalf("expected a fresh mix before replaying history: %#v", got)
+	}
+}
+
 func TestRankIsStableForEqualScores(t *testing.T) {
 	got := Rank([]domain.Track{{ID: "b", Title: "Beta"}, {ID: "a", Title: "Alpha"}}, Signals{})
 	if got[0].Track.ID != "a" {

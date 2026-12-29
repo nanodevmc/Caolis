@@ -17,7 +17,7 @@ func AdvanceWaveArtists(previous []string, current domain.Track) []string {
 
 // mixCurrentArtists interleaves tracks by every credited performer on the
 // current song. A liked or frequently played artist gets more turns, while
-// other credits still get turns. Every fourth slot can explore the wider mix.
+// other credits still get turns. Every second slot explores the wider mix.
 func mixCurrentArtists(ranked []RankedTrack, signals Signals) []RankedTrack {
 	if len(ranked) < 2 || len(signals.CurrentArtists) == 0 {
 		return ranked
@@ -77,7 +77,7 @@ func mixCurrentArtists(ranked []RankedTrack, signals Signals) []RankedTrack {
 	used := make([]bool, len(ranked))
 	result := make([]RankedTrack, 0, len(ranked))
 	outsideCursor := 0
-	outsideEvery := 4
+	outsideEvery := 2
 	for _, name := range names {
 		if signals.DislikedArtists[strings.ToLower(name)] > 0 {
 			outsideEvery = 2

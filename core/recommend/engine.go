@@ -168,7 +168,11 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 			languageKeys[track.Language] = language
 		}
 		artist, genre := lower(track.Artist), lower(track.Genre)
-		score := boundedCount(max(track.PlayCount, signals.TrackPlayCounts[track.ID]), 2, 14)
+		playCount := max(track.PlayCount, signals.TrackPlayCounts[track.ID])
+		score := boundedCount(playCount, 2, 14)
+		// Familiar tracks remain eligible when discovery is exhausted, but
+		// fresh songs take priority in a continuous mix.
+		score -= boundedCount(playCount, 4, 28)
 		score -= boundedCount(max(track.SkipCount, signals.TrackSkipCounts[track.ID]), 4, 24)
 		if track.Disliked || signals.DislikedTracks[track.ID] {
 			score -= 100
@@ -221,7 +225,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		score += boundedCount(signals.GenrePlayCounts[genre], 2, 12)
 		score += boundedCount(languagePlays[language], 3, 21)
 		if signals.RecentlyPlayed[track.ID] || track.ID == signals.CurrentTrack {
-			score -= 15
+			score -= 65
 		}
 		score += acousticSimilarity(track.AudioFeatures, signals.AudioProfile)
 		entries = append(entries, entry{i, score, strings.ToLower(track.Title), keys})
@@ -244,7 +248,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 	for len(entries) > 0 {
 		best, bestScore := 0, -int(^uint(0)>>1)-1
 		for i := 0; i < min(32, len(entries)); i++ {
-			if entries[i].score <= bestScore {
+			if entries[i].score < bestScore && bestScore-entries[i].score > 48 {
 				break
 			}
 			penalty := 0

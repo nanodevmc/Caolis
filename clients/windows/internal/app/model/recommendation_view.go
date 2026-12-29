@@ -30,14 +30,15 @@ func (m *Model) discoverRecommendations() {
 		current.Artists = m.WaveArtists
 	}
 	seeds := recommend.WaveArtistSeeds(current, m.rankedTracks, signals.ArtistPlays, 20)
-	// With no playing song, keep discovery focused on a small set of seeds.
+	// Follow more than the first few familiar artists so guest credits and
+	// newer discoveries can enter the mix.
 	if !m.HasActive {
-		seeds = seeds[:min(5, len(seeds))]
-	} else if count := len(domain.ArtistNames(current)); len(seeds) > max(5, count) {
-		seeds = seeds[:max(5, count)]
+		seeds = seeds[:min(10, len(seeds))]
+	} else if count := len(domain.ArtistNames(current)); len(seeds) > max(12, count) {
+		seeds = seeds[:max(12, count)]
 	}
 	ratings := m.Settings.SnapshotPreferences().ArtistRatings
-	limit := max(5, len(domain.ArtistNames(current)))
+	limit := max(12, len(domain.ArtistNames(current)))
 	for _, rating := range ratings {
 		if rating == 1 {
 			limit++
