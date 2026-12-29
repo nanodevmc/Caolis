@@ -37,7 +37,7 @@ func retryAudioOpen(ctx context.Context, open func() (*pcmSource, error)) (*pcmS
 	for attempt := 0; ; attempt++ {
 		source, err := open()
 		var requestError *url.Error
-		retry := errors.As(err, &requestError) || errors.Is(err, io.ErrUnexpectedEOF)
+		retry := errors.As(err, &requestError) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF)
 		if err == nil || !retry || attempt == len(delays) || ctx.Err() != nil {
 			return source, err
 		}

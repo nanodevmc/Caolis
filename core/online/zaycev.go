@@ -71,7 +71,7 @@ func (c *Catalog) ResolveZaycevStream(ctx context.Context, id string) (string, e
 	req.Header.Set("Referer", strings.TrimRight(c.zaycev, "/")+"/")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Zaycev playback metadata request: %w", err)
 	}
 	var metadata struct {
 		Tracks []struct {
@@ -81,7 +81,7 @@ func (c *Catalog) ResolveZaycevStream(ctx context.Context, id string) (string, e
 	}
 	err = decodeZaycevResponse(resp, &metadata)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Zaycev playback metadata response: %w", err)
 	}
 	hash := ""
 	for _, track := range metadata.Tracks {
@@ -101,13 +101,13 @@ func (c *Catalog) ResolveZaycevStream(ctx context.Context, id string) (string, e
 	req.Header.Set("Referer", strings.TrimRight(c.zaycev, "/")+"/")
 	resp, err = c.client.Do(req)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("Zaycev playback URL request: %w", err)
 	}
 	var playback struct {
 		URL string `json:"url"`
 	}
 	if err = decodeZaycevResponse(resp, &playback); err != nil {
-		return "", err
+		return "", fmt.Errorf("Zaycev playback URL response: %w", err)
 	}
 	u, err := url.Parse(playback.URL)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" ||

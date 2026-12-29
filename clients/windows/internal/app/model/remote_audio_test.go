@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -86,6 +87,20 @@ func TestRemoteAudioValidatesDurationAndRepairsCache(t *testing.T) {
 	_ = source.decoder.Close()
 	if requests.Load() != before+2 {
 		t.Fatal("corrupt cache was not replaced")
+	}
+}
+
+func TestRetryAudioOpenRecoversFromEmptyPlaybackResponse(t *testing.T) {
+	requests := 0
+	source, err := retryAudioOpen(context.Background(), func() (*pcmSource, error) {
+		requests++
+		if requests == 1 {
+			return nil, fmt.Errorf("Zaycev playback URL response: %w", io.EOF)
+		}
+		return &pcmSource{}, nil
+	})
+	if err != nil || source == nil || requests != 2 {
+		t.Fatalf("requests=%d source=%v err=%v", requests, source, err)
 	}
 }
 
