@@ -149,6 +149,7 @@ func (m *Model) updateWaveRecommendations(key recommendationKey, tracks []domain
 		return
 	}
 	m.Queue.UpdateWaveUpcoming(tracks)
+	m.RefreshPrefetch()
 	m.waveRankKey = key
 }
 

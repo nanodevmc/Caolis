@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -116,6 +117,7 @@ func audioExtension(contentType, path string) string {
 }
 
 func (m *Model) openTrack(ctx context.Context, t domain.Track, position float64) (*pcmSource, error) {
+	started := time.Now()
 	if t.Path != "" {
 		return OpenPCM(t.Path)
 	}
@@ -151,6 +153,9 @@ func (m *Model) openTrack(ctx context.Context, t domain.Track, position float64)
 		if err != nil {
 			return nil, err
 		}
+		if elapsed := time.Since(started); elapsed >= 2*time.Second {
+			log.Printf("audio resolve slow track=%q elapsed=%s", t.ID, elapsed.Round(time.Millisecond))
+		}
 	}
 	u, err := url.Parse(uri)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
@@ -170,6 +175,9 @@ func (m *Model) openTrack(ctx context.Context, t domain.Track, position float64)
 	if err != nil {
 		cancel()
 		return nil, err
+	}
+	if elapsed := time.Since(started); elapsed >= 2*time.Second {
+		log.Printf("audio response slow track=%q elapsed=%s", t.ID, elapsed.Round(time.Millisecond))
 	}
 	fail := func(err error) (*pcmSource, error) {
 		cancel()
