@@ -98,10 +98,16 @@ func TestRenderScenesOffscreen(t *testing.T) {
 	for i := range lines {
 		lines[i] = lyrictext.Line{At: float64(i), Text: fmt.Sprintf("Строка текста песни %d", i+1)}
 	}
-	for _, size := range [][2]int{{704, 400}, {1200, 720}} {
+	for _, size := range [][2]int{{300, 180}, {340, 184}, {500, 250}, {704, 400}, {1200, 720}} {
 		for _, lang := range []string{"ru", "en"} {
-			for _, page := range []string{"home", "search", "wave", "artist", "settings", "profile", "statistics", "diagnostics", "why", "full", "lyrics"} {
+			for _, page := range []string{"home", "search", "wave", "artist", "settings", "profile", "statistics", "diagnostics", "why", "full", "lyrics", "mini"} {
+				if (page == "mini") != (size[0] <= 500) {
+					continue
+				}
 				v := View{Page: page, Lang: lang, Theme: "dark-ink", Current: track, HasCurrent: true, Tracks: []domain.Track{track}, Artist: track.Artist, ArtistSummary: "Описание исполнителя и найденные треки.", ArtistURL: "https://example.com", Profile: "Listener", OverlayPage: "search", LyricTitle: track.Title, LyricArtist: track.Artist, LyricSource: "LRCLIB", LyricLines: lines, LyricFollows: true, Position: 12, Duration: 269}
+				if page == "mini" {
+					v.QuickActions = []string{"like", "queue", "open-app", "settings"}
+				}
 				if page == "lyrics" {
 					v.OverlayPage = "full"
 				}

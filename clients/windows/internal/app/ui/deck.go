@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	"github.com/nanodevmc/caolis/core/domain"
 )
 
@@ -47,25 +49,52 @@ func deckControls(s *Scene, v View, cx, y int) {
 
 func compactDeck(s *Scene, v View, w, h int) {
 	s.plate(Rect{0, 0, w, h}, "surface", 12)
-	s.add(Element{Kind: "art", Box: Rect{12, 12, 56, 56}, Text: v.Current.ID, background: "surface3", radius: 9})
-	s.text(Rect{80, 12, w - 126, 28}, domain.TrackSearchTitle(v.Current.Title), "text", 16, true, false)
-	s.text(Rect{80, 40, w - 126, 22}, v.Current.Artist, "muted", 13, false, false)
-	s.add(Element{Kind: "target", Box: Rect{8, 8, w - 48, 62}, Action: "full"})
-	s.icon(Rect{w - 36, 10, 28, 30}, "close", "close-mini", false)
-	s.icon(Rect{w/2 - 60, 72, 32, 32}, "skip_previous", "previous", false)
-	s.control(Rect{w/2 - 18, 70, 36, 36}, "", playIcon(v), "toggle", true)
-	s.icon(Rect{w/2 + 28, 72, 32, 32}, "skip_next", "next", false)
-	count := min(6, len(v.QuickActions))
-	for i, k := range v.QuickActions[:count] {
-		a := map[string]struct{ icon, action string }{"like": {"favorite_border", "like-current"}, "queue": {"queue_music", "queue"},
-			"open-app": {"open_in_full", "full"}, "settings": {"settings", "settings"}, "shuffle": {"shuffle", "shuffle"},
-			"previous": {"skip_previous", "previous"}, "next": {"skip_next", "next"}}
-		if item, ok := a[k]; ok {
-			cell := (w - 24) / max(1, count)
-			s.icon(Rect{12 + i*cell + (cell-28)/2, 108, 28, 28}, item.icon, item.action, false)
-		}
+	enabled := func(key string) bool { return slices.Contains(v.QuickActions, key) }
+	// Window actions stay together, leaving the space below them draggable.
+	right := w - 8
+	windowButton := func(icon, action string) {
+		right -= 32
+		s.icon(Rect{right, 8, 32, 32}, icon, action, false)
 	}
-	s.seek(Rect{12, h - 30, w - 24, 20}, v)
+	windowButton("close", "close-mini")
+	if enabled("open-app") {
+		windowButton("open_in_full", "full")
+	}
+	if enabled("settings") {
+		windowButton("settings", "settings")
+	}
+
+	art := 56 + min(24, max(0, (h-180)/2))
+	x := 12 + art + 12
+	mid := 12 + art/2
+	s.add(Element{Kind: "art", Box: Rect{12, 12, art, art}, Text: v.Current.ID, background: "surface3", radius: 10})
+	s.text(Rect{x, mid - 24, right - x - 4, 26}, domain.TrackSearchTitle(v.Current.Title), "text", 16, true, false)
+	s.text(Rect{x, mid + 2, w - x - 16, 22}, v.Current.Artist, "muted", 13, false, false)
+	s.add(Element{Kind: "target", Box: Rect{12, 12, right - 16, art}, Action: "full"})
+
+	cx, cy := w/2, h-36-max(0, h-184)/6
+	s.seek(Rect{16, (12+art+cy-24)/2 - 10, w - 32, 20}, v)
+	// Keep the transport centered even when optional actions are asymmetric.
+	s.control(Rect{cx - 22, cy - 22, 44, 44}, "", playIcon(v), "toggle", true)
+	step := min(44, (w/2-26)/3)
+	button := func(slot int, icon, action string, active bool) {
+		s.icon(Rect{cx + slot*step - 18, cy - 18, 36, 36}, icon, action, active)
+	}
+	button(-1, "skip_previous", "previous", false)
+	button(1, "skip_next", "next", false)
+	if enabled("like") {
+		button(-2, likeIcon(v.Current.Liked), "like-current", v.Current.Liked)
+	}
+	if enabled("queue") {
+		button(2, "queue_music", "queue", false)
+	}
+	if enabled("shuffle") {
+		slot := -2
+		if enabled("like") {
+			slot = -3
+		}
+		button(slot, "shuffle", "shuffle", v.Shuffle)
+	}
 }
 
 func listeningRoom(s *Scene, v View, w, h int) {
