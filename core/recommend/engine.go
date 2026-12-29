@@ -216,9 +216,17 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 			score += 20
 		}
 		if preferredArtist {
-			score += 10
+			if signals.BalanceCurrentCredits {
+				score += 4
+			} else {
+				score += 10
+			}
 		}
-		score += boundedCount(plays, 2, 18)
+		if signals.BalanceCurrentCredits {
+			score += boundedCount(plays, 1, 8)
+		} else {
+			score += boundedCount(plays, 2, 18)
+		}
 		if signals.PreferredGenres[genre] {
 			score += 6
 		}
@@ -270,7 +278,7 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		entries = entries[1:]
 	}
 	if signals.BalanceCurrentCredits {
-		return mixCurrentArtists(applyArtistFeedback(ranked, signals), signals)
+		return diversifyWave(filterDislikedArtists(ranked, signals))
 	}
 	return applyArtistFeedback(mixCurrentArtists(ranked, signals), signals)
 }

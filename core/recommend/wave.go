@@ -126,3 +126,48 @@ func mixCurrentArtists(ranked []RankedTrack, signals Signals) []RankedTrack {
 	}
 	return result
 }
+
+// Keep a prolific artist from filling the front of the queue. Every credited
+// performer counts, so collaborations also rotate into the wider catalog.
+func diversifyWave(ranked []RankedTrack) []RankedTrack {
+	remaining := append([]RankedTrack(nil), ranked...)
+	result := make([]RankedTrack, 0, len(ranked))
+	for len(remaining) > 0 {
+		choice := 0
+		for i := 0; i < min(64, len(remaining)); i++ {
+			candidate := domain.ArtistNames(remaining[i].Track)
+			if len(candidate) == 0 {
+				choice = i
+				break
+			}
+			recent, window := 0, 0
+			for j := len(result) - 1; j >= 0 && j >= len(result)-12; j-- {
+				credits := domain.ArtistNames(result[j].Track)
+				if sharedCreditNames(candidate, credits) {
+					window++
+					if j >= len(result)-2 {
+						recent++
+					}
+				}
+			}
+			if recent == 0 && window < 4 {
+				choice = i
+				break
+			}
+		}
+		result = append(result, remaining[choice])
+		remaining = append(remaining[:choice], remaining[choice+1:]...)
+	}
+	return result
+}
+
+func sharedCreditNames(a, b []string) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if strings.EqualFold(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}

@@ -71,3 +71,29 @@ func TestWaveKeepsCollaborationAcrossSoloTracks(t *testing.T) {
 		t.Fatalf("unrelated track replaced the wave seeds: %v", credits)
 	}
 }
+
+func TestWaveDoesNotLetLikedArtistFillTheQueue(t *testing.T) {
+	var candidates []domain.Track
+	for i := 0; i < 40; i++ {
+		candidates = append(candidates, domain.Track{ID: fmt.Sprintf("favorite-%d", i), Title: fmt.Sprintf("Favorite %d", i), Artist: "Favorite"})
+	}
+	for _, artist := range []string{"Second", "Third", "Fourth", "Fifth"} {
+		for i := 0; i < 8; i++ {
+			candidates = append(candidates, domain.Track{ID: fmt.Sprintf("%s-%d", artist, i), Title: fmt.Sprintf("%s %d", artist, i), Artist: artist})
+		}
+	}
+	ranked := Rank(candidates, Signals{
+		BalanceCurrentCredits: true,
+		CurrentArtists:        []string{"Favorite"},
+		ArtistRatings:         map[string]int{"favorite": 1},
+		PreferredArtists:      map[string]bool{"favorite": true},
+		ArtistPlayCounts:      map[string]int{"favorite": 100},
+	})
+	counts := map[string]int{}
+	for _, entry := range ranked[:12] {
+		counts[entry.Track.Artist]++
+	}
+	if counts["Favorite"] > 4 || len(counts) < 4 {
+		t.Fatalf("wave remains dominated by one artist: %v", counts)
+	}
+}

@@ -150,6 +150,23 @@ func applyArtistFeedback(ranked []RankedTrack, signals Signals) []RankedTrack {
 	return append(result, current...)
 }
 
+// Wave uses artist feedback as a gentle score signal. An explicit dislike
+// still excludes three quarters of that artist's catalog.
+func filterDislikedArtists(ranked []RankedTrack, signals Signals) []RankedTrack {
+	ratings := CleanArtistRatings(signals.ArtistRatings)
+	result := make([]RankedTrack, 0, len(ranked))
+	for _, item := range ranked {
+		negative := false
+		for _, name := range domain.ArtistNames(item.Track) {
+			negative = negative || ratings[artistKey(name)] == -1
+		}
+		if !negative || feedbackHash("dislike", item.Track.ID)%4 == 0 {
+			result = append(result, item)
+		}
+	}
+	return result
+}
+
 // DiscoveryArtists preserves the first seeds before adding liked artists.
 func DiscoveryArtists(seeds []string, ratings map[string]int, limit int) []string {
 	if limit <= 0 {
