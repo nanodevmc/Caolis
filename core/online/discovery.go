@@ -2,6 +2,7 @@ package online
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -12,6 +13,17 @@ import (
 // The bounded worker pool keeps discovery from competing with playback.
 func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.Track {
 	var tracks []domain.Track
+	chartResults := make(chan []domain.Track, 1)
+	if ctx.Err() == nil && c.audius != "" {
+		go func() {
+			values := url.Values{"time": {"week"}, "limit": {"20"}, "app_name": {"Caolis"}}
+			address := endpointWithQuery(strings.TrimRight(c.audius, "/")+"/tracks/trending", values)
+			chart, _ := c.audiusEndpointTracks(ctx, address, true)
+			chartResults <- chart
+		}()
+	} else {
+		chartResults <- nil
+	}
 	seenArtists, seenTracks := map[string]bool{}, map[string]bool{}
 	var pending []string
 	add := func(name string) {
@@ -57,6 +69,18 @@ func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.
 			}
 		}
 	}
+	// A small open-licensed chart sample introduces artists outside the seed
+	// graph, including when the listener has only one artist in their library.
+	select {
+	case chart := <-chartResults:
+		for _, track := range fullTracks(chart) {
+			if !seenTracks[track.ID] {
+				seenTracks[track.ID] = true
+				tracks = append(tracks, track)
+			}
+		}
+	case <-ctx.Done():
+	}
 	return tracks
 }
 
@@ -80,7 +104,11 @@ func (c *Catalog) openArtistSample(ctx context.Context, artist string, includeAr
 	}
 	if includeArchive && ctx.Err() == nil && c.archive != nil {
 		if tracks, err := c.archive.Search(ctx, artist); err == nil {
-			appendMatches(tracks)
+			for _, track := range tracks {
+				if openLicense(track.LicenseURL) {
+					appendMatches([]domain.Track{track})
+				}
+			}
 		}
 	}
 	return result

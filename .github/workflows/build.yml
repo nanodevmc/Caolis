@@ -60,6 +60,8 @@ jobs:
         run: go vet ./...
       - name: Check shared concurrency
         run: go test -race -count=1 ./core/recommend/... ./core/lyrics/... ./core/online/... ./core/player/...
+      - name: Fuzz lyrics parsing
+        run: go test ./core/lyrics -run '^$' -fuzz '^FuzzLyricQuality$' -fuzztime 15s -parallel 2
       - name: Test Windows
         shell: pwsh
         working-directory: clients/windows

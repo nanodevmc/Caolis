@@ -218,10 +218,21 @@ func cleanWikiText(s string) string {
 
 func openLicense(name string) bool {
 	s := strings.ToLower(strings.TrimSpace(name))
+	if strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://") {
+		u, err := url.Parse(s)
+		if err != nil || !strings.EqualFold(u.Hostname(), "creativecommons.org") {
+			return false
+		}
+		return strings.HasPrefix(u.Path, "/licenses/by/") ||
+			strings.HasPrefix(u.Path, "/licenses/by-sa/") ||
+			strings.HasPrefix(u.Path, "/publicdomain/zero/") ||
+			strings.HasPrefix(u.Path, "/publicdomain/mark/")
+	}
 	if strings.Contains(s, " nc") || strings.Contains(s, "-nc") || strings.Contains(s, " nd") || strings.Contains(s, "-nd") {
 		return false
 	}
-	return strings.HasPrefix(s, "cc by") || strings.HasPrefix(s, "cc0") || strings.Contains(s, "public domain") || s == "pd"
+	return strings.HasPrefix(s, "cc by") || strings.HasPrefix(s, "cc-by") ||
+		strings.HasPrefix(s, "cc0") || strings.Contains(s, "public domain") || s == "pd"
 }
 
 func (c *Catalog) searchCommons(ctx context.Context, query string) ([]domain.Track, error) {
@@ -379,6 +390,11 @@ func (c *Catalog) searchAudius(ctx context.Context, query string) ([]domain.Trac
 
 // Discovery only uses tracks with an explicit open license.
 func (c *Catalog) audiusTracks(ctx context.Context, query string, openOnly bool) ([]domain.Track, error) {
+	values := url.Values{"query": {query}, "limit": {"40"}, "app_name": {"Caolis"}}
+	return c.audiusEndpointTracks(ctx, endpointWithQuery(strings.TrimRight(c.audius, "/")+"/tracks/search", values), openOnly)
+}
+
+func (c *Catalog) audiusEndpointTracks(ctx context.Context, endpoint string, openOnly bool) ([]domain.Track, error) {
 	var response struct {
 		Data []struct {
 			ID         string `json:"id"`
@@ -401,8 +417,7 @@ func (c *Catalog) audiusTracks(ctx context.Context, query string, openOnly bool)
 			} `json:"artwork"`
 		} `json:"data"`
 	}
-	values := url.Values{"query": {query}, "limit": {"40"}, "app_name": {"Caolis"}}
-	if err := c.get(ctx, endpointWithQuery(strings.TrimRight(c.audius, "/")+"/tracks/search", values), &response); err != nil {
+	if err := c.get(ctx, endpoint, &response); err != nil {
 		return nil, err
 	}
 	tracks := make([]domain.Track, 0, len(response.Data))
