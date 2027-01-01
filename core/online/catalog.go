@@ -146,7 +146,7 @@ func fullTracks(tracks []domain.Track) []domain.Track {
 		if track.Preview || track.StreamURL == "" || (track.DurationSeconds > 0 && track.DurationSeconds < MinimumTrackSeconds) {
 			continue
 		}
-		result = append(result, domain.CleanTrackArtists(track))
+		result = append(result, domain.CleanTrackMetadata(track))
 	}
 	return result
 }

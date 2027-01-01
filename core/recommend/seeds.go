@@ -130,30 +130,57 @@ func ArtistSeeds(tracks []domain.Track, plays map[string]int, limit int) []strin
 
 // MergeCandidates keeps a local copy when the same song also appears online.
 func MergeCandidates(local, discovered []domain.Track) []domain.Track {
-	if len(discovered) == 0 {
-		return local
-	}
 	result := make([]domain.Track, 0, len(local)+len(discovered))
-	ids, songs := make(map[string]bool), make(map[string]bool)
-	artists := make(map[string]string)
+	ids := make(map[string]bool)
+	songs := make(map[string][]map[string]bool)
 	for _, list := range [][]domain.Track{local, discovered} {
 		for _, track := range list {
-			artist, cached := artists[track.Artist]
-			if !cached || len(track.Artists) > 0 {
-				if names := domain.ArtistNames(track); len(names) > 0 {
-					artist = strings.ToLower(names[0])
-				}
-				if len(track.Artists) == 0 {
-					artists[track.Artist] = artist
-				}
-			}
-			song := strings.ToLower(domain.TrackSearchTitle(track.Title)) + "|" + artist
-			if track.ID == "" || ids[track.ID] || song != "|" && songs[song] {
+			track = domain.CleanTrackMetadata(track)
+			if track.ID == "" || ids[track.ID] {
 				continue
 			}
-			ids[track.ID], songs[song] = true, true
+			title := domain.MetadataKey(domain.TrackSearchTitle(track.Title))
+			credits := make(map[string]bool)
+			for _, name := range domain.ArtistNames(track) {
+				if key := domain.MetadataKey(name); key != "" {
+					credits[key] = true
+				}
+			}
+			duplicate := false
+			if title != "" && len(credits) > 0 {
+				for _, previous := range songs[title] {
+					// Matching complete credits, or a single credited artist
+					// against a fuller provider credit, identifies the same song.
+					if sameCredits(previous, credits) {
+						duplicate = true
+						break
+					}
+				}
+			}
+			if duplicate {
+				continue
+			}
+			ids[track.ID] = true
+			if title != "" && len(credits) > 0 {
+				songs[title] = append(songs[title], credits)
+			}
 			result = append(result, track)
 		}
 	}
 	return result
+}
+
+func sameCredits(a, b map[string]bool) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(a) != len(b) && len(a) != 1 {
+		return false
+	}
+	for name := range a {
+		if !b[name] {
+			return false
+		}
+	}
+	return true
 }

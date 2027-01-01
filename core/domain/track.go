@@ -56,7 +56,7 @@ func ArtistNames(t Track) []string {
 	seen := make(map[string]bool, len(names))
 	for _, name := range names {
 		name = strings.TrimSpace(name)
-		key := strings.ToLower(name)
+		key := MetadataKey(name)
 		if key != "" && !seen[key] {
 			seen[key] = true
 			result = append(result, name)
