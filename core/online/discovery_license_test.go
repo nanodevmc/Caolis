@@ -50,6 +50,7 @@ func TestDiscoveryChartFiltersUnlicensedAndPreviews(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tracks = fullTracks(tracks)
 	if len(tracks) != 1 || tracks[0].ID != "audius-open" {
 		t.Fatalf("unexpected chart: %+v", tracks)
 	}
