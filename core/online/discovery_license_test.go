@@ -46,9 +46,25 @@ func TestDiscoveryChartFiltersUnlicensedAndPreviews(t *testing.T) {
 	defer server.Close()
 	c := NewCatalog()
 	c.client, c.audius, c.archive = server.Client(), server.URL, nil
-	tracks := c.DiscoverArtists(context.Background(), nil)
+	tracks, err := c.audiusEndpointTracks(context.Background(), server.URL+"/tracks/trending", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(tracks) != 1 || tracks[0].ID != "audius-open" {
 		t.Fatalf("unexpected chart: %+v", tracks)
+	}
+}
+
+func TestDiscoveryWithoutSeedsDoesNotRequestRandomCharts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request without seeds: %s", r.URL.Path)
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	c := NewCatalog()
+	c.client, c.audius = server.Client(), server.URL
+	if got := c.DiscoverArtists(context.Background(), nil); len(got) != 0 {
+		t.Fatalf("unexpected tracks without seeds: %+v", got)
 	}
 }
 
