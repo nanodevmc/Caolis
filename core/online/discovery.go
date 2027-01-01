@@ -2,28 +2,27 @@ package online
 
 import (
 	"context"
-	"net/url"
 	"strings"
 	"sync"
 
 	"github.com/nanodevmc/caolis/core/domain"
 )
 
-// DiscoverArtists samples full playable tracks for a small set of artists and
-// follows guest credits once. It reads only the first artist page per query.
+// DiscoverArtists samples open-licensed catalogs and follows guest credits once.
+// The bounded worker pool keeps discovery from competing with playback.
 func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.Track {
-	tracks := make([]domain.Track, 0)
+	var tracks []domain.Track
 	seenArtists, seenTracks := map[string]bool{}, map[string]bool{}
 	var pending []string
 	add := func(name string) {
 		name = strings.TrimSpace(name)
 		key := strings.ToLower(name)
-		if len([]rune(name)) >= 2 && len([]rune(name)) <= 120 && !seenArtists[key] && len(seenArtists) < max(12, min(len(seeds)+3, 24)) {
+		if len([]rune(name)) >= 2 && len([]rune(name)) <= 120 && !seenArtists[key] && len(seenArtists) < 12 {
 			seenArtists[key] = true
 			pending = append(pending, name)
 		}
 	}
-	for _, seed := range seeds[:min(20, len(seeds))] {
+	for _, seed := range seeds[:min(8, len(seeds))] {
 		add(seed)
 	}
 	for len(pending) > 0 && ctx.Err() == nil {
@@ -42,7 +41,7 @@ func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.
 				case <-ctx.Done():
 					return
 				}
-				results[i] = c.artistSample(ctx, artist)
+				results[i] = c.openArtistSample(ctx, artist, i < 2)
 			}(i, artist)
 		}
 		workers.Wait()
@@ -61,23 +60,28 @@ func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.
 	return tracks
 }
 
-func (c *Catalog) artistSample(ctx context.Context, artist string) []domain.Track {
-	address := endpointWithQuery(strings.TrimRight(c.zaycev, "/")+"/search.html", url.Values{"query_search": {artist}})
-	body, state, err := c.zaycevPage(ctx, address)
-	if err != nil {
-		return nil
-	}
-	id, count := "", 0
-	for candidate, info := range state.Props.State.Artist.Info {
-		if zaycevID.MatchString(candidate) && strings.EqualFold(strings.TrimSpace(info.Name), artist) && (id == "" || info.TrackCount > count) {
-			id, count = candidate, info.TrackCount
+func (c *Catalog) openArtistSample(ctx context.Context, artist string, includeArchive bool) []domain.Track {
+	var result []domain.Track
+	appendMatches := func(tracks []domain.Track) {
+		for _, track := range fullTracks(tracks) {
+			if domain.ArtistMatches(track, artist) {
+				result = append(result, track)
+			}
 		}
 	}
-	if id != "" {
-		body, state, err = c.zaycevPage(ctx, strings.TrimRight(c.zaycev, "/")+"/artist/"+id+".shtml")
-		if err != nil {
-			return nil
+	// Each service can fail independently. Never replace a full track with a preview.
+	if tracks, err := c.audiusTracks(ctx, artist, true); err == nil {
+		appendMatches(tracks)
+	}
+	if ctx.Err() == nil {
+		if tracks, err := c.searchCommons(ctx, artist); err == nil {
+			appendMatches(tracks)
 		}
 	}
-	return c.zaycevTracks(body, state, artist, 24)
+	if includeArchive && ctx.Err() == nil && c.archive != nil {
+		if tracks, err := c.archive.Search(ctx, artist); err == nil {
+			appendMatches(tracks)
+		}
+	}
+	return result
 }

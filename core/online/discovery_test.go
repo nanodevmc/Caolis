@@ -2,7 +2,7 @@ package online
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,25 +12,25 @@ import (
 
 func TestDiscoverArtistsFollowsGuestCredits(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var data, link string
-		switch r.URL.Query().Get("query_search") {
-		case "Madk1d":
-			data = `{"props":{"initialReduxState":{"playlist":{"info":{"123":{"track":"Together","artistName":"Madk1d, Cupsize","duration":"03:12"}}}}}}`
-			link = "/pages/12/123.shtml"
-		case "Cupsize":
-			data = `{"props":{"initialReduxState":{"playlist":{"info":{"456":{"track":"Solo","artistName":"Cupsize","duration":"03:10"}}}}}}`
-			link = "/pages/12/456.shtml"
-		default:
-			http.NotFound(w, r)
+		if r.URL.Path == "/commons" {
+			_, _ = w.Write([]byte(`{"query":{"pages":[]}}`))
 			return
 		}
-		fmt.Fprintf(w, `<a href="%s">Track</a><script id="__NEXT_DATA__" type="application/json">%s</script>`, link, data)
+		artist := r.URL.Query().Get("query")
+		id, credit := "123", "Madk1d, Cupsize"
+		if artist == "Cupsize" {
+			id, credit = "456", "Cupsize"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{
+			"id": id, "title": "Song", "duration": 192, "is_streamable": true,
+			"license": "CC BY 4.0", "user": map[string]string{"name": credit},
+		}}})
 	}))
 	defer server.Close()
 	c := NewCatalog()
-	c.client, c.zaycev = server.Client(), server.URL
+	c.client, c.audius, c.commons, c.archive = server.Client(), server.URL, server.URL+"/commons", nil
 	tracks := c.DiscoverArtists(context.Background(), []string{"Madk1d"})
-	if len(tracks) != 2 || tracks[0].ID != "zaycev-123" || tracks[1].ID != "zaycev-456" {
+	if len(tracks) != 2 || tracks[0].ID != "audius-123" || tracks[1].ID != "audius-456" {
 		t.Fatalf("guest discovery failed: %+v", tracks)
 	}
 }

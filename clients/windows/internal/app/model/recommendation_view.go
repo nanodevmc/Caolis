@@ -19,32 +19,20 @@ func (m *Model) recommendationKey() recommendationKey {
 	return recommendationKey{m.Local.Revision(), m.Settings.Revision(), m.Stats.Revision(), m.discoveryRevision, m.Queue.Status().CurrentID, strings.Join(m.WaveArtists, "\x00")}
 }
 
-// Fetch a small set of artist samples only when My Wave is opened.
+// Refresh discovery as playback advances, keeping the previous results while
+// the next catalog request is in flight.
 func (m *Model) discoverRecommendations() {
 	if m.Closing {
 		return
 	}
 	signals := m.ProfileSignals(m.Settings.SnapshotPreferences())
 	current := m.ActiveTrack
-	if m.Wave && len(m.WaveArtists) > 0 {
-		current.Artists = m.WaveArtists
-	}
-	seeds := recommend.WaveArtistSeeds(current, m.rankedTracks, signals.ArtistPlays, 20)
-	// Follow more than the first few familiar artists so guest credits and
-	// newer discoveries can enter the mix.
-	if !m.HasActive {
-		seeds = seeds[:min(10, len(seeds))]
-	} else if count := len(domain.ArtistNames(current)); len(seeds) > max(12, count) {
-		seeds = seeds[:max(12, count)]
-	}
 	ratings := m.Settings.SnapshotPreferences().ArtistRatings
-	limit := max(12, len(domain.ArtistNames(current)))
-	for _, rating := range ratings {
-		if rating == 1 {
-			limit++
-		}
+	epoch := current.ID
+	if epoch == "" {
+		epoch = time.Now().Format("2006-01-02")
 	}
-	seeds = recommend.DiscoveryArtists(seeds, ratings, min(20, limit))
+	seeds := recommend.DiscoverySeeds(current, m.WaveArtists, m.rankedTracks, signals.ArtistPlays, ratings, epoch)
 	if len(seeds) == 0 {
 		return
 	}

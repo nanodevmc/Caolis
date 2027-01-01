@@ -42,12 +42,16 @@ type Record struct {
 type Provider struct {
 	baseURL     string
 	fallbackURL string
+	neteaseURL  string
+	qqURL       string
 	client      *http.Client
 	zaycev      *online.Catalog
 }
 
 func NewProvider() *Provider {
-	return &Provider{baseURL: defaultBaseURL, fallbackURL: "https://api.lyrics.ovh/v1", client: netcache.NewClient(7 * time.Second), zaycev: online.NewCatalog()}
+	return &Provider{baseURL: defaultBaseURL, fallbackURL: "https://api.lyrics.ovh/v1",
+		neteaseURL: "https://music.163.com", qqURL: "https://c.y.qq.com",
+		client: netcache.NewClient(7 * time.Second), zaycev: online.NewCatalog()}
 }
 
 func GeniusSearchURL(query Query) string {
@@ -75,7 +79,7 @@ func (p *Provider) Lookup(ctx context.Context, query Query) (*Record, error) {
 		err    error
 		rank   int
 	}
-	results := make(chan result, 3)
+	results := make(chan result, 5)
 	remaining := 0
 	launch := func(rank int, lookup func(context.Context, Query) (*Record, error)) {
 		remaining++
@@ -97,6 +101,12 @@ func (p *Provider) Lookup(ctx context.Context, query Query) (*Record, error) {
 	if p.fallbackURL != "" && strings.TrimSpace(query.Artist) != "" {
 		launch(2, p.lookupPlain)
 	}
+	if p.neteaseURL != "" && query.Artist != "" {
+		launch(3, p.lookupNetease)
+	}
+	if p.qqURL != "" && query.Artist != "" {
+		launch(4, p.lookupQQ)
+	}
 	var best *Record
 	bestRank := 3
 	var lastErr error
@@ -111,13 +121,18 @@ func (p *Provider) Lookup(ctx context.Context, query Query) (*Record, error) {
 		select {
 		case found := <-results:
 			remaining--
-			if found.record != nil && found.rank < bestRank {
+			if found.record != nil && (best == nil || lyricQuality(*found.record) > lyricQuality(*best) ||
+				lyricQuality(*found.record) == lyricQuality(*best) && found.rank < bestRank) {
 				best, bestRank = found.record, found.rank
-				if bestRank == 0 {
+				if bestRank == 0 && lyricLines(*best) >= 4 {
 					return best, nil
 				}
 				if grace == nil {
-					grace = time.NewTimer(800 * time.Millisecond)
+					wait := 800 * time.Millisecond
+					if lyricLines(*best) < 4 {
+						wait = 3 * time.Second
+					}
+					grace = time.NewTimer(wait)
 					graceC = grace.C
 				}
 			}
@@ -137,6 +152,35 @@ func (p *Provider) Lookup(ctx context.Context, query Query) (*Record, error) {
 		return best, nil
 	}
 	return nil, lastErr
+}
+
+// Short snippets must not prevent another provider from returning the full text.
+func lyricLines(r Record) int {
+	text := r.SyncedLyrics
+	if strings.TrimSpace(text) == "" {
+		text = r.PlainLyrics
+	}
+	n := 0
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(lrcTimestamp.ReplaceAllString(line, ""))
+		if line != "" {
+			n++
+		}
+	}
+	return n
+}
+
+var lrcTimestamp = regexp.MustCompile(`\[[0-9]{1,3}:[0-9]{2}(?:\.[0-9]+)?\]`)
+
+func lyricQuality(r Record) int {
+	lines := lyricLines(r)
+	if lines < 4 {
+		return lines
+	}
+	if r.SyncedLyrics != "" {
+		return 100
+	}
+	return 50
 }
 
 // Local file tags sometimes repeat the artist in the title or contain a filename.

@@ -374,6 +374,11 @@ func itunesArtworkURL(address string) string {
 }
 
 func (c *Catalog) searchAudius(ctx context.Context, query string) ([]domain.Track, error) {
+	return c.audiusTracks(ctx, query, false)
+}
+
+// Discovery only uses tracks with an explicit open license.
+func (c *Catalog) audiusTracks(ctx context.Context, query string, openOnly bool) ([]domain.Track, error) {
 	var response struct {
 		Data []struct {
 			ID         string `json:"id"`
@@ -386,6 +391,7 @@ func (c *Catalog) searchAudius(ctx context.Context, query string) ([]domain.Trac
 			Deleted    bool   `json:"is_delete"`
 			Unlisted   bool   `json:"is_unlisted"`
 			Scheduled  bool   `json:"is_scheduled_release"`
+			License    string `json:"license"`
 			User       struct {
 				Name string `json:"name"`
 			} `json:"user"`
@@ -402,6 +408,9 @@ func (c *Catalog) searchAudius(ctx context.Context, query string) ([]domain.Trac
 	tracks := make([]domain.Track, 0, len(response.Data))
 	for _, item := range response.Data {
 		if item.ID == "" || !item.Streamable || item.Gated || item.Deleted || item.Unlisted || item.Scheduled {
+			continue
+		}
+		if openOnly && !openLicense(item.License) {
 			continue
 		}
 		stream := endpointWithQuery(strings.TrimRight(c.audius, "/")+"/tracks/"+url.PathEscape(item.ID)+"/stream", url.Values{"app_name": {"Caolis"}})

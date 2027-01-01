@@ -56,6 +56,10 @@ jobs:
         run: go run ./cmd/releaseinfo check
       - name: Test shared code
         run: go test -count=1 ./...
+      - name: Vet shared code
+        run: go vet ./...
+      - name: Check shared concurrency
+        run: go test -race -count=1 ./core/recommend/... ./core/lyrics/... ./core/online/... ./core/player/...
       - name: Test Windows
         shell: pwsh
         working-directory: clients/windows

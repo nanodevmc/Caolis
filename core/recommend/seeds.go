@@ -7,6 +7,36 @@ import (
 	"github.com/nanodevmc/caolis/core/domain"
 )
 
+// DiscoverySeeds keeps the current credits while rotating through the wider
+// listening history. A fixed prefix otherwise queries the same artists forever.
+func DiscoverySeeds(current domain.Track, anchors []string, tracks []domain.Track, plays map[string]int, ratings map[string]int, epoch string) []string {
+	pool := WaveArtistSeeds(current, tracks, plays, 128)
+	clean := CleanArtistRatings(ratings)
+	var result []string
+	seen := make(map[string]bool)
+	add := func(name string) {
+		key := artistKey(name)
+		if key != "" && !seen[key] && clean[key] != -1 && len(result) < 8 {
+			seen[key] = true
+			result = append(result, name)
+		}
+	}
+	for _, name := range domain.ArtistNames(current) {
+		add(name)
+	}
+	for _, name := range anchors[:min(2, len(anchors))] {
+		add(name)
+	}
+	if len(pool) == 0 {
+		return result
+	}
+	start := int(feedbackHash("discovery", epoch) % uint64(len(pool)))
+	for i := 0; i < len(pool); i++ {
+		add(pool[(start+i)%len(pool)])
+	}
+	return result
+}
+
 // WaveArtistSeeds puts every current credit ahead of historical discovery.
 func WaveArtistSeeds(current domain.Track, tracks []domain.Track, plays map[string]int, limit int) []string {
 	if limit <= 0 {
