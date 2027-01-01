@@ -217,13 +217,13 @@ func Rank(candidates []domain.Track, signals Signals) []RankedTrack {
 		}
 		if preferredArtist {
 			if signals.BalanceCurrentCredits {
-				score += 4
+				score += 2
 			} else {
 				score += 10
 			}
 		}
 		if signals.BalanceCurrentCredits {
-			score += boundedCount(plays, 1, 8)
+			score += boundedCount(plays, 1, 3)
 		} else {
 			score += boundedCount(plays, 2, 18)
 		}

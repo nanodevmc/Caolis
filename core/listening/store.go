@@ -14,16 +14,17 @@ import (
 )
 
 type TrackStats struct {
-	EarlySkipWeight float64        `json:"earlySkipWeight,omitempty"`
-	Artist          string         `json:"artist,omitempty"`
-	Artists         []string       `json:"artists,omitempty"`
-	Genre           string         `json:"genre,omitempty"`
-	Language        string         `json:"language,omitempty"`
-	PlayCount       int            `json:"playCount"`
-	SkipCount       int            `json:"skipCount"`
-	Disliked        bool           `json:"disliked,omitempty"`
-	LastPlayed      time.Time      `json:"lastPlayed,omitempty"`
-	MonthlyPlays    map[string]int `json:"monthlyPlays,omitempty"`
+	ExplorationPlays int            `json:"explorationPlays,omitempty"`
+	EarlySkipWeight  float64        `json:"earlySkipWeight,omitempty"`
+	Artist           string         `json:"artist,omitempty"`
+	Artists          []string       `json:"artists,omitempty"`
+	Genre            string         `json:"genre,omitempty"`
+	Language         string         `json:"language,omitempty"`
+	PlayCount        int            `json:"playCount"`
+	SkipCount        int            `json:"skipCount"`
+	Disliked         bool           `json:"disliked,omitempty"`
+	LastPlayed       time.Time      `json:"lastPlayed,omitempty"`
+	MonthlyPlays     map[string]int `json:"monthlyPlays,omitempty"`
 }
 
 type Signals struct {
@@ -74,6 +75,9 @@ func Open(path string) (*Store, error) {
 func (s *Store) RecordPlay(track domain.Track, at time.Time) error {
 	return s.update(track, func(stats *TrackStats) {
 		stats.PlayCount++
+		if track.ExplorationOnly {
+			stats.ExplorationPlays++
+		}
 		stats.LastPlayed = at
 		// Published snapshots are immutable. Copy the nested map before updating it.
 		months := make(map[string]int, len(stats.MonthlyPlays)+1)
@@ -220,15 +224,16 @@ func (s *Store) Signals(now time.Time) Signals {
 		}
 		result.TrackPlays[id] = stats.PlayCount
 		result.TrackSkips[id] = stats.SkipCount
-		if stats.PlayCount > 0 {
+		tastePlays := max(0, stats.PlayCount-stats.ExplorationPlays)
+		if tastePlays > 0 {
 			for _, artist := range domain.ArtistNames(domain.Track{Artist: stats.Artist, Artists: stats.Artists}) {
-				result.ArtistPlays[key(artist)] += stats.PlayCount
+				result.ArtistPlays[key(artist)] += tastePlays
 			}
 			if genre := key(stats.Genre); genre != "" {
-				result.GenrePlays[genre] += stats.PlayCount
+				result.GenrePlays[genre] += tastePlays
 			}
 			if language := domain.LanguageKey(stats.Language); language != "" {
-				result.LanguagePlays[language] += stats.PlayCount
+				result.LanguagePlays[language] += tastePlays
 			}
 		}
 		if !stats.LastPlayed.IsZero() && now.Sub(stats.LastPlayed) >= 0 && now.Sub(stats.LastPlayed) < 14*24*time.Hour {

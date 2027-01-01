@@ -27,12 +27,15 @@ func (m *Model) discoverRecommendations() {
 	}
 	signals := m.ProfileSignals(m.Settings.SnapshotPreferences())
 	current := m.ActiveTrack
+	if !m.Wave {
+		current = domain.Track{}
+	}
 	ratings := m.Settings.SnapshotPreferences().ArtistRatings
 	epoch := current.ID
 	if epoch == "" {
 		epoch = time.Now().Format("2006-01-02")
 	}
-	seeds := recommend.DiscoverySeeds(current, m.WaveArtists, m.rankedTracks, signals.ArtistPlays, ratings, epoch)
+	seeds := recommend.DiscoverySeeds(current, m.WaveArtists, m.Local.All(), signals.ArtistPlays, ratings, epoch)
 	if len(seeds) == 0 {
 		return
 	}
@@ -143,7 +146,10 @@ func (m *Model) updateWaveRecommendations(key recommendationKey, tracks []domain
 
 // Stores publish immutable snapshots. This method may run on a worker.
 func (m *Model) buildRecommendations(current domain.Track, discovered []domain.Track) []domain.Track {
-	all := recommend.MergeCandidates(m.Local.All(), discovered)
+	local := m.Local.All()
+	s := m.ProfileSignals(m.Settings.SnapshotForRanking())
+	discovered = recommend.ConnectedDiscoveries(local, discovered, s.ArtistPlays)
+	all := recommend.MergeCandidates(local, discovered)
 	cfg := m.Settings.SnapshotForRanking()
 	disliked := m.Stats.DislikedIDs()
 	liked := make(map[string]bool, len(cfg.LikedTrackIDs))
@@ -156,7 +162,6 @@ func (m *Model) buildRecommendations(current domain.Track, discovered []domain.T
 		all[i].Disliked = disliked[id]
 		all[i].AudioFeatures = cfg.TrackFeatures[id]
 	}
-	s := m.ProfileSignals(cfg)
 	artists, genres := m.profilePreferences(cfg)
 	playable := all[:0]
 	for _, track := range all {

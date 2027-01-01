@@ -132,33 +132,35 @@ func mixCurrentArtists(ranked []RankedTrack, signals Signals) []RankedTrack {
 func diversifyWave(ranked []RankedTrack) []RankedTrack {
 	remaining := append([]RankedTrack(nil), ranked...)
 	result := make([]RankedTrack, 0, len(ranked))
-	for len(remaining) > 0 {
-		choice := 0
-		for i := 0; i < min(64, len(remaining)); i++ {
-			candidate := domain.ArtistNames(remaining[i].Track)
-			if len(candidate) == 0 {
-				choice = i
-				break
-			}
-			recent, window := 0, 0
-			for j := len(result) - 1; j >= 0 && j >= len(result)-12; j-- {
-				credits := domain.ArtistNames(result[j].Track)
-				if sharedCreditNames(candidate, credits) {
-					window++
-					if j >= len(result)-2 {
-						recent++
-					}
+	credits := make([][]string, len(remaining))
+	for i := range remaining {
+		credits[i] = domain.ArtistNames(remaining[i].Track)
+	}
+	var recent [][]string
+	weights := [...]int{20, 14, 9, 6, 4, 3, 2, 2}
+	// Reorder the part the listener will actually hear next. Keep the rest
+	// in relevance order and diversify it again when the queue refreshes.
+	for len(remaining) > 0 && len(result) < 128 {
+		choice, best := 0, -int(^uint(0)>>1)-1
+		for i := 0; i < min(48, len(remaining)); i++ {
+			penalty := 0
+			for j := 0; j < min(len(recent), len(weights)); j++ {
+				if sharedCreditNames(credits[i], recent[j]) {
+					penalty += weights[j]
 				}
 			}
-			if recent == 0 && window < 4 {
-				choice = i
-				break
+			score := remaining[i].Score - min(penalty, 36)
+			if score > best {
+				choice, best = i, score
 			}
 		}
 		result = append(result, remaining[choice])
+		recent = append([][]string{credits[choice]}, recent...)
+		recent = recent[:min(len(recent), len(weights))]
 		remaining = append(remaining[:choice], remaining[choice+1:]...)
+		credits = append(credits[:choice], credits[choice+1:]...)
 	}
-	return result
+	return append(result, remaining...)
 }
 
 func sharedCreditNames(a, b []string) bool {

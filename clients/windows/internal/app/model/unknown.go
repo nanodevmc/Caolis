@@ -79,6 +79,7 @@ func unknownMix(tracks []domain.Track, blocked func(string) bool) []domain.Track
 	songs := map[string]bool{}
 	for _, i := range rand.Perm(len(tracks)) {
 		t := tracks[i]
+		t.ExplorationOnly = true
 		if t.ID == "" || seen[t.ID] || t.Preview || (t.Path == "" && t.StreamURL == "") ||
 			(t.DurationSeconds > 0 && t.DurationSeconds < 35) || blocked(t.ID) {
 			continue

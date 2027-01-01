@@ -510,6 +510,7 @@ func (m *Model) Like(t domain.Track) {
 			}
 		}
 		if liked {
+			t.ExplorationOnly = false
 			ids = append(ids, t.ID)
 		}
 		s.LikedTrackIDs = ids
@@ -520,7 +521,7 @@ func (m *Model) Like(t domain.Track) {
 					saved = append(saved, x)
 				}
 			}
-			if liked || m.Stats.Stats(t.ID).PlayCount > 0 {
+			if liked || (!t.ExplorationOnly && m.Stats.Stats(t.ID).PlayCount > 0) {
 				t.Liked = liked
 				saved = append(saved, t)
 			}
@@ -773,7 +774,7 @@ func (m *Model) Start(t domain.Track, pos float64, play bool) {
 					m.RefreshTracks()
 					m.Changed()
 				})
-				if t.Path == "" && t.StreamURL != "" {
+				if t.Path == "" && t.StreamURL != "" && !t.ExplorationOnly {
 					m.rememberOnline(t)
 				}
 			}
@@ -949,7 +950,7 @@ func (m *Model) Tick() {
 		if pos >= 10 {
 			m.failedTracks = nil
 		}
-		if samples := m.Audio.Source.takeSamples(); len(samples) >= 2048 {
+		if samples := m.Audio.Source.takeSamples(); len(samples) >= 2048 && !t.ExplorationOnly {
 			m.analyse(t.ID, samples)
 		}
 		_ = m.Queue.SetPosition(t.ID, pos)

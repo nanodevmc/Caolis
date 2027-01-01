@@ -2,7 +2,6 @@ package online
 
 import (
 	"context"
-	"net/url"
 	"strings"
 	"sync"
 
@@ -13,17 +12,6 @@ import (
 // The bounded worker pool keeps discovery from competing with playback.
 func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.Track {
 	var tracks []domain.Track
-	chartResults := make(chan []domain.Track, 1)
-	if ctx.Err() == nil && c.audius != "" {
-		go func() {
-			values := url.Values{"time": {"week"}, "limit": {"20"}, "app_name": {"Caolis"}}
-			address := endpointWithQuery(strings.TrimRight(c.audius, "/")+"/tracks/trending", values)
-			chart, _ := c.audiusEndpointTracks(ctx, address, true)
-			chartResults <- chart
-		}()
-	} else {
-		chartResults <- nil
-	}
 	seenArtists, seenTracks := map[string]bool{}, map[string]bool{}
 	var pending []string
 	add := func(name string) {
@@ -37,7 +25,7 @@ func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.
 	for _, seed := range seeds[:min(8, len(seeds))] {
 		add(seed)
 	}
-	for len(pending) > 0 && ctx.Err() == nil {
+	for depth := 0; depth < 2 && len(pending) > 0 && ctx.Err() == nil; depth++ {
 		batch := pending
 		pending = nil
 		results := make([][]domain.Track, len(batch))
@@ -63,23 +51,13 @@ func (c *Catalog) DiscoverArtists(ctx context.Context, seeds []string) []domain.
 					seenTracks[track.ID] = true
 					tracks = append(tracks, track)
 				}
-				for _, name := range domain.ArtistNames(track) {
-					add(name)
+				if depth == 0 {
+					for _, name := range domain.ArtistNames(track) {
+						add(name)
+					}
 				}
 			}
 		}
-	}
-	// A small open-licensed chart sample introduces artists outside the seed
-	// graph, including when the listener has only one artist in their library.
-	select {
-	case chart := <-chartResults:
-		for _, track := range fullTracks(chart) {
-			if !seenTracks[track.ID] {
-				seenTracks[track.ID] = true
-				tracks = append(tracks, track)
-			}
-		}
-	case <-ctx.Done():
 	}
 	return tracks
 }

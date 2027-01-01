@@ -8,7 +8,7 @@ import (
 )
 
 func (m *Model) recordEarlySkip(track domain.Track) {
-	if m.Stats == nil {
+	if m.Stats == nil || track.ExplorationOnly {
 		return
 	}
 	weight := m.listen.TakeSkip(track.ID, m.Duration, time.Now())
